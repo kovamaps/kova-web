@@ -41,7 +41,18 @@ begin
   update public.eta_shares
     set stopped = p_arrival is null, arrival_at = coalesce(p_arrival, arrival_at), updated_at = now()
     where id = p_id and owner_id = auth.uid() and not stopped and expires_at > now()
-      and (p_arrival is null or (p_arrival > now() and p_arrival < expires_at));
+      and (p_arrival is null or (p_arrival > now() and p_arrival < expires_at
+           and updated_at <= now() - interval '10 seconds'));
+  -- A rate-limited refresh is retryable. False means the client should end sharing.
+  -- Keep the cooldown in the UPDATE predicate so concurrent refreshes serialize.
+  if not found and p_arrival is not null and exists (
+    select 1 from public.eta_shares
+    where id = p_id and owner_id = auth.uid() and not stopped and expires_at > now()
+      and p_arrival > now() and p_arrival < expires_at
+      and updated_at > now() - interval '10 seconds'
+  ) then
+    raise exception 'Refresh too frequent' using errcode = 'PT429';
+  end if;
   return found;
 end;
 $$;

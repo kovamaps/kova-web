@@ -68,3 +68,15 @@ No scheduled purge. No coordinates, destination, names or account IDs in viewer 
 Visible viewers poll every 30 seconds after completion, retry errors after 60 seconds
 and time out requests after 10 seconds. Stop takes effect on the server immediately.
 Offline viewers can retain a labeled last estimate until local expiry.
+
+## Refresh limits and database tests
+
+Creation and successful refreshes start a ten-second per-link write cooldown.
+A refresh during that period returns HTTP 429 (PT429). Keep the link and retry
+on the next normal minute tick. A stop bypasses the cooldown.
+
+The Web migration is the source of truth for these RPCs. The iOS schema
+snapshot alone does not provide them. Before rollout, run
+`psql -X -v ON_ERROR_STOP=1 -f supabase/tests/live_eta.sql` against a disposable
+local Supabase test database already containing the ETA schema. The test uses
+transaction-scoped roles and rolls back its fixtures.

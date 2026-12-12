@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Live Share ETA** adds a private arrival-time viewer with delayed, stopped and expired states. Owner and viewer RPCs require the pending Supabase migration.
+- **Live Share ETA** adds a private arrival-time viewer with delayed, stopped and expired states. Database tests cover role separation, ownership, expiry and revocation. Refresh writes have a ten-second cooldown that never delays a stop. Owner and viewer RPCs require the pending Supabase migration.
 
 - **Hourly check-in (Tower usage chart, Phase 2):** the app now checks in when it opens and each time its tab comes back into view, at most once per UTC hour, shared by every tab. Before, it checked in once per page load.
   - It calls `report_client_hour` with the same fields as before plus the browser's UTC offset in minutes. The offset lets Tower chart local time; the time zone name and location are not sent.
