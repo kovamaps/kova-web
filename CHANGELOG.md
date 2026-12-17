@@ -7,6 +7,8 @@
   - Until Tower's migration 0028 is applied, the first answer is "function not found" (404 PGRST202), and the page falls back to `report_client` for the rest of the visit.
   - The hour is remembered only after Tower accepts the check-in, so a failed one is retried on the next return. Automated browsers still never check in.
   - A page that opens hidden (a background tab, a prerender) checks in only once it is shown. The schedule lives in `src/hooks/remoteRefresh.ts`, tested without a browser.
+- **CI runs on Node 24**, as local development does. Node 22 has no `navigator.locks`, so the account-sync tests coming with #43 would fall back to memory-only storage there and leak into each other (#44).
+- **Repo:** generated coverage reports and TypeScript build info are no longer tracked (both are ignored). The U.S. coverage baseline table and the audit's state fixture move to `docs/coverage/`; the November 11 JSON snapshots are removed and remain in Git history (linked from that README).
 - **Lower Google cost.**
   - **Place panel:** looks places up with a free id-only search and then one Details call. Before, it used an Atmosphere Text Search.
   - **Lists:** ask for Pro fields only, so results rows no longer show stars or hours. The place panel still does.
@@ -14,6 +16,7 @@
 - **Edge function limits:** a per-IP rate limit, a daily cap and a kill switch; see `docs/google-cost.md`.
 - **CI:** e2e mocks Google; one live check runs after each deploy of main.
 - **CI:** e2e fakes both check-in calls (`report_client*`), so no test check-in reaches production now that `report_client_hour` exists there. The version test also asserts that only the hourly call is made, with a UTC offset. A shared fixture fakes the check-in in every browser context as a backstop.
+- **Error reports:** automated browsers that identify themselves (`navigator.webdriver`, as Playwright does) no longer send error reports, the same rule as the check-in, so neither CI's e2e runs nor the live check after each deploy can add rows to production's `client_errors`. In the mocked e2e suite, the shared fixture also fakes `client_errors` inserts in every browser context. Fixes #49.
 - **Photo sorter follow-ups** (from the review of the 1.0.10 photo tabs):
   - **No sorting without a GPU.** When the browser falls back to the CPU backend, photos stay unsorted (in All) instead of freezing the page for seconds per photo.
   - **A brief network drop no longer turns sorting off until reload.** A failed model download is tried again on a later place, waiting 30 s, then 1, 2, 4, up to 10 minutes.
