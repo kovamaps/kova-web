@@ -406,7 +406,7 @@ export function createHandler({ config, store, fetch: fetchImpl, verifyUser }: D
       // check below). It still goes through the caller limits.
       if (route !== 'bus') {
         if (config.limits.disabled) return json({ error: 'Google features are paused' }, 503, h, 0, { 'Retry-After': '3600' })
-        if (!config.googleKey) return json({ error: 'GOOGLE_API_KEY not configured' }, 500, h)
+        if (!config.googleKey) return json({ error: 'Service unavailable' }, 500, h)
       }
       if (!store || !config.ipKey) {
         console.error('google limits unavailable: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY or GOOGLE_BUCKET_SECRET missing')
@@ -716,7 +716,7 @@ export function createHandler({ config, store, fetch: fetchImpl, verifyUser }: D
         const built = build(b)
         if (!built.ok) return json({ error: built.error }, 400, h)
         if (built.sku && SIGNED_IN_ONLY_SKUS.has(built.sku) && !userHash) return json({ error: 'sign in required' }, 403, h)
-        if (built.api === 'gemini' && !config.geminiKey) return json({ error: 'GEMINI_API_KEY not configured' }, 500, h)
+        if (built.api === 'gemini' && !config.geminiKey) return json({ error: 'Service unavailable' }, 500, h)
         // The free id-only search still stops once this caller's budgets are used up.
         if (!built.sku) await ensureFits('textPro', 1)
         if (built.api === 'gemini') {

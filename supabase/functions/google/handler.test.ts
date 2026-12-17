@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHandler, type Bucket, type Config, type Reservation, type Store } from './handler'
-import { CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, LIST_FIELDS, SEARCH_ID_FIELDS } from './policy'
+import { CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, LIST_FIELDS, SEARCH_ID_FIELDS, publicKeysFrom } from './policy'
 
 // Offline: Google is a fake fetch and Postgres is an in-memory store. Nothing here hits a network.
 
@@ -869,7 +869,9 @@ describe('mobile routes', () => {
 
   it('Gemini without a key is a 500 for that route only; an oversized body is a 413', async () => {
     const handle = createHandler({ config: { ...geminiConfig(), geminiKey: '' }, store: new MemoryStore(), fetch: anyGoogle().f, verifyUser })
-    expect((await handle(request('/gemini', gemini, mobile(signedIn())))).status).toBe(500)
+    const missing = await handle(request('/gemini', gemini, mobile(signedIn())))
+    expect(missing.status).toBe(500)
+    expect(await missing.json()).toEqual({ error: 'Service unavailable' })
     expect((await handle(request('/places/details', placeDetails(), mobile(signedIn())))).status).toBe(200)
     const huge = { ...gemini, contents: [{ role: 'user', parts: [{ text: 'x'.repeat(130 * 1024) }] }] }
     expect((await handle(request('/gemini', huge, mobile(signedIn())))).status).toBe(413)
@@ -914,6 +916,29 @@ describe('sessions and client headers', () => {
     const handle = createHandler({ config: config(), store: new MemoryStore(), fetch: anyGoogle().f, verifyUser })
     expect((await handle(request('/places/details', placeDetails(), mobile({ 'x-kova-install': 'ABC' })))).status).toBe(400)
     expect((await handle(request('/places/details', placeDetails(), mobile({ 'x-kova-platform': 'windows' })))).status).toBe(400)
+  })
+
+  it('keeps missing Google credentials private and makes no upstream call', async () => {
+    const fetch = vi.fn()
+    const handle = createHandler({ config: { ...config(), googleKey: '' }, store: new MemoryStore(), fetch })
+    const missing = await handle(request('/places/details', placeDetails(), mobile()))
+    expect(missing.status).toBe(500)
+    expect(await missing.json()).toEqual({ error: 'Service unavailable' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ ios: ANON, invalid: 'wrong' }) },
+    { SUPABASE_PUBLISHABLE_KEYS: '{', KOVA_PUBLIC_KEYS: ` older, ${ANON}, ` },
+  ])('accepts the iOS public key as both apikey and anonymous bearer', async (settings) => {
+    const env: Record<string, string | undefined> = settings
+    const anonKeys = publicKeysFrom((name) => env[name])
+    expect(anonKeys).not.toContain('wrong')
+    const verify = vi.fn()
+    const handle = createHandler({ config: { ...config(), anonKeys }, store: new MemoryStore(), fetch: anyGoogle().f, verifyUser: verify })
+    const headers = mobile({ apikey: ANON, Authorization: `Bearer ${ANON}` })
+    expect((await handle(request('/places/details', placeDetails(), headers))).status).toBe(200)
+    expect(verify).not.toHaveBeenCalled()
   })
 
   it('any configured public key is accepted as apikey; others are not', async () => {

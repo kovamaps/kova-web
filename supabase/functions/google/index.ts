@@ -33,7 +33,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.0'
 import { createVerifier } from './auth.ts'
 import { createHandler, type Store } from './handler.ts'
-import { allowedOrigins, bucketSecret, geminiFrom, limitsFrom } from './policy.ts'
+import { allowedOrigins, bucketSecret, geminiFrom, limitsFrom, publicKeysFrom } from './policy.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -113,8 +113,7 @@ Deno.serve(createHandler({
     gemini: geminiFrom(env),
     // The project's public keys: the anon JWT and/or the publishable key, plus any listed in
     // KOVA_PUBLIC_KEYS (comma-separated), e.g. the key a shipped app version still sends.
-    anonKeys: [env('SUPABASE_ANON_KEY'), env('SUPABASE_PUBLISHABLE_KEY'), ...(env('KOVA_PUBLIC_KEYS') ?? '').split(',')]
-      .map((k) => k?.trim() ?? '').filter(Boolean),
+    anonKeys: publicKeysFrom(env),
     bundleId: env('IOS_BUNDLE_ID') ?? 'com.danielguzman.waypoint',
     origins: allowedOrigins(env('ALLOWED_ORIGINS')),
     limits: limitsFrom(env),

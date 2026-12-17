@@ -443,3 +443,22 @@ export function bucketSecret(v: string | undefined): string {
   console.error('GOOGLE_BUCKET_SECRET missing or shorter than 32 characters: Google routes refuse')
   return ''
 }
+
+/** Hosted projects expose named publishable keys. Keep explicit keys for older app builds. */
+export function publicKeysFrom(env: (name: string) => string | undefined): string[] {
+  const keys = [env('SUPABASE_ANON_KEY'), env('SUPABASE_PUBLISHABLE_KEY'), ...(env('KOVA_PUBLIC_KEYS') ?? '').split(',')]
+  const raw = env('SUPABASE_PUBLISHABLE_KEYS')
+  if (raw) {
+    try {
+      const named: unknown = JSON.parse(raw)
+      if (named && typeof named === 'object' && !Array.isArray(named)) {
+        for (const key of Object.values(named)) {
+          if (typeof key === 'string' && key.startsWith('sb_publishable_')) keys.push(key)
+        }
+      }
+    } catch {
+      // Ignore malformed platform JSON without logging its contents or dropping explicit keys.
+    }
+  }
+  return [...new Set(keys.map((key) => key?.trim() ?? '').filter(Boolean))]
+}

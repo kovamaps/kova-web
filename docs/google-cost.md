@@ -154,6 +154,8 @@ These are edge function secrets:
 
 ## Rollout
 
+> For the production Google/MTA cutover, follow [the project-specific runbook](google-proxy-deploy.md). Production already has the baseline under a different version. Skip the general migration instructions below.
+
 **Order:** migrations, then the function, then (once it is live and the IP header is pinned) the
 web app and the app builds without Google keys. The deployed function's CORS doesn't allow the new
 `x-kova-install` / `x-kova-platform` headers, so a web deploy first would break every Google call.
