@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Google proxy `/nyc/cameras`** (ported from #53 onto `sec/hardening`): numeric camera ids and numeric-string coordinates are kept instead of dropped, out-of-range and 0,0 coordinates are rejected before dedup, and each camera id appears once.
 - **Google proxy** accepts named Supabase publishable keys alongside explicitly listed mobile keys. Missing Google and Gemini credentials now return a generic error. Added the [production rollout checklist](docs/google-proxy-deploy.md).
 
 - **Hourly check-in (Tower usage chart, Phase 2):** the app now checks in when it opens and each time its tab comes back into view, at most once per UTC hour, shared by every tab. Before, it checked in once per page load.
