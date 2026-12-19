@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Cameras, traffic and venue places collect more:**
+  - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.
+  - Each Overpass server now gets 30 s, longer than the query's own 25 s timeout. Before, dense city blocks were cut off at 15 s on every mirror in turn and showed no cameras or signals.
+  - NYC DOT traffic cameras (Edge Function and client) keep cameras whose ids or coordinates arrive as numbers or numeric strings, list each id once, and the client's request times out after 15 s instead of hanging.
+  - The venues list is read from Supabase a page at a time in a stable order, so venues past PostgREST's row cap are no longer missing. If a page fails, the last good list is kept.
+  - Venue Browse keeps every branch of a chain (a Starbucks in each terminal) and still merges a place repeated across tiles (same name within 60 m). It now also lists sport/leisure and motorist places, and the map labels at a venue cover every class the list keeps.
 - **Hourly check-in (Tower usage chart, Phase 2):** the app now checks in when it opens and each time its tab comes back into view, at most once per UTC hour, shared by every tab. Before, it checked in once per page load.
   - It calls `report_client_hour` with the same fields as before plus the browser's UTC offset in minutes. The offset lets Tower chart local time; the time zone name and location are not sent.
   - Until Tower's migration 0028 is applied, the first answer is "function not found" (404 PGRST202), and the page falls back to `report_client` for the rest of the visit.

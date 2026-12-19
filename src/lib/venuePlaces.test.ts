@@ -32,3 +32,18 @@ describe('venue places', () => {
     expect(Math.abs(ring[12][1] - mk.latitude) * 111320).toBeCloseTo(650, -1)
   })
 })
+
+describe('venue places: branches and classes', () => {
+  const venue = { name: 'V', shortName: 'V', latitude: 40.644, longitude: -73.783, radius: 1500 }
+  const pt = (name: string, lon: number, lat: number, cls = 'food_and_drink') => ({ properties: { name, class: cls }, geometry: { type: 'Point', coordinates: [lon, lat] } as GeoJSON.Geometry })
+  it('keeps two branches of one name far apart, merges tile duplicates', () => {
+    const out = venuePlaces([pt('Starbucks', -73.783, 40.644), pt('Starbucks', -73.78301, 40.64401), pt('Starbucks', -73.79, 40.645)], venue)
+    expect(out).toHaveLength(2)
+    expect(out[0].key).toBe('starbucks')
+    expect(new Set(out.map((p) => p.key)).size).toBe(2)
+  })
+  it('lists sport and motorist places', () => {
+    expect(venuePlaceCategory({ class: 'sport_and_leisure' })).toBe('attractions')
+    expect(venuePlaceCategory({ class: 'motorist' })).toBe('travel')
+  })
+})

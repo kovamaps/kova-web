@@ -18,8 +18,9 @@ export function venuePlaceCategory(p: Record<string, unknown> | null | undefined
   if (cls === 'food_and_drink' || cls === 'food_and_drink_stores') return 'food'
   if (cls === 'store_like') return 'shops'
   if (ATTRACTION_MAKI.has(maki) || ATTRACTION_CLASSES.has(cls)) return 'attractions'
+  if (cls === 'sport_and_leisure') return 'attractions'
   if (SERVICE_CLASSES.has(cls)) return 'services'
-  if (cls === 'transit' || maki === 'rail' || maki === 'bus') return 'travel'
+  if (cls === 'transit' || cls === 'motorist' || maki === 'rail' || maki === 'bus' || maki === 'airport' || maki === 'car-rental') return 'travel'
   return null
 }
 
@@ -38,10 +39,15 @@ const metres = (a: { latitude: number; longitude: number }, b: { latitude: numbe
   return Math.hypot(x, y) * 6371000
 }
 
-/** Named, categorised places inside the venue's circle, one per name, the venue itself left out. */
+/** Two places with one name this close are one place drawn in two tiles; farther apart they are
+ *  two branches (a Starbucks in every JFK terminal), and both are kept. */
+export const SAME_PLACE_M = 60
+
+/** Named, categorised places inside the venue's circle, the venue itself left out. A name repeated
+ *  within SAME_PLACE_M is one place; farther apart, each branch is listed. */
 export function venuePlaces(features: { properties?: Record<string, unknown> | null; geometry: GeoJSON.Geometry }[], venue: { name: string; shortName: string; latitude: number; longitude: number; radius: number }): VenuePlace[] {
   const own = new Set([venue.name.toLowerCase(), venue.shortName.toLowerCase()])
-  const seen = new Set<string>()
+  const seen = new Map<string, { latitude: number; longitude: number }[]>()
   const out: VenuePlace[] = []
   for (const f of features) {
     if (f.geometry.type !== 'Point') continue
@@ -52,9 +58,15 @@ export function venuePlaces(features: { properties?: Record<string, unknown> | n
     if (!category) continue
     const [longitude, latitude] = f.geometry.coordinates as [number, number]
     if (metres(venue, { latitude, longitude }) > venue.radius) continue
-    const key = name.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue
+    const lower = name.toLowerCase()
+    const branches = seen.get(lower) ?? []
+    if (branches.some((b) => metres(b, { latitude, longitude }) <= SAME_PLACE_M)) continue
+    const point = { latitude, longitude }
+    branches.push(point)
+    seen.set(lower, branches)
+    // The first branch keeps the bare name as its key, so existing keys don't change.
+    const key = branches.length === 1 ? lower : `${lower}@${latitude.toFixed(5)},${longitude.toFixed(5)}`
     out.push({ key, name, category, latitude, longitude })
   }
   return out
@@ -97,6 +109,9 @@ export function syncStreetPlaceLabels(map: GLMap, on: boolean, dark: boolean) {
 
 const VENUE_LAYER = 'kova-venue-place-labels'
 
+/** Every class the Browse list keeps (venuePlaceCategory), so what is listed is also named on the map. */
+export const VENUE_LABEL_CLASSES = [...STREET_PLACE_CLASSES, 'landmark', 'historic', 'visitor_amenities', 'public_facilities', 'medical', 'lodging', 'commercial_services', 'sport_and_leisure', 'transit', 'motorist']
+
 /** At a venue with no floor plan, name every place inside it from zoom 15, as iOS does. */
 export function syncVenuePlaceLabels(map: GLMap, venue: { latitude: number; longitude: number; radius: number } | null, dark: boolean) {
   const source = venue ? streetsSource(map) : null
@@ -104,7 +119,7 @@ export function syncVenuePlaceLabels(map: GLMap, venue: { latitude: number; long
     if (map.getLayer(VENUE_LAYER)) map.removeLayer(VENUE_LAYER)
     return
   }
-  const filter = ['all', ['has', 'name'], ['match', ['get', 'class'], [...STREET_PLACE_CLASSES, 'landmark', 'historic', 'visitor_amenities'], true, false], ['within', venueCircle(venue)]] as never
+  const filter = ['all', ['has', 'name'], ['match', ['get', 'class'], VENUE_LABEL_CLASSES, true, false], ['within', venueCircle(venue)]] as never
   if (map.getLayer(VENUE_LAYER)) { map.setFilter(VENUE_LAYER, filter); return }
   map.addLayer({
     id: VENUE_LAYER, type: 'symbol', source, 'source-layer': 'poi_label', minzoom: 15, filter,

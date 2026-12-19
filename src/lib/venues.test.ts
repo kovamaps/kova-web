@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'user-session' } } }) } } }))
-import { BUNDLED_VENUES, loadVenues, parseVenueRows, storedVenues } from './venues'
+import { BUNDLED_VENUES, VENUE_PAGE, loadVenues, parseVenueRows, storedVenues } from './venues'
 const row = { short_name: 'NEW', name: 'New Airport', latitude: 28.4, longitude: -81.3, radius_m: 2000, kind: 'airport' }
 const storage = new Map<string, string>()
 vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
@@ -18,5 +18,15 @@ describe('live venue cache', () => {
     expect(fetcher.mock.calls[0][1].headers.Authorization).toBe('Bearer user-session')
     expect(await loadVenues(true)).toEqual(BUNDLED_VENUES)
     expect(storedVenues()).toEqual(BUNDLED_VENUES)
+  })
+  it('reads past the PostgREST row cap a page at a time', async () => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
+    const full = Array.from({ length: VENUE_PAGE }, (_, i) => ({ ...row, short_name: `A${i}` }))
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(full))).mockResolvedValueOnce(new Response(JSON.stringify([{ ...row, short_name: 'LAST' }])))
+    vi.stubGlobal('fetch', fetcher)
+    const list = await loadVenues(true)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls[1][1].headers.Range).toBe(`${VENUE_PAGE}-${2 * VENUE_PAGE - 1}`)
+    expect(list.some((v) => v.shortName === 'LAST')).toBe(true)
   })
 })

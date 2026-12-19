@@ -202,3 +202,22 @@ describe('Overpass', () => {
     for (const part of ['toll_gantry', 'toll_booth', 'way["barrier"="toll_booth"]', 'speed_camera', 'r.r:"device"', 'traffic_signals|stop', 'out body center']) expect(q).toContain(part)
   })
 })
+
+describe('collection completeness', () => {
+  it('keeps cameras with multi-valued enforcement tags', () => {
+    expect(cameraKind('maxspeed;traffic_signals')).toBe('fixedRadar')
+    expect(cameraKind('check;traffic_signals')).toBe('redLight')
+    expect(cameraKind('check;mindistance')).toBeNull()
+  })
+  it('takes toll gantries drawn as ways and asks Overpass for them', () => {
+    const cams = parseCameras([{ type: 'way', id: 9, center: { lat: 40.6, lon: -74 }, tags: { highway: 'toll_gantry', name: 'G' } }])
+    expect(cams).toEqual([{ id: 'w9', lat: 40.6, lon: -74, kind: 'tollGantry', headings: [], name: 'G' }])
+    expect(blockQuery('0,0')).toContain('way["highway"="toll_gantry"]')
+  })
+  it('gives each server longer than the query timeout', () => {
+    expect(PER_SERVER_MS).toBeGreaterThan(25_000)
+  })
+  it('keeps NYC cameras whose coordinates or id are numeric', () => {
+    expect(parseNYCCameras([{ id: 7, latitude: '40.7', longitude: '-73.9', isOnline: true, imageUrl: 'https://x/y.jpg' }])).toHaveLength(1)
+  })
+})
