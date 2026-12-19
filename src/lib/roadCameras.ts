@@ -56,7 +56,16 @@ export const alertsDriver = (k: CameraKind) => k !== 'trafficCamera'
 
 /** Speed-related enforcement and tolls become cameras; checkpoints and the like don't. */
 export function cameraKind(enforcement: string | undefined): CameraKind | null {
-  switch (enforcement) {
+  // Multi-valued tags ("maxspeed;traffic_signals") take the first value we understand, rather than
+  // dropping the camera.
+  if (enforcement?.includes(';')) {
+    for (const part of enforcement.split(';')) {
+      const k = cameraKind(part.trim() || undefined)
+      if (k && part.trim()) return k
+    }
+    return null
+  }
+  switch (enforcement?.trim()) {
     case undefined:
     case 'maxspeed':
       return 'fixedRadar'
@@ -207,9 +216,11 @@ export function parseCameras(elements: OverpassElement[]): RoadCamera[] {
     })
   }
   // Plazas drawn as a short way across the road, at the way's centre.
-  for (const w of elements.filter((e) => e.type === 'way' && e.tags?.barrier === 'toll_booth').sort((a, b) => a.id - b.id)) {
+  // Gantries drawn as a way spanning the carriageway are taken the same way.
+  for (const w of elements.filter((e) => e.type === 'way' && (e.tags?.barrier === 'toll_booth' || e.tags?.highway === 'toll_gantry')).sort((a, b) => a.id - b.id)) {
     if (!w.center || !isFiniteCoord(w.center)) continue
-    out.push({ id: `w${w.id}`, lat: w.center.lat, lon: w.center.lon, kind: 'tollBooth', headings: [], name: w.tags?.name ?? w.tags?.operator })
+    const kind: CameraKind = w.tags?.highway === 'toll_gantry' ? 'tollGantry' : 'tollBooth'
+    out.push({ id: `w${w.id}`, lat: w.center.lat, lon: w.center.lon, kind, headings: [], name: w.tags?.name ?? w.tags?.operator })
   }
   return mergeTollLanes(out)
 }
@@ -225,14 +236,22 @@ export function parseSignals(elements: OverpassElement[]): TrafficSignal[] {
   return out
 }
 
+function coord(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  return Number.isFinite(n) ? n : null
+}
+
 /** NYC DOT's list, online cameras with an https picture only (an offline one opens on a dead frame). */
 export function parseNYCCameras(list: unknown): RoadCamera[] {
   if (!Array.isArray(list)) return []
   return list.flatMap((c) => {
     if (!c || typeof c !== 'object') return []
-    const { id, name, latitude, longitude, isOnline, imageUrl } = c as Record<string, unknown>
-    if (String(isOnline).toLowerCase() !== 'true' || typeof id !== 'string') return []
-    if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return []
+    const { id: rawId, name, latitude: rawLat, longitude: rawLon, isOnline, imageUrl } = c as Record<string, unknown>
+    // Ids and coordinates sometimes arrive as numbers / numeric strings; both are the same camera.
+    const id = typeof rawId === 'number' && Number.isFinite(rawId) ? String(rawId) : rawId
+    if (String(isOnline).toLowerCase() !== 'true' || typeof id !== 'string' || !id) return []
+    const latitude = coord(rawLat), longitude = coord(rawLon)
+    if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return []
     if (typeof imageUrl !== 'string' || !imageUrl.startsWith('https://')) return []
     return [{ id: `nyc-${id}`, lat: latitude, lon: longitude, kind: 'trafficCamera' as const, headings: [], name: typeof name === 'string' ? name : undefined, imageUrl }]
   })
@@ -256,7 +275,7 @@ export async function overpass(query: string, signal?: AbortSignal, fetcher: typ
   const body = new URLSearchParams({ data: query })
   for (const endpoint of OVERPASS_ENDPOINTS) {
     if (signal?.aborted) return null
-    // A server that never answers (seen on two mirrors) must not hold up the rest: 15 s each.
+    // A server that never answers (seen on two mirrors) must not hold up the rest.
     const own = new AbortController()
     const timer = setTimeout(() => own.abort(), PER_SERVER_MS)
     const onAbort = () => own.abort()
@@ -277,7 +296,10 @@ export async function overpass(query: string, signal?: AbortSignal, fetcher: typ
   return null
 }
 
-export const PER_SERVER_MS = 15_000
+/** Longer than the query's own `[timeout:25]`, so a dense city block the server is still working on
+ *  is not cut off on every mirror in turn (which left Manhattan with no cameras at all); a server
+ *  that never answers still costs only this much. */
+export const PER_SERVER_MS = 30_000
 
 /** Blocks of 0.06°, iPhone's 3×3 block of 0.02° tiles: one query each. */
 export const BLOCK_DEG = 0.06
@@ -292,7 +314,7 @@ export function blockQuery(key: string): string {
   // Relations first so their device nodes are pulled in by reference; `center` gives toll ways a point.
   return `[out:json][timeout:25];rel["type"="enforcement"](${box})->.r;` +
     `(node["highway"="speed_camera"](${box});node["highway"="toll_gantry"](${box});node["barrier"="toll_booth"](${box});` +
-    `way["barrier"="toll_booth"](${box});node(r.r:"device");.r;node["highway"~"^(traffic_signals|stop)$"](${box}););out body center;`
+    `way["barrier"="toll_booth"](${box});way["highway"="toll_gantry"](${box});node(r.r:"device");.r;node["highway"~"^(traffic_signals|stop)$"](${box}););out body center;`
 }
 
 export interface Block { cameras: RoadCamera[]; signals: TrafficSignal[] }
@@ -427,9 +449,11 @@ let nyc: Promise<RoadCamera[]> | null = null
 export const nearNYC = (lat: number, lon: number) => lat >= 40.4 && lat <= 41.0 && lon >= -74.35 && lon <= -73.6
 
 export function loadNYCCameras(): Promise<RoadCamera[]> {
-  nyc ??= fetch(`${config.supabase.url}/functions/v1/google/nyc/cameras`, { headers: { apikey: config.supabase.anonKey } })
+  nyc ??= fetch(`${config.supabase.url}/functions/v1/google/nyc/cameras`, { headers: { apikey: config.supabase.anonKey }, signal: AbortSignal.timeout(15_000) })
     .then((r) => (r.ok ? r.json() : []))
     .then(parseNYCCameras)
+    // Each camera once, even if the list repeats one.
+    .then((list) => [...new Map(list.map((c) => [c.id, c])).values()])
     .catch(() => [])
     .then((list) => { if (!list.length) nyc = null; return list })
   return nyc

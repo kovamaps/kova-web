@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'user-session' } } }) } } }))
-import { BUNDLED_VENUES, loadVenues, parseVenueRows, storedVenues } from './venues'
+import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, loadVenues, parseVenueRows, storedVenues } from './venues'
 const row = { short_name: 'NEW', name: 'New Airport', latitude: 28.4, longitude: -81.3, radius_m: 2000, kind: 'airport' }
 const storage = new Map<string, string>()
 vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
@@ -18,5 +18,40 @@ describe('live venue cache', () => {
     expect(fetcher.mock.calls[0][1].headers.Authorization).toBe('Bearer user-session')
     expect(await loadVenues(true)).toEqual(BUNDLED_VENUES)
     expect(storedVenues()).toEqual(BUNDLED_VENUES)
+  })
+  const ls = () => vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
+  const page = (rows: unknown[], range: string) => new Response(JSON.stringify(rows), { headers: { 'Content-Range': range } })
+  const named = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ ...row, short_name: `${prefix}${i}` }))
+  it('parses the Content-Range total', () => {
+    expect(contentRangeTotal('0-999/2345')).toBe(2345)
+    expect(contentRangeTotal('0-9/*')).toBeNull()
+    expect(contentRangeTotal(null)).toBeNull()
+  })
+  it('reads past the row cap until the exact total, even when the server cap is smaller than a page', async () => {
+    ls()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(page(named(100, 'A'), '0-99/201'))
+      .mockResolvedValueOnce(page(named(100, 'B'), '100-199/201'))
+      .mockResolvedValueOnce(page([{ ...row, short_name: 'LAST' }], '200-200/201'))
+    vi.stubGlobal('fetch', fetcher)
+    const list = await loadVenues(true)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher.mock.calls[1][1].headers.Range).toBe(`100-${100 + VENUE_PAGE - 1}`)
+    expect(fetcher.mock.calls[0][1].headers.Prefer).toBe('count=exact')
+    expect(list.some((v) => v.shortName === 'LAST')).toBe(true)
+  })
+  it('keeps the last complete list when a later page fails or comes back short', async () => {
+    ls()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(page([{ ...row, short_name: 'GOOD' }], '0-0/1')))
+    await loadVenues(true)
+    const cached = storage.get('kova.venues.v1')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(page(named(10, 'P'), '0-9/20')).mockResolvedValueOnce(new Response('oops', { status: 500 })))
+    const afterFail = await loadVenues(true)
+    expect(afterFail.some((v) => v.shortName === 'GOOD')).toBe(true)
+    expect(afterFail.some((v) => v.shortName === 'P0')).toBe(false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(page(named(10, 'Q'), '0-9/20')).mockResolvedValueOnce(page([], '*/20')))
+    const afterShort = await loadVenues(true)
+    expect(afterShort.some((v) => v.shortName === 'Q0')).toBe(false)
+    expect(storage.get('kova.venues.v1')).toBe(cached)
   })
 })

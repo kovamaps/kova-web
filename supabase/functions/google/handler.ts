@@ -95,10 +95,20 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
     if (!r || !r.ok) return null
     const list = await r.json().catch(() => null)
     if (!Array.isArray(list)) return null
-    const cameras = list
-      .filter((c) => c && String(c.isOnline).toLowerCase() === 'true' && typeof c.imageUrl === 'string' && c.imageUrl.startsWith('https://')
-        && Number.isFinite(c.latitude) && Number.isFinite(c.longitude) && typeof c.id === 'string')
-      .map((c) => ({ id: c.id, name: typeof c.name === 'string' ? c.name : undefined, latitude: c.latitude, longitude: c.longitude, isOnline: 'true', imageUrl: c.imageUrl }))
+    // Coordinates and ids that arrive as numeric strings / numbers are kept, not dropped; each id once.
+    const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN)
+    const seen = new Set<string>()
+    const cameras = list.flatMap((c) => {
+      if (!c || String(c.isOnline).toLowerCase() !== 'true' || typeof c.imageUrl !== 'string' || !c.imageUrl.startsWith('https://')) return []
+      const id = typeof c.id === 'number' && Number.isFinite(c.id) ? String(c.id) : c.id
+      const latitude = num(c.latitude), longitude = num(c.longitude)
+      // Validated before the id is claimed, so a bad first copy can't hide a good duplicate.
+      if (typeof id !== 'string' || !id || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return []
+      if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return []
+      if (seen.has(id)) return []
+      seen.add(id)
+      return [{ id, name: typeof c.name === 'string' ? c.name : undefined, latitude, longitude, isOnline: 'true', imageUrl: c.imageUrl }]
+    })
     return JSON.stringify(cameras)
   }
   const cors = (origin: string | null): HeadersInit => ({

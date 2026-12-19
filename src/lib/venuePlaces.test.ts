@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { venueCircle, venuePlaceCategory, venuePlaces } from './venuePlaces'
+import { VENUE_LABEL_MAKI, samePlaces, venueCircle, venuePlaceCategory, venuePlaces } from './venuePlaces'
 
 const mk = { name: 'Magic Kingdom', shortName: 'Magic Kingdom', latitude: 28.4188, longitude: -81.5812, radius: 650 }
 const pt = (lng: number, lat: number, properties: Record<string, unknown>) => ({ properties, geometry: { type: 'Point' as const, coordinates: [lng, lat] } })
@@ -30,5 +30,31 @@ describe('venue places', () => {
     const ring = venueCircle(mk).coordinates[0]
     expect(ring[0]).toEqual(ring[ring.length - 1])
     expect(Math.abs(ring[12][1] - mk.latitude) * 111320).toBeCloseTo(650, -1)
+  })
+})
+
+describe('venue places: branches and classes', () => {
+  const venue = { name: 'V', shortName: 'V', latitude: 40.644, longitude: -73.783, radius: 1500 }
+  const pt = (name: string, lon: number, lat: number, cls = 'food_and_drink') => ({ properties: { name, class: cls }, geometry: { type: 'Point', coordinates: [lon, lat] } as GeoJSON.Geometry })
+  it('keeps two branches of one name far apart, merges tile duplicates', () => {
+    const out = venuePlaces([pt('Starbucks', -73.783, 40.644), pt('Starbucks', -73.78301, 40.64401), pt('Starbucks', -73.79, 40.645)], venue)
+    expect(out).toHaveLength(2)
+    expect(out[0].key).toBe('starbucks@40.6440,-73.7830')
+    expect(new Set(out.map((p) => p.key)).size).toBe(2)
+  })
+  it('lists sport and motorist places', () => {
+    expect(venuePlaceCategory({ class: 'sport_and_leisure' })).toBe('attractions')
+    expect(venuePlaceCategory({ class: 'motorist' })).toBe('travel')
+  })
+  it('gives a branch the same key whichever tile shows it, and a refresh after a tile shift is a change', () => {
+    const a = pt('Starbucks', -73.783, 40.644), b = pt('Starbucks', -73.79, 40.645)
+    const onlyA = venuePlaces([a], venue), onlyB = venuePlaces([b], venue), both = venuePlaces([b, a], venue)
+    expect(onlyA[0].key).not.toBe(onlyB[0].key)
+    expect(both.map((p) => p.key).sort()).toEqual([onlyA[0].key, onlyB[0].key].sort())
+    expect(samePlaces(onlyA, onlyB)).toBe(false)
+    expect(samePlaces(onlyA, venuePlaces([a], venue))).toBe(true)
+  })
+  it('labels every maki the list accepts', () => {
+    for (const maki of VENUE_LABEL_MAKI) expect(venuePlaceCategory({ class: 'general', maki })).not.toBeNull()
   })
 })
