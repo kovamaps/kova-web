@@ -217,7 +217,17 @@ describe('collection completeness', () => {
   it('gives each server longer than the query timeout', () => {
     expect(PER_SERVER_MS).toBeGreaterThan(25_000)
   })
-  it('keeps NYC cameras whose coordinates or id are numeric', () => {
-    expect(parseNYCCameras([{ id: 7, latitude: '40.7', longitude: '-73.9', isOnline: true, imageUrl: 'https://x/y.jpg' }])).toHaveLength(1)
+  it('keeps NYC cameras with a numeric id and numeric-string coordinates', () => {
+    expect(parseNYCCameras([{ id: 7, latitude: '40.7', longitude: '-73.9', isOnline: true, imageUrl: 'https://x/y.jpg' }])).toMatchObject([{ id: 'nyc-7', lat: 40.7, lon: -73.9 }])
+  })
+  it('keeps NYC cameras with numeric coordinates and drops out-of-range or 0,0 ones', () => {
+    const img = 'https://x/y.jpg'
+    expect(parseNYCCameras([
+      { id: 'a', latitude: 40.7, longitude: -73.9, isOnline: 'true', imageUrl: img },
+      { id: 'b', latitude: 91, longitude: -73.9, isOnline: 'true', imageUrl: img },
+      { id: 'c', latitude: 40.7, longitude: 181, isOnline: 'true', imageUrl: img },
+      { id: 'd', latitude: 0, longitude: 0, isOnline: 'true', imageUrl: img },
+      { id: 'e', latitude: 'x', longitude: -73.9, isOnline: 'true', imageUrl: img },
+    ]).map((c) => c.id)).toEqual(['nyc-a'])
   })
 })

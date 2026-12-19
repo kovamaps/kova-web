@@ -102,7 +102,10 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       if (!c || String(c.isOnline).toLowerCase() !== 'true' || typeof c.imageUrl !== 'string' || !c.imageUrl.startsWith('https://')) return []
       const id = typeof c.id === 'number' && Number.isFinite(c.id) ? String(c.id) : c.id
       const latitude = num(c.latitude), longitude = num(c.longitude)
-      if (typeof id !== 'string' || !id || seen.has(id) || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return []
+      // Validated before the id is claimed, so a bad first copy can't hide a good duplicate.
+      if (typeof id !== 'string' || !id || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return []
+      if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return []
+      if (seen.has(id)) return []
       seen.add(id)
       return [{ id, name: typeof c.name === 'string' ? c.name : undefined, latitude, longitude, isOnline: 'true', imageUrl: c.imageUrl }]
     })

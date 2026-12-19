@@ -435,6 +435,21 @@ describe('limits', () => {
     expect(g.calls.map((c) => c.url)).toEqual(['https://webcams.nyctmc.org/api/cameras'])
   })
 
+  it('NYC cameras: validates coordinates before dedup, keeps numeric ids and string coordinates once', async () => {
+    const img = 'https://webcams.nyctmc.org/x.jpg'
+    const g = fakeGoogle(() => ({ body: [
+      { id: 'a', latitude: 95, longitude: -73.9, isOnline: 'true', imageUrl: img },
+      { id: 'a', latitude: 40.7, longitude: -73.9, isOnline: 'true', imageUrl: img },
+      { id: 'a', latitude: 40.8, longitude: -73.9, isOnline: 'true', imageUrl: img },
+      { id: 7, latitude: '40.6', longitude: '-74.0', isOnline: true, imageUrl: img },
+      { id: 'z', latitude: 0, longitude: 0, isOnline: 'true', imageUrl: img },
+      { id: 'w', latitude: 40.6, longitude: -200, isOnline: 'true', imageUrl: img },
+    ] }))
+    const res = await createHandler({ config: config(), store: new MemoryStore(), fetch: g.f })(request('/nyc/cameras'))
+    const list = await res.json() as { id: string; latitude: number }[]
+    expect(list.map((c) => [c.id, c.latitude])).toEqual([['a', 40.7], ['7', 40.6]])
+  })
+
   it('refuses other origins and a missing key', async () => {
     const handle = createHandler({ config: config(), store: new MemoryStore(), fetch: standardGoogle().f })
     expect((await handle(search('x', { origin: 'http://localhost:5173' }))).status).toBe(403)

@@ -251,7 +251,7 @@ export function parseNYCCameras(list: unknown): RoadCamera[] {
     const id = typeof rawId === 'number' && Number.isFinite(rawId) ? String(rawId) : rawId
     if (String(isOnline).toLowerCase() !== 'true' || typeof id !== 'string' || !id) return []
     const latitude = coord(rawLat), longitude = coord(rawLon)
-    if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return []
+    if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) return []
     if (typeof imageUrl !== 'string' || !imageUrl.startsWith('https://')) return []
     return [{ id: `nyc-${id}`, lat: latitude, lon: longitude, kind: 'trafficCamera' as const, headings: [], name: typeof name === 'string' ? name : undefined, imageUrl }]
   })

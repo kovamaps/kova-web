@@ -43,6 +43,14 @@ const metres = (a: { latitude: number; longitude: number }, b: { latitude: numbe
  *  two branches (a Starbucks in every JFK terminal), and both are kept. */
 export const SAME_PLACE_M = 60
 
+/** A place's identity: its name and position to about 10 m. */
+export const placeKey = (lowerName: string, latitude: number, longitude: number) => `${lowerName}@${latitude.toFixed(4)},${longitude.toFixed(4)}`
+
+/** Whether two lists name the same places at the same spots (a refresh can then keep the old one). */
+export function samePlaces(a: VenuePlace[], b: VenuePlace[]): boolean {
+  return a.length === b.length && a.every((p, i) => p.key === b[i].key && p.latitude === b[i].latitude && p.longitude === b[i].longitude)
+}
+
 /** Named, categorised places inside the venue's circle, the venue itself left out. A name repeated
  *  within SAME_PLACE_M is one place; farther apart, each branch is listed. */
 export function venuePlaces(features: { properties?: Record<string, unknown> | null; geometry: GeoJSON.Geometry }[], venue: { name: string; shortName: string; latitude: number; longitude: number; radius: number }): VenuePlace[] {
@@ -65,8 +73,9 @@ export function venuePlaces(features: { properties?: Record<string, unknown> | n
     const point = { latitude, longitude }
     branches.push(point)
     seen.set(lower, branches)
-    // The first branch keeps the bare name as its key, so existing keys don't change.
-    const key = branches.length === 1 ? lower : `${lower}@${latitude.toFixed(5)},${longitude.toFixed(5)}`
+    // Keyed by where it is, not by which branch a tile happened to show first, so a tile shift from
+    // one Starbucks to another is a different key.
+    const key = placeKey(lower, latitude, longitude)
     out.push({ key, name, category, latitude, longitude })
   }
   return out
@@ -109,6 +118,9 @@ export function syncStreetPlaceLabels(map: GLMap, on: boolean, dark: boolean) {
 
 const VENUE_LAYER = 'kova-venue-place-labels'
 
+/** Icons venuePlaceCategory accepts whatever the class, so the labels take them too. */
+export const VENUE_LABEL_MAKI = [...ATTRACTION_MAKI, 'rail', 'bus', 'airport', 'car-rental']
+
 /** Every class the Browse list keeps (venuePlaceCategory), so what is listed is also named on the map. */
 export const VENUE_LABEL_CLASSES = [...STREET_PLACE_CLASSES, 'landmark', 'historic', 'visitor_amenities', 'public_facilities', 'medical', 'lodging', 'commercial_services', 'sport_and_leisure', 'transit', 'motorist']
 
@@ -119,7 +131,7 @@ export function syncVenuePlaceLabels(map: GLMap, venue: { latitude: number; long
     if (map.getLayer(VENUE_LAYER)) map.removeLayer(VENUE_LAYER)
     return
   }
-  const filter = ['all', ['has', 'name'], ['match', ['get', 'class'], VENUE_LABEL_CLASSES, true, false], ['within', venueCircle(venue)]] as never
+  const filter = ['all', ['has', 'name'], ['any', ['match', ['get', 'class'], VENUE_LABEL_CLASSES, true, false], ['match', ['get', 'maki'], VENUE_LABEL_MAKI, true, false]], ['within', venueCircle(venue)]] as never
   if (map.getLayer(VENUE_LAYER)) { map.setFilter(VENUE_LAYER, filter); return }
   map.addLayer({
     id: VENUE_LAYER, type: 'symbol', source, 'source-layer': 'poi_label', minzoom: 15, filter,

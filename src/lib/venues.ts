@@ -98,7 +98,13 @@ export function mergeVenues(remote: Venue[]): Venue[] {
 
 const STORE = 'kova.venues.v1'
 export const VENUE_PAGE = 1000
-const VENUE_MAX_ROWS = 50_000
+export const VENUE_MAX_ROWS = 50_000
+
+/** The total in a PostgREST `Content-Range` ("0-999/2345"), or null when it isn't given ("*"). */
+export function contentRangeTotal(header: string | null): number | null {
+  const m = /\/(\d+)\s*$/.exec(header ?? '')
+  return m ? Number(m[1]) : null
+}
 let loading: Promise<Venue[]> | null = null
 let refreshedAt = 0
 let latest: Venue[] | null = null
@@ -121,20 +127,28 @@ export function loadVenues(force = false): Promise<Venue[]> {
     const timer = setTimeout(() => controller.abort(), 8000)
     try {
       const { data } = await supabase.auth.getSession()
-      // PostgREST caps one answer (1000 rows by default), so the table is read a page at a time,
-      // in a stable order, until a short page; otherwise venues past the cap were silently missing.
+      // PostgREST caps one answer (1000 rows by default, possibly less), so the table is read in a
+      // stable order, advancing by however many rows each answer really held, until the exact total
+      // from Content-Range is reached. Anything short of a complete list keeps the last good one.
       const rows: unknown[] = []
-      for (let from = 0; ; from += VENUE_PAGE) {
+      let total: number | null = null
+      for (;;) {
+        const from = rows.length
         const res = await fetch(`${config.supabase.url}/rest/v1/venues?select=short_name,name,latitude,longitude,radius_m,kind&enabled=eq.true&order=short_name.asc`, {
           signal: controller.signal,
-          headers: { apikey: config.supabase.anonKey, Authorization: `Bearer ${data.session?.access_token ?? config.supabase.anonKey}`, Range: `${from}-${from + VENUE_PAGE - 1}`, 'Range-Unit': 'items' },
+          headers: { apikey: config.supabase.anonKey, Authorization: `Bearer ${data.session?.access_token ?? config.supabase.anonKey}`, Range: `${from}-${from + VENUE_PAGE - 1}`, 'Range-Unit': 'items', Prefer: 'count=exact' },
         })
-        // A failed page means a partial list: keep the last good one rather than dropping venues.
         if (!res.ok) return latest ?? storedVenues()
         const page = await res.json()
         if (!Array.isArray(page)) return latest ?? storedVenues()
+        total ??= contentRangeTotal(res.headers.get('Content-Range'))
         rows.push(...page)
-        if (page.length < VENUE_PAGE || from >= VENUE_MAX_ROWS) break
+        // Without a total (count=exact is always asked for, so only a non-PostgREST answer), a page
+        // shorter than asked for is taken as the last one.
+        if (total !== null ? rows.length >= total : page.length < VENUE_PAGE) break
+        // A server that stops returning rows before the total is a partial list.
+        if (page.length === 0) return latest ?? storedVenues()
+        if (rows.length >= VENUE_MAX_ROWS) return latest ?? storedVenues()
       }
       const remote = parseVenueRows(rows)
       try { localStorage.setItem(STORE, JSON.stringify(rows)) } catch { /* ignore */ }

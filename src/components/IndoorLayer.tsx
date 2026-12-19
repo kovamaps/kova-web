@@ -9,7 +9,7 @@ import {
 } from '../lib/mapboxIndoor'
 import { airportFromStructureName, browseName, loadVenues, storedVenues, venueAt, type Venue } from '../lib/venues'
 import { Icon } from './Icon'
-import { syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
+import { samePlaces, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
 
 interface Props {
   map: MapboxMap | null
@@ -372,7 +372,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
       if (!source) return
       try {
         const next = venuePlaces(map.querySourceFeatures(source, { sourceLayer: 'poi_label' }), placeVenue)
-        setTilePlaces((cur) => (cur.length === next.length && cur.every((p, i) => p.key === next[i].key) ? cur : next))
+        setTilePlaces((cur) => (samePlaces(cur, next) ? cur : next))
       } catch { /* style mid-reload */ }
     }
     read()
