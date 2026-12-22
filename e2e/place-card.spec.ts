@@ -66,7 +66,9 @@ test('a saved place can be edited from its card', async ({ page }) => {
   await expect(page.locator('.place-head')).toContainText('Home')
 })
 
-test('the layers panel opens by touch and by keyboard, and Escape closes only it', async ({ browser }) => {
+test('the layers panel opens by touch and by keyboard, and Escape closes only it', async ({ browser, browserName }) => {
+  // Safari on a Mac tabs to buttons only with Option held, unless the user changes a setting.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
   const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: true, viewport: { width: 1024, height: 768 } })
   const page = await context.newPage()
   await page.goto(PLACE)
@@ -78,9 +80,9 @@ test('the layers panel opens by touch and by keyboard, and Escape closes only it
   await layers.focus()
   await page.keyboard.press('Enter')
   // Tab goes straight into the panel, and an option can be chosen from there.
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(tab)
   await expect(page.getByRole('button', { name: 'Map', exact: true })).toBeFocused()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(tab)
   await page.keyboard.press('Space')
   await expect(page.getByRole('button', { name: 'Satellite' })).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
@@ -134,6 +136,7 @@ test('the layers panel is usable in short windows', async ({ page }) => {
 })
 
 test('a collapsed panel comes back when the window becomes phone sized', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(PLACE)
   await page.getByRole('button', { name: 'Collapse side panel' }).click()
   await expect(page.locator('.place')).toBeHidden()
