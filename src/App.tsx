@@ -136,7 +136,11 @@ export default function App() {
   }, [user?.id, syncOn])
 
   useEffect(() => {
-    const on = () => setIsNarrow(window.innerWidth < 760)
+    const on = () => {
+      const narrow = window.innerWidth < 760
+      setIsNarrow(narrow)
+      if (narrow) setCollapsed(false) // phones have no button to bring a collapsed panel back
+    }
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])

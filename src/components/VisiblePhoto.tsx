@@ -9,6 +9,8 @@ interface Props {
   /** Set when the pixels will be read (the photo sorter). */
   crossOrigin?: 'anonymous'
   onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void
+  /** Load at once: the user just asked for this photo, so its frame is known to be on screen. */
+  eager?: boolean
   /** Shown while the photo can't be loaded (default: an empty slot). */
   whenMissing?: ReactNode
   /** Called once when the photo has failed and used up its timed retries. */
@@ -23,9 +25,9 @@ interface Props {
  * All of one photo's load state lives here (CORS mode, the plain fallback, timed retries and
  * their tokens), so give each photo its own instance (a key) and nothing carries over.
  */
-export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, whenMissing, onGiveUp }: Props) {
+export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, eager = false, whenMissing, onGiveUp }: Props) {
   const slot = useRef<HTMLSpanElement>(null)
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
+  const [visible, setVisible] = useState(() => eager || typeof IntersectionObserver === 'undefined')
   // The load mode is decided when the photo first shows, from the session's photo mode
   // (lib/photoMode): plain straight away once the photo host is known to refuse CORS.
   const [cors, setCors] = useState<'anonymous' | undefined>(() => (crossOrigin ? photoCrossOrigin() : undefined))

@@ -121,10 +121,22 @@ test('the photo is not requested until its frame is on screen', async ({ page })
   expect(photos).toBeGreaterThan(0)
 })
 
-test('the layers panel fits a short window', async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 320 })
-  await page.goto('/')
-  await page.getByRole('button', { name: /^Layers/ }).hover()
-  const top = await page.locator('.layers-panel').evaluate((el) => el.getBoundingClientRect().top)
-  expect(top).toBeGreaterThanOrEqual(0)
+test('the layers panel is usable in short windows', async ({ page }) => {
+  for (const size of [{ width: 800, height: 320 }, { width: 667, height: 375 }, { width: 1024, height: 600 }]) {
+    await page.setViewportSize(size)
+    await page.goto('/')
+    await page.getByRole('button', { name: /^Layers/ }).hover()
+    expect(await page.locator('.layers-panel').evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
+    // A real click, so anything lying over the panel fails this.
+    await page.getByRole('button', { name: 'Satellite' }).click()
+    await expect(page.getByRole('button', { name: 'Satellite' })).toHaveAttribute('aria-pressed', 'true')
+  }
+})
+
+test('a collapsed panel comes back when the window becomes phone sized', async ({ page }) => {
+  await page.goto(PLACE)
+  await page.getByRole('button', { name: 'Collapse side panel' }).click()
+  await expect(page.locator('.place')).toBeHidden()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })

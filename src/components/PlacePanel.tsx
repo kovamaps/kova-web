@@ -75,6 +75,8 @@ export function PlacePanel(p: Props) {
   const [showHours, setShowHours] = useState(false)
   const [editing, setEditing] = useState(false)
   const [photoIndex, setPhotoIndex] = useState(0)
+  // The first photo waits until its frame is on screen; one the user picks loads at once.
+  const [picked, setPicked] = useState(false)
   const [photoCats, setPhotoCats] = useState<Map<string, PhotoCategory | null>>(new Map())
   const [photoTab, setPhotoTab] = useState<PhotoCategory | null>(null)
 
@@ -82,6 +84,7 @@ export function PlacePanel(p: Props) {
     let cancelled = false
     setDetails('loading')
     setPhotoIndex(0)
+    setPicked(false)
     setEditing(false)
     setShowHours(false)
     setPhotoCats(new Map())
@@ -157,9 +160,10 @@ export function PlacePanel(p: Props) {
   const menus = inTab('menu')
   const photoTabs = CATEGORY_ORDER.filter((c) => inTab(c).length > 0)
   const shownPhotos = photoTab ? inTab(photoTab) : photos
+  const pickPhoto = (index: number) => { setPicked(true); setPhotoIndex(index) }
   const scrollTo = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   const showPhoto = (ph: (typeof photos)[number]) => {
-    setPhotoIndex(photos.indexOf(ph))
+    pickPhoto(photos.indexOf(ph))
     scrollTo(heroRef.current)
   }
   const o = openLine(hours?.openNow, hours?.weekdayDescriptions)
@@ -278,16 +282,16 @@ export function PlacePanel(p: Props) {
         <figure className="hero" ref={heroRef}>
           {/* One VisiblePhoto per hero photo (keyed by it), so its load mode, CORS fallback, timed
               retries and retry tokens belong to that photo alone and never carry over to the next. */}
-          <VisiblePhoto key={photos[photoIndex].name} src={photoURL(photos[photoIndex], 800)} alt={name}
+          <VisiblePhoto key={photos[photoIndex].name} eager={picked} src={photoURL(photos[photoIndex], 800)} alt={name}
             crossOrigin="anonymous" onLoad={sortWhenLoaded(photos[photoIndex].name)} onGiveUp={refreshExpiredNames}
             whenMissing={<div className="photo-unavailable"><Icon name="location_on" />Photo unavailable</div>} />
           <figcaption>
             <span className="hero-credit">{credit && `Photo by ${credit}`}</span>
             {photos.length > 1 && (
               <span className="hero-nav">
-                <button aria-label="Previous photo" onClick={() => setPhotoIndex((i) => (i - 1 + photos.length) % photos.length)}><Icon name="chevron_left" size={20} /></button>
+                <button aria-label="Previous photo" onClick={() => pickPhoto((photoIndex - 1 + photos.length) % photos.length)}><Icon name="chevron_left" size={20} /></button>
                 <span className="mono">{photoIndex + 1}/{photos.length}</span>
-                <button aria-label="Next photo" onClick={() => setPhotoIndex((i) => (i + 1) % photos.length)}><Icon name="chevron_right" size={20} /></button>
+                <button aria-label="Next photo" onClick={() => pickPhoto((photoIndex + 1) % photos.length)}><Icon name="chevron_right" size={20} /></button>
               </span>
             )}
           </figcaption>

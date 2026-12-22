@@ -393,6 +393,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 
 /* ---------- layers ---------- */
 .layers-wrap { position: absolute; z-index: 5; bottom: var(--edge); transition: left 0.2s; }
+/* Open, it may reach over the search box and launcher in a short window. */
+.layers-wrap:has(.layers-panel) { z-index: 9; }
 .layers { position: relative; }
 .layers-button { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px; font-weight: 500; }
 .layers-button:hover, .layers-button[aria-expanded='true'] { background: var(--hover); }
