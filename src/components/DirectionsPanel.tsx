@@ -192,7 +192,7 @@ export function DirectionsPanel(p: Props) {
                     <span className="muted small mono">{formatDistance(r.distanceMeters)}</span>
                   </div>
                 </button>
-                {i === selectedRoute && <button className="btn details-link" onClick={() => setDetails(true)}>Details<Icon name="chevron_right" size={18} /></button>}
+                {i === selectedRoute && <button className="btn details-link" onClick={() => setDetails(true)}><span>Details</span><Icon name="chevron_right" size={18} /></button>}
               </li>
             )
           })}
