@@ -122,7 +122,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .search-card { position: relative; }
 .search-card:focus-within { border-color: var(--accent); }
 .search-row { display: flex; align-items: center; height: 50px; padding: 0 4px 0 16px; }
-.search-row input { flex: 1; min-width: 0; align-self: stretch; margin-left: 12px; border: 0; outline: none; background: transparent; font-size: var(--t-lg); }
+.search-row input { flex: 1; min-width: 0; align-self: stretch; margin-left: 12px; border: 0; outline: none; background: transparent; font-size: var(--t-lg); text-overflow: ellipsis; }
 .search-row input::placeholder { color: var(--muted); opacity: 1; }
 .search-directions { color: var(--accent); }
 .search-status { padding: 12px 16px; font-size: var(--t-sm); line-height: 16px; color: var(--muted); border-top: 1px solid var(--hairline); }

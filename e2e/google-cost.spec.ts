@@ -337,6 +337,43 @@ test('photos still failing on a panel open 30+ minutes fetch fresh photo names o
   expect(lookups).toBe(2)
 })
 
+test('refreshed photo names do not load the big photo while it is scrolled away', async ({ page }) => {
+  desktopChromeOnly()
+  await page.setViewportSize({ width: 1280, height: 560 })
+  await page.clock.install()
+  let lookups = 0
+  const heroCalls: string[] = []
+  await page.route('**/functions/v1/google/places/search', (r) => {
+    lookups++
+    const { query, near } = r.request().postDataJSON()
+    const place = mockDetails(query, near)
+    place.photos = Array.from({ length: 9 }, (_, i) => ({ name: `places/${place.id}/photos/v${lookups}-${i}`, widthPx: 800, heightPx: 600, authorAttributions: [] }))
+    return r.fulfill({ json: { places: [place] } })
+  })
+  await page.route('**/functions/v1/google/places/photo?**', (r) => {
+    // The big photo loads; the first lookup's grid tiles never do, so a tile asks for new names.
+    const q = new URL(r.request().url()).searchParams
+    const big = q.get('maxWidth') === '800'
+    if (big) heroCalls.push(q.get('name')!)
+    return !big && q.get('name')!.includes('/v1-') ? r.fulfill({ status: 400, body: '' }) : r.fulfill({ contentType: 'image/png', body: PIXEL, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.goto('/?place=40.7484,-73.9857&q=Test%20Cafe')
+  await page.getByRole('button', { name: 'Next photo' }).click() // the user has picked a photo
+  await expect.poll(() => heroCalls.some((n) => n.endsWith('/v1-1')), { timeout: 10_000 }).toBe(true)
+  await page.locator('.photo-grid').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await expect(page.locator('.hero')).not.toBeInViewport()
+  await page.waitForTimeout(1500)
+  for (const step of ['31:00', '00:41', '00:41']) {
+    await page.clock.fastForward(step)
+    await page.waitForTimeout(1500)
+  }
+  await expect.poll(() => lookups, { timeout: 10_000 }).toBe(2)
+  await page.waitForTimeout(500)
+  expect(heroCalls.filter((n) => n.includes('/v2-'))).toEqual([])
+  await page.locator('.hero').scrollIntoViewIfNeeded()
+  await expect.poll(() => heroCalls.filter((n) => n.includes('/v2-')).length, { timeout: 10_000 }).toBe(1)
+})
+
 test('a refreshed photo name that also fails does not trigger another lookup', async ({ page }) => {
   desktopChromeOnly()
   await page.clock.install()

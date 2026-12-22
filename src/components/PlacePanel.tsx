@@ -133,6 +133,7 @@ export function PlacePanel(p: Props) {
       // the same photo when it still exists.
       setPhotoTab(null)
       setPhotoIndex((i) => (i < (fresh.photos?.length ?? 0) ? i : 0))
+      setPicked(false) // nobody asked for this reload: wait until the hero is on screen
       setDetails(fresh)
     }).catch(() => {}).finally(() => clearTimeout(timeout))
   }
