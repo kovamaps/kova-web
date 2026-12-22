@@ -110,7 +110,7 @@ test('on a phone the sheet handle expands and shrinks the card', async ({ browse
 })
 
 test('the photo is not requested until its frame is on screen', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 440 })
+  await page.setViewportSize({ width: 390, height: 340 })
   await fullPlace(page)
   let photos = 0
   page.on('request', (r) => { if (r.url().includes('/places/photo')) photos++ })
