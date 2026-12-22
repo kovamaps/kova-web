@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chartBars, openLine, openSpans, splitDay, todayIndex } from './hours'
+import { chartBars, currentIndex, openLine, openSpans, splitDay, todayIndex } from './hours'
 
 describe('opening hours', () => {
   it('splits the day from its hours at the first colon only', () => {
@@ -51,6 +51,14 @@ describe('the status line', () => {
   it('knows a night that began yesterday, and 24 hours', () => {
     expect(openLine(true, week, at(3, 1)).text).toBe('Closes 2:00 AM')
     expect(openLine(true, week, at(5, 3)).text).toBe('24 hours')
+  })
+  it('keeps to the night that began yesterday until it ends', () => {
+    const day = (open: boolean | undefined, d: number, hour: number) => splitDay(week[currentIndex(open, week, at(d, hour))]).day
+    expect(day(true, 3, 1)).toBe('Tuesday') // Wednesday 1 AM, open since Tuesday 6 PM
+    expect(day(false, 3, 1)).toBe('Wednesday') // Google says closed
+    expect(day(true, 3, 2)).toBe('Wednesday')
+    expect(day(true, 2, 19)).toBe('Tuesday')
+    expect(day(true, 6, 1)).toBe('Saturday') // 24 hours on Friday ends at midnight
   })
   it('gives no time when the schedule and the clock disagree, or say nothing', () => {
     expect(openLine(true, week, at(3, 12))).toEqual({ open: true, text: '' })

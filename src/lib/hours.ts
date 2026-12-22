@@ -56,6 +56,18 @@ export function todayIndex(week: string[], now = new Date()): number {
   return named >= 0 ? named : (now.getDay() + 6) % 7
 }
 
+/** The line in force now: yesterday's while a night that began then is still running (a bar open
+ *  6 PM – 2 AM, seen at 1 AM), otherwise today's. As in openLine, open or not is Google's word. */
+export function currentIndex(openNow: boolean | undefined, week: string[], now = new Date()): number {
+  const today = todayIndex(week, now)
+  if (!openNow) return today
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const spansOn = (i: number) => openSpans(splitDay(week[i] ?? '').hours) ?? []
+  const yesterday = (today + 6) % 7
+  const running = spansOn(yesterday).some((s) => minute + DAY < s.end)
+  return running && !spansOn(today).some((s) => s.start <= minute && minute < s.end) ? yesterday : today
+}
+
 const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m % DAY < 720 ? 'AM' : 'PM'}`
 
 /** What follows "Open" or "Closed": the end of the current shift, or the start of the next one.

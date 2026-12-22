@@ -143,3 +143,19 @@ test('a collapsed panel comes back when the window becomes phone sized', async (
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })
+
+test('after midnight, the hours row shows the night still under way', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 23, 1)) // Wednesday, 1 AM
+  await page.route('**/functions/v1/google/places/search', (r) => {
+    const { query, near } = r.request().postDataJSON()
+    const place = mockDetails(query, near)
+    place.currentOpeningHours = { openNow: true, weekdayDescriptions: ['Monday: Closed', 'Tuesday: 6:00 PM – 2:00 AM', 'Wednesday: Closed', 'Thursday: Closed', 'Friday: Closed', 'Saturday: Closed', 'Sunday: Closed'] }
+    return r.fulfill({ json: { places: [place] } })
+  })
+  await page.goto('/?place=40.7484,-73.9857&q=Night%20Bar')
+  await expect(page.locator('.place-head')).toContainText('Closes 2:00 AM')
+  const hours = page.getByRole('button', { name: /^Hours/ })
+  await expect(hours).toContainText('6:00 PM – 2:00 AM')
+  await hours.click()
+  await expect(page.locator('.week [aria-current]')).toContainText('Tuesday')
+})

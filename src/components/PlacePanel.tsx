@@ -1,7 +1,7 @@
 import { roleLabel, type FavoritePatch } from '../lib/favorites'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { lookupPlace, photoURL, type PlaceDetails, type PlaceReview } from '../lib/google'
-import { chartBars, openLine, openSpans, splitDay, todayIndex } from '../lib/hours'
+import { chartBars, currentIndex, openLine, openSpans, splitDay } from '../lib/hours'
 import { CATEGORY_LABELS, CATEGORY_ORDER, knownCategories, sortLoadedPhoto, type PhotoCategory } from '../lib/photoSorter'
 import type { FavoritePlace, Place } from '../lib/types'
 import { Icon } from './Icon'
@@ -34,7 +34,7 @@ function WeekHours({ lines, today }: { lines: string[]; today: number }) {
         {lines.map((line, i) => {
           const { day, hours } = splitDay(line)
           return (
-            <tr key={line} className={i === today ? 'today' : ''} aria-current={i === today ? 'date' : undefined}>
+            <tr key={line} className={i === today ? 'today' : ''} aria-current={i === today ? 'true' : undefined}>
               <th scope="row">{day}</th>
               <td className="week-chart" aria-hidden="true"><span>{chartBars(openSpans(hours) ?? []).map((b, j) => <i key={j} style={{ left: `${b.left}%`, width: `${b.width}%` }} />)}</span></td>
               <td>{hours}</td>
@@ -169,7 +169,7 @@ export function PlacePanel(p: Props) {
   }
   const o = openLine(hours?.openNow, hours?.weekdayDescriptions)
   const week = hours?.weekdayDescriptions ?? []
-  const today = todayIndex(week)
+  const today = currentIndex(hours?.openNow, week) // the day whose hours apply now
   const category = d?.primaryTypeDisplayName?.text ?? (place.kind ? place.kind.replace(/_/g, ' ') : '')
   const price = d?.priceLevel ? PRICE[d.priceLevel] : undefined
   const reviews = d?.reviews ?? []
