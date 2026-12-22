@@ -8,7 +8,7 @@ interface Props {
   onSelect: (item: RailItem) => void
 }
 
-/** Saved and Recents as Kova tiles under the search box. */
+/** Saved and Recents, the first row of the launcher under the search box. */
 export function Dock({ active, savedCount, onSelect }: Props) {
   return (
     <nav className="dock-tabs" aria-label="Your places">
