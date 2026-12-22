@@ -35,14 +35,53 @@ export function openSpans(hours: string): Span[] | null {
   return spans
 }
 
-/** The chart runs 4 AM to 4 AM, so a bar open past midnight stays in one piece. */
-const DAY_START = 240
+/** The chart runs 4 AM to 4 AM, so most late nights stay in one piece. Hours that cross 4 AM
+ *  become two bars, one at each end, so the bars always add up to the hours open. */
+const DAY = 1440
+const CHART_START = 240
 export function chartBars(spans: Span[]): { left: number; width: number }[] {
   return spans.flatMap((s) => {
-    if (s.end - s.start >= 1440) return [{ left: 0, width: 100 }]
-    // Hours that begin between midnight and 4 AM belong at the late end of the chart.
-    const shift = s.end <= DAY_START ? 1440 : 0
-    const left = Math.max(0, s.start + shift - DAY_START), right = Math.min(1440, s.end + shift - DAY_START)
-    return right > left ? [{ left: (left / 1440) * 100, width: ((right - left) / 1440) * 100 }] : []
+    if (s.end - s.start >= DAY) return [{ left: 0, width: 100 }]
+    return [-DAY, 0, DAY].flatMap((shift) => {
+      const left = Math.max(0, s.start + shift - CHART_START), right = Math.min(DAY, s.end + shift - CHART_START)
+      return right > left ? [{ left: (left / DAY) * 100, width: ((right - left) / DAY) * 100 }] : []
+    })
   })
+}
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+/** Today's line, found by name; Google lists Monday first when the names aren't English. */
+export function todayIndex(week: string[], now = new Date()): number {
+  const named = week.findIndex((line) => splitDay(line).day === DAY_NAMES[now.getDay()])
+  return named >= 0 ? named : (now.getDay() + 6) % 7
+}
+
+const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m % DAY < 720 ? 'AM' : 'PM'}`
+
+/** What follows "Open" or "Closed": the end of the current shift, or the start of the next one.
+ *  Whether it is open is Google's word. When the schedule and this device's clock don't agree with
+ *  it (a place in another time zone, holiday hours), no time is given rather than a guess. */
+export function openLine(openNow: boolean | undefined, week: string[] = [], now = new Date()): { open: boolean | undefined; text: string } {
+  if (openNow === undefined) return { open: undefined, text: '' }
+  const nothing = { open: openNow, text: '' }
+  const today = todayIndex(week, now)
+  const spansOn = (offset: number) => openSpans(splitDay(week[(today + offset + 7) % 7] ?? '').hours)
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const todays = spansOn(0)
+  if (!todays) return nothing
+  const overnight = (spansOn(-1) ?? []).map((s) => ({ start: s.start - DAY, end: s.end - DAY }))
+  const current = [...overnight, ...todays].find((s) => s.start <= minute && minute < s.end)
+  if (openNow) {
+    if (!current) return nothing
+    return { open: true, text: current.end - current.start >= DAY ? '24 hours' : `Closes ${clock(current.end)}` }
+  }
+  if (current) return nothing
+  const later = todays.find((s) => s.start > minute)
+  if (later) return { open: false, text: `Opens ${clock(later.start)}` }
+  for (let offset = 1; offset < 7; offset++) {
+    const next = spansOn(offset)
+    if (!next) return nothing
+    if (next.length) return { open: false, text: `Opens ${splitDay(week[(today + offset) % 7]).day.slice(0, 3)} ${clock(next[0].start)}` }
+  }
+  return nothing
 }

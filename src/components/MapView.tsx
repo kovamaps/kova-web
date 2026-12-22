@@ -273,7 +273,7 @@ export function MapView(p: Props) {
     const map = mapRef.current
     if (!map || !p.fitTo) return
     const narrow = window.innerWidth < 760
-    map.fitBounds([[p.fitTo.west, p.fitTo.south], [p.fitTo.east, p.fitTo.north]], { padding: narrow ? { top: 120, bottom: window.innerHeight * 0.6, left: 30, right: 30 } : { top: 90, bottom: 60, left: p.leftInset + 50, right: 60 }, maxZoom: 16, duration: browserMapBudget().cameraDuration })
+    map.fitBounds([[p.fitTo.west, p.fitTo.south], [p.fitTo.east, p.fitTo.north]], { padding: narrow ? { top: 120, bottom: window.innerHeight * 0.6, left: 30, right: 30 } : { top: 90, bottom: 96, left: p.leftInset + 60, right: 160 }, maxZoom: 16, duration: browserMapBudget().cameraDuration })
   }, [p.fitTo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

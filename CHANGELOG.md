@@ -4,6 +4,8 @@
 
 - **A new look that is Kova's own**, following the iPhone app's identity: teal and ink, tiles instead of circles and pills, the kite as search mark, result pin and rating mark, and Geist / Geist Mono in four sizes. Light and dark.
   - **Place card:** one continuous sheet instead of a photo banner, tabs and round buttons. Name, category, price, open status and rating come first, then actions, the photo with its credit, and a labelled list of hours, address, phone, website and position, then menu, photos and reviews. Everything the old card showed is still there. The week's hours are drawn as bars, long reviews fold, and "Temporarily closed" is now shown.
+  - **Open status:** on days with a break, "Closes" and "Opens" name the current or next shift instead of the day's last or first time. When the schedule and this device's clock disagree, no time is shown.
+  - The card's main photo is requested only once its frame is on screen, as the grid's photos already were.
   - **Search and home:** Saved, Recents and the categories are one launcher under the search box, and panels open below the box instead of behind it.
   - **Results** are numbered in the list and on their map pins.
   - **Directions:** travel time leads each route.

@@ -57,6 +57,9 @@ export function LayersControl(p: Props) {
 
   return (
     <div className="layers" ref={root} onPointerEnter={(e) => e.pointerType === 'mouse' && enter()} onPointerLeave={(e) => e.pointerType === 'mouse' && leave()}>
+      <button ref={button} className="layers-button" aria-expanded={open} aria-label="Layers: show map layers" onClick={() => setOpen((v) => !v || Date.now() - hoveredAt.current < 500)}>
+        <Icon name="layers" size={20} />Layers
+      </button>
       {open && (
         <div className="layers-panel" role="group" aria-label="Map layers">
           <div className="layers-base">
@@ -76,9 +79,6 @@ export function LayersControl(p: Props) {
           <p className="layers-version">Kova Maps for web {p.version}</p>
         </div>
       )}
-      <button ref={button} className="layers-button" aria-expanded={open} aria-label="Layers: show map layers" onClick={() => setOpen((v) => !v || Date.now() - hoveredAt.current < 500)}>
-        <Icon name="layers" size={20} />Layers
-      </button>
     </div>
   )
 }

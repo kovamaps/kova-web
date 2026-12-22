@@ -9,8 +9,6 @@ interface Props {
   /** Set when the pixels will be read (the photo sorter). */
   crossOrigin?: 'anonymous'
   onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void
-  /** Load at once, without waiting to be on screen (the place panel's hero). */
-  eager?: boolean
   /** Shown while the photo can't be loaded (default: an empty slot). */
   whenMissing?: ReactNode
   /** Called once when the photo has failed and used up its timed retries. */
@@ -25,9 +23,9 @@ interface Props {
  * All of one photo's load state lives here (CORS mode, the plain fallback, timed retries and
  * their tokens), so give each photo its own instance (a key) and nothing carries over.
  */
-export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, eager = false, whenMissing, onGiveUp }: Props) {
+export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, whenMissing, onGiveUp }: Props) {
   const slot = useRef<HTMLSpanElement>(null)
-  const [visible, setVisible] = useState(() => eager || typeof IntersectionObserver === 'undefined')
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   // The load mode is decided when the photo first shows, from the session's photo mode
   // (lib/photoMode): plain straight away once the photo host is known to refuse CORS.
   const [cors, setCors] = useState<'anonymous' | undefined>(() => (crossOrigin ? photoCrossOrigin() : undefined))
@@ -35,7 +33,7 @@ export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, ea
   const [missing, setMissing] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [retryDue, setRetryDue] = useState(false)
-  const [onScreen, setOnScreen] = useState(eager)
+  const [onScreen, setOnScreen] = useState(false)
   // Starts from the retry URL that last worked for this photo, if one did (lib/google).
   const [retryToken, setRetryToken] = useState(() => workingRetryToken(src))
   // A new URL (a refreshed result for the same place) gets a fresh try, even after a failure.
@@ -74,7 +72,6 @@ export function VisiblePhoto({ src, alt = '', className, crossOrigin, onLoad, ea
     return () => clearTimeout(t)
   }, [missing, attempt])
   useEffect(() => {
-    // Also for the eager hero: its first load doesn't wait, but a retry does wait until it's seen.
     if (!missing || !slot.current) return
     const observer = new IntersectionObserver((entries) => setOnScreen(entries.some((e) => e.isIntersecting)), { rootMargin: '64px' })
     observer.observe(slot.current)

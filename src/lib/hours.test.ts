@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chartBars, openSpans, splitDay } from './hours'
+import { chartBars, openLine, openSpans, splitDay, todayIndex } from './hours'
 
 describe('opening hours', () => {
   it('splits the day from its hours at the first colon only', () => {
@@ -24,11 +24,41 @@ describe('opening hours', () => {
   it('keeps every bar inside the chart', () => {
     expect(chartBars([{ start: 0, end: 1440 }])).toEqual([{ left: 0, width: 100 }])
     for (const s of [{ start: 60, end: 180 }, { start: 180, end: 600 }, { start: 1080, end: 1800 }]) {
+      const drawn = chartBars([s]).reduce((sum, b) => sum + b.width, 0) * 14.4
+      expect(drawn).toBeCloseTo(s.end - s.start) // no hours lost at the 4 AM edge
       for (const b of chartBars([s])) {
         expect(b.left).toBeGreaterThanOrEqual(0)
         expect(b.width).toBeGreaterThan(0)
         expect(b.left + b.width).toBeLessThanOrEqual(100.0001)
       }
     }
+  })
+})
+
+describe('the status line', () => {
+  const week = ['Monday: 12:00 – 3:00 PM, 5:00 – 10:00 PM', 'Tuesday: 6:00 PM – 2:00 AM', 'Wednesday: Closed', 'Thursday: 9:00 AM – 5:00 PM', 'Friday: Open 24 hours', 'Saturday: 10:00 AM – 4:00 PM', 'Sunday: Closed']
+  // 21 December 2026 is a Monday.
+  const at = (day: number, hour: number) => new Date(2026, 11, 20 + day, hour)
+  it('names the end of the shift under way, not of the day', () => {
+    expect(openLine(true, week, at(1, 13))).toEqual({ open: true, text: 'Closes 3:00 PM' })
+    expect(openLine(true, week, at(1, 18))).toEqual({ open: true, text: 'Closes 10:00 PM' })
+  })
+  it('names the next shift during a break and after hours', () => {
+    expect(openLine(false, week, at(1, 16)).text).toBe('Opens 5:00 PM')
+    expect(openLine(false, week, at(1, 23)).text).toBe('Opens Tue 6:00 PM')
+    expect(openLine(false, week, at(3, 12)).text).toBe('Opens Thu 9:00 AM')
+  })
+  it('knows a night that began yesterday, and 24 hours', () => {
+    expect(openLine(true, week, at(3, 1)).text).toBe('Closes 2:00 AM')
+    expect(openLine(true, week, at(5, 3)).text).toBe('24 hours')
+  })
+  it('gives no time when the schedule and the clock disagree, or say nothing', () => {
+    expect(openLine(true, week, at(3, 12))).toEqual({ open: true, text: '' })
+    expect(openLine(false, week, at(1, 13))).toEqual({ open: false, text: '' })
+    expect(openLine(true, [], at(1, 13))).toEqual({ open: true, text: '' })
+    expect(openLine(undefined, week)).toEqual({ open: undefined, text: '' })
+  })
+  it('finds today by name when the week starts on Sunday', () => {
+    expect(todayIndex([week[6], ...week.slice(0, 6)], at(1, 9))).toBe(1)
   })
 })

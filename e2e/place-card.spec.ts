@@ -77,7 +77,12 @@ test('the layers panel opens by touch and by keyboard, and Escape closes only it
   await expect(page.getByRole('button', { name: 'Satellite' })).toHaveCount(0)
   await layers.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('button', { name: 'Satellite' })).toBeVisible()
+  // Tab goes straight into the panel, and an option can be chosen from there.
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Map', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: 'Satellite' })).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Satellite' })).toHaveCount(0)
   await expect(layers).toBeFocused()
@@ -94,5 +99,32 @@ test('on a phone the sheet handle expands and shrinks the card', async ({ browse
   await expect.poll(height).toBe(776)
   await page.getByRole('button', { name: 'Show more of the map' }).click()
   await expect.poll(height).toBeLessThan(500)
+  // A new destination needs the map again.
+  await page.getByRole('button', { name: 'Expand panel' }).click()
+  await page.getByRole('button', { name: 'Directions', exact: true }).last().click()
+  await expect(page.getByRole('button', { name: 'Expand panel' })).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(height).toBeLessThan(600)
   await context.close()
+})
+
+test('the photo is not requested until its frame is on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 440 })
+  await fullPlace(page)
+  let photos = 0
+  page.on('request', (r) => { if (r.url().includes('/places/photo')) photos++ })
+  await page.goto(PLACE)
+  await expect(page.locator('.hero .photo-slot')).toHaveCount(1)
+  await page.waitForTimeout(500)
+  expect(photos).toBe(0)
+  await page.locator('.hero').scrollIntoViewIfNeeded()
+  await expect(page.locator('.hero img')).toBeVisible()
+  expect(photos).toBeGreaterThan(0)
+})
+
+test('the layers panel fits a short window', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 320 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Layers/ }).hover()
+  const top = await page.locator('.layers-panel').evaluate((el) => el.getBoundingClientRect().top)
+  expect(top).toBeGreaterThanOrEqual(0)
 })

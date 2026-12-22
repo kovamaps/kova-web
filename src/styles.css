@@ -12,6 +12,7 @@
   --muted: #55686e;
   --border: #d3dde0;
   --hairline: #e4ebed;
+  --bar: #738a92;
   --accent: #0b6f88;
   --accent-fill: #0c748e;
   --accent-press: #08576e;
@@ -43,6 +44,7 @@
     --muted: #9db0b6;
     --border: #344850;
     --hairline: #24333a;
+    --bar: #6b858e;
     --accent: #72cbdd;
     --accent-fill: #0c748e;
     --accent-press: #0e809c;
@@ -223,8 +225,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .actions-more button:hover { background: var(--hover); }
 .actions-more .msym { color: var(--accent); }
 
-.hero { position: relative; margin: 0 20px; }
-.hero > img, .hero > .photo-unavailable, .hero.skeleton { display: block; width: 100%; height: 224px; border-radius: var(--r-sm); object-fit: cover; }
+.hero { position: relative; margin: 0 20px; scroll-margin-top: 16px; }
+.hero > img, .hero > .photo-slot, .hero > .photo-unavailable, .hero.skeleton { display: block; width: 100%; height: 224px; border-radius: var(--r-sm); object-fit: cover; }
 .hero > img { background: var(--sunken); }
 .hero.skeleton { width: auto; }
 .hero figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; font-size: var(--t-sm); line-height: 16px; color: var(--muted); }
@@ -254,11 +256,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .week th { width: 80px; }
 .week td:last-child { width: 144px; padding-left: 12px; font-variant-numeric: tabular-nums; }
 .week-chart span { position: relative; display: block; height: 8px; margin-top: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
-.week-chart i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--border); }
+.week-chart i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--bar); }
 .week .today > * { color: var(--text); font-weight: 500; }
-.week .today i { background: var(--accent-fill); }
+.week .today i { background: var(--accent); }
 
-.place-section { padding: 24px 20px 0; scroll-margin-top: 0; }
+.place-section { padding: 24px 20px 0; }
 .place-section h2 { margin-bottom: 12px; }
 .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .photo-grid button { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: var(--sunken); }
@@ -386,7 +388,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .mapboxgl-ctrl-bottom-right { right: 64px !important; bottom: 8px !important; }
 .mapboxgl-ctrl-bottom-left { left: 116px !important; bottom: 16px !important; transition: left 0.2s; }
 .app.panel-open .mapboxgl-ctrl-bottom-left { left: calc(var(--panel) + 132px) !important; }
-.mapboxgl-ctrl-scale { background: transparent; border-color: var(--muted); color: var(--text); font-family: var(--mono); }
+/* .app outranks Mapbox's own stylesheet, which loads after this one. */
+.app .mapboxgl-ctrl-scale { background: transparent; border-color: var(--muted); color: var(--text); font-family: var(--mono); }
 
 /* ---------- layers ---------- */
 .layers-wrap { position: absolute; z-index: 5; bottom: var(--edge); transition: left 0.2s; }
@@ -394,7 +397,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .layers-button { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px; font-weight: 500; }
 .layers-button:hover, .layers-button[aria-expanded='true'] { background: var(--hover); }
 .layers-button .msym { color: var(--accent); }
-.layers-panel { position: absolute; left: 0; bottom: calc(100% + 8px); width: 256px; padding: 12px; box-shadow: var(--shadow-lg); }
+.layers-panel { position: absolute; left: 0; bottom: calc(100% + 8px); width: 256px; max-height: calc(100vh - 2 * var(--edge) - 52px); overflow-y: auto; padding: 12px; box-shadow: var(--shadow-lg); }
 .layers-base { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .layers-base button { display: grid; gap: 8px; font-weight: 500; color: var(--muted); }
 .layers-base img { width: 100%; height: 56px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--border); display: block; }
@@ -431,8 +434,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 @keyframes pulse { 70%, 100% { transform: rotate(45deg) scale(2.4); opacity: 0; } }
 .stop-marker { width: 20px; height: 20px; border-radius: 5px; background: #fff; border: 3px solid #10252c; display: grid; place-items: center; font: 600 11px/1 var(--mono); color: #10252c; }
 .report-marker { width: 32px; height: 32px; border-radius: var(--r-sm); border: 2px solid #fff; display: grid; place-items: center; font-size: var(--t-lg); box-shadow: 0 1px 4px #10252c66; cursor: pointer; }
-.mapboxgl-popup-content { background: var(--surface); color: var(--text); border-radius: var(--r); padding: 12px 16px; box-shadow: var(--shadow-lg); font: inherit; }
-.mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: var(--surface); }
+.app .mapboxgl-popup-content { background: var(--surface); color: var(--text); border-radius: var(--r); padding: 12px 16px; box-shadow: var(--shadow-lg); font: inherit; }
+.app .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: var(--surface); }
 .mapboxgl-popup-content .link { min-height: 32px; color: var(--accent); font-weight: 500; }
 @media (prefers-color-scheme: dark) {
   .map-loading { background: #2a2c30; }
@@ -513,6 +516,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
   .sheet-grip { position: sticky; top: 0; z-index: 3; width: 100%; height: 24px; display: grid; place-items: center; background: var(--surface); }
   .sheet-grip i { width: 32px; height: 4px; border-radius: 2px; background: var(--border); }
   .sheet-grip:focus-visible { outline-offset: -4px; }
+  .hero, .place-section { scroll-margin-top: 32px; }
   .dir-header { top: 24px; height: 44px; margin-bottom: 8px; }
   .place-head, .panel-head { padding-top: 4px; }
   .back-btn { height: 40px; margin-bottom: 16px; }

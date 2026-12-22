@@ -1,11 +1,11 @@
 import { roleLabel, type FavoritePatch } from '../lib/favorites'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { lookupPlace, photoURL, type PlaceDetails, type PlaceReview } from '../lib/google'
-import { chartBars, openSpans, splitDay } from '../lib/hours'
+import { chartBars, openLine, openSpans, splitDay, todayIndex } from '../lib/hours'
 import { CATEGORY_LABELS, CATEGORY_ORDER, knownCategories, sortLoadedPhoto, type PhotoCategory } from '../lib/photoSorter'
 import type { FavoritePlace, Place } from '../lib/types'
 import { Icon } from './Icon'
-import { PRICE, Stars, openLine } from './Stars'
+import { PRICE, Stars } from './Stars'
 import { VisiblePhoto } from './VisiblePhoto'
 
 /** How old a place's details must be before a failing photo makes the panel fetch fresh photo names. */
@@ -70,6 +70,7 @@ function Review({ r }: { r: PlaceReview }) {
 export function PlacePanel(p: Props) {
   const { place, favorite } = p
   const [details, setDetails] = useState<PlaceDetails | null | 'loading'>('loading')
+  const heroRef = useRef<HTMLElement>(null)
   const reviewsRef = useRef<HTMLElement>(null)
   const [showHours, setShowHours] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -156,13 +157,14 @@ export function PlacePanel(p: Props) {
   const menus = inTab('menu')
   const photoTabs = CATEGORY_ORDER.filter((c) => inTab(c).length > 0)
   const shownPhotos = photoTab ? inTab(photoTab) : photos
+  const scrollTo = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   const showPhoto = (ph: (typeof photos)[number]) => {
     setPhotoIndex(photos.indexOf(ph))
-    document.querySelector('.side-panel')?.scrollTo({ top: 0, behavior: 'smooth' })
+    scrollTo(heroRef.current)
   }
   const o = openLine(hours?.openNow, hours?.weekdayDescriptions)
-  const today = (new Date().getDay() + 6) % 7
   const week = hours?.weekdayDescriptions ?? []
+  const today = todayIndex(week)
   const category = d?.primaryTypeDisplayName?.text ?? (place.kind ? place.kind.replace(/_/g, ' ') : '')
   const price = d?.priceLevel ? PRICE[d.priceLevel] : undefined
   const reviews = d?.reviews ?? []
@@ -218,7 +220,7 @@ export function PlacePanel(p: Props) {
             {closure ? <span className="status closed">{closure}</span>
               : o.open !== undefined && <span className={'status ' + (o.open ? 'open' : 'closed')}>{o.open ? 'Open' : 'Closed'}{o.text && <span className="status-more">{o.text}</span>}</span>}
             {d?.rating !== undefined && (
-              <button className="rating" onClick={() => reviewsRef.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+              <button className="rating" onClick={() => scrollTo(reviewsRef.current)}>
                 <strong>{d.rating.toFixed(1)}</strong><Stars rating={d.rating} />
                 {d.userRatingCount !== undefined && <span className="rating-count">{d.userRatingCount.toLocaleString()} reviews</span>}
               </button>
@@ -273,10 +275,10 @@ export function PlacePanel(p: Props) {
       {details === 'loading' ? (
         <div className="hero skeleton" />
       ) : photos.length > 0 ? (
-        <figure className="hero">
+        <figure className="hero" ref={heroRef}>
           {/* One VisiblePhoto per hero photo (keyed by it), so its load mode, CORS fallback, timed
               retries and retry tokens belong to that photo alone and never carry over to the next. */}
-          <VisiblePhoto key={photos[photoIndex].name} eager src={photoURL(photos[photoIndex], 800)} alt={name}
+          <VisiblePhoto key={photos[photoIndex].name} src={photoURL(photos[photoIndex], 800)} alt={name}
             crossOrigin="anonymous" onLoad={sortWhenLoaded(photos[photoIndex].name)} onGiveUp={refreshExpiredNames}
             whenMissing={<div className="photo-unavailable"><Icon name="location_on" />Photo unavailable</div>} />
           <figcaption>
@@ -336,10 +338,10 @@ export function PlacePanel(p: Props) {
         <section className="place-section">
           <h2>Photos</h2>
           {photoTabs.length > 0 && (
-            <div className="photo-tabs" role="tablist" aria-label="Photo categories">
-              <button role="tab" aria-selected={photoTab === null} className={photoTab === null ? 'on' : ''} onClick={() => setPhotoTab(null)}>All</button>
+            <div className="photo-tabs" role="group" aria-label="Photo categories">
+              <button aria-pressed={photoTab === null} className={photoTab === null ? 'on' : ''} onClick={() => setPhotoTab(null)}>All</button>
               {photoTabs.map((c) => (
-                <button key={c} role="tab" aria-selected={photoTab === c} className={photoTab === c ? 'on' : ''} onClick={() => setPhotoTab(c)}>{CATEGORY_LABELS[c]}</button>
+                <button key={c} aria-pressed={photoTab === c} className={photoTab === c ? 'on' : ''} onClick={() => setPhotoTab(c)}>{CATEGORY_LABELS[c]}</button>
               ))}
             </div>
           )}

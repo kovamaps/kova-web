@@ -401,6 +401,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo.fix])
 
+  // The camera is aimed above the ordinary sheet, so a new place, search or route puts it back.
+  const destination = view.kind === 'place' ? `${view.place.latitude},${view.place.longitude}`
+    : view.kind === 'results' ? view.query
+    : view.kind === 'directions' ? view.stops.map((s) => (s.kind === 'me' ? 'me' : `${s.place.latitude},${s.place.longitude}`)).join(';') + view.travel : ''
+  useEffect(() => setTall(false), [view.kind, destination, selectedRoute])
+
   const panelOpen = view.kind !== 'home' && !collapsed
   const leftInset = isNarrow ? 0 : (panelOpen ? EDGE + PANEL_WIDTH : 0)
   const selected = view.kind === 'place' ? view.place : null
