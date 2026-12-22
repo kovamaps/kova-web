@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A new look that is Kova's own**, following the iPhone app's identity: teal and ink, tiles instead of circles and pills, the kite as search mark, result pin and rating mark, and Geist / Geist Mono in four sizes. Light and dark.
+  - **Place card:** one continuous sheet instead of a photo banner, tabs and round buttons. Name, category, price, open status and rating come first, then actions, the photo with its credit, and a labelled list of hours, address, phone, website and position, then menu, photos and reviews. Everything the old card showed is still there. The week's hours are drawn as bars, long reviews fold, and "Temporarily closed" is now shown.
+  - **Search and home:** Saved, Recents and the categories are one launcher under the search box, and panels open below the box instead of behind it.
+  - **Results** are numbered in the list and on their map pins.
+  - **Directions:** travel time leads each route.
+  - **Layers** is a button with labelled Map / Satellite choices and switches; it opens by pointer, touch or keyboard. Clicking it no longer flips to satellite by itself.
+  - **Phones:** the handle on the bottom sheet expands and shrinks it.
+
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.
   - Each Overpass server now gets 30 s, longer than the query's own 25 s timeout. Before, dense city blocks were cut off at 15 s on every mirror in turn and showed no cameras or signals.

@@ -49,7 +49,7 @@ type View =
   | { kind: 'saved' }
   | { kind: 'recents' }
 
-const PANEL_WIDTH = 408
+const PANEL_WIDTH = 400
 const EDGE = 16
 const samePoint = (a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) =>
   Math.abs(a.latitude - b.latitude) < 1e-5 && Math.abs(a.longitude - b.longitude) < 1e-5
@@ -107,6 +107,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [mapInstance, setMapInstance] = useState<MapboxMap | null>(null)
   const [is3D, setIs3D] = useState(prefers3D)
+  /** Phones: the sheet pulled up to the search box. */
+  const [tall, setTall] = useState(false)
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 760)
   const dark = usePrefersDark()
   const remote = useRemoteControls(user?.id ?? null)
@@ -350,7 +352,7 @@ export default function App() {
       .finally(() => !controller.signal.aborted && setRouteBusy(false))
     return () => controller.abort()
   }, [resolvedStops, travel, when, speedOn, trafficOn, transitOn])
-  // Times under each mode icon, like Google's mode row.
+  // Times under each travel mode.
   useEffect(() => {
     if (!resolvedStops) return setModeTimes({})
     const controller = new AbortController()
@@ -385,7 +387,7 @@ export default function App() {
     } else closePanel()
   }
 
-  // Esc closes like Google Maps.
+  // Esc goes back one step, then closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && view.kind !== 'home' && document.activeElement?.tagName !== 'INPUT') goBack()
@@ -449,13 +451,13 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={isNarrow ? 8 : leftInset + 16} />}
       </Suspense>
       </MapBoundary>
 
 
       {view.kind !== 'directions' && (
-        <div className="search-wrap" style={{ left: isNarrow ? 8 : EDGE + 16 }}>
+        <div className="search-wrap" style={isNarrow ? undefined : { left: EDGE, width: PANEL_WIDTH }}>
           <SearchCard
             value={query}
             near={camera?.center ?? geo.fix}
@@ -485,11 +487,12 @@ export default function App() {
       )}
 
       {view.kind !== 'home' && (
-        <aside className={'side-panel' + (collapsed ? ' collapsed' : '') + (view.kind === 'directions' ? ' with-header' : '')} style={isNarrow ? undefined : { left: EDGE, width: PANEL_WIDTH }} aria-label="Details">
+        <aside className={'side-panel' + (tall ? ' tall' : '') + (collapsed ? ' collapsed' : '') + (view.kind === 'directions' ? ' with-header' : '')} style={isNarrow ? undefined : { left: EDGE, width: PANEL_WIDTH }} aria-label="Details">
+          {isNarrow && <button className="sheet-grip" aria-expanded={tall} aria-label={tall ? 'Show more of the map' : 'Expand panel'} onClick={() => setTall((v) => !v)}><i /></button>}
           {view.kind === 'directions' && (
             <div className="dir-header">
+              <h2>Directions</h2>
               <button className="icon-btn" onClick={goBack} aria-label="Close directions"><Icon name="close" /></button>
-              <strong>Directions</strong>
             </div>
           )}
           {view.kind !== 'directions' && 'back' in view && view.back && (
@@ -557,7 +560,7 @@ export default function App() {
         </aside>
       )}
       {view.kind !== 'home' && !isNarrow && (
-        <button className="collapse-tab" style={{ left: collapsed ? 0 : EDGE + PANEL_WIDTH }} onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? 'Expand side panel' : 'Collapse side panel'} title={collapsed ? 'Expand side panel' : 'Collapse side panel'}>
+        <button className="collapse-tab" style={{ left: collapsed && view.kind === 'directions' ? EDGE : EDGE + PANEL_WIDTH + 8 }} onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? 'Expand side panel' : 'Collapse side panel'} title={collapsed ? 'Expand side panel' : 'Collapse side panel'}>
           <Icon name={collapsed ? 'arrow_right' : 'arrow_left'} />
         </button>
       )}

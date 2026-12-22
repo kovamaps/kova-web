@@ -53,11 +53,10 @@ interface Props {
 
 const CONGESTION: Record<string, string> = { low: '#0e809c', moderate: '#f29900', heavy: '#d93025', severe: '#8c1d18', unknown: '#0e809c' }
 
-/** Kova's place pin: the brand gradient teardrop with a white dot. */
+/** Kova's place pin: the kite in the warm selection colour. */
 function kovaPin(): HTMLElement {
   const el = document.createElement('div')
   el.className = 'kova-pin'
-  // The Kova kite (Brand.Kite on iPhone) in the warm selection colour.
   el.innerHTML = '<svg viewBox="0 0 32 44" width="32" height="44" aria-hidden="true"><path d="M16 2 L30 25 L16 42 L2 25 Z" fill="#fa734d" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 14 L21 23 L16 29 L11 23 Z" fill="#fff"/></svg>'
   return el
 }
@@ -87,7 +86,7 @@ function transitFeatures(route: Route | null): GeoJSON.FeatureCollection {
     type: 'FeatureCollection',
     features: route.steps
       .filter((s) => s.geometry)
-      .map((s) => ({ type: 'Feature' as const, properties: { kind: s.transit ? 'ride' : 'walk', color: s.transit?.color ?? '#1a73e8' }, geometry: s.geometry! })),
+      .map((s) => ({ type: 'Feature' as const, properties: { kind: s.transit ? 'ride' : 'walk', color: s.transit?.color ?? '#0e809c' }, geometry: s.geometry! })),
   }
 }
 
@@ -151,7 +150,7 @@ export function MapView(p: Props) {
       id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': ['match', ['get', 'congestion'], ...Object.entries(CONGESTION).flat(), '#0e809c'] as never, 'line-width': 6.5 },
     })
-    addBelowLabels(map, { id: 'transit-walk', type: 'line', source: 'transit', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#1a73e8', 'line-width': 5, 'line-dasharray': [0.1, 1.8] } })
+    addBelowLabels(map, { id: 'transit-walk', type: 'line', source: 'transit', filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0e809c', 'line-width': 5, 'line-dasharray': [0.1, 1.8] } })
     addBelowLabels(map, { id: 'transit-ride', type: 'line', source: 'transit', filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 7 } })
     syncLayers()
   }
@@ -299,14 +298,18 @@ export function MapView(p: Props) {
     if (!map || !ready) return
     const m = markers.current.results
     for (const [id, mk] of m) if (!p.results.some((r) => r.id === id)) { mk.remove(); m.delete(id) }
-    for (const r of p.results) {
-      if (m.has(r.id)) continue
+    for (const [i, r] of p.results.entries()) {
+      // The number matches the row in the results list; a pin kept from the last search may have moved.
+      const shown = m.get(r.id)
+      if (shown) { shown.getElement().querySelector('.dot b')!.textContent = String(i + 1); continue }
       const el = document.createElement('button')
       el.className = 'result-pin'
-      el.innerHTML = `<span class="dot"></span><span class="label"></span>`
+      el.setAttribute('aria-label', r.label)
+      el.innerHTML = `<span class="dot"><b></b></span><span class="label"></span>`
+      el.querySelector('.dot b')!.textContent = String(i + 1)
       el.querySelector('.label')!.textContent = r.label
       el.addEventListener('click', (e) => { e.stopPropagation(); props.current.onResultClick(r.id) })
-      m.set(r.id, new mapboxgl.Marker({ element: el, anchor: 'left', offset: [-8, 0] }).setLngLat([r.place.longitude, r.place.latitude]).addTo(map))
+      m.set(r.id, new mapboxgl.Marker({ element: el, anchor: 'left', offset: [-12, 0] }).setLngLat([r.place.longitude, r.place.latitude]).addTo(map))
     }
   }, [p.results, ready])
 

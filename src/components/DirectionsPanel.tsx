@@ -3,6 +3,7 @@ import { formatArrival, formatDistance, formatDuration } from '../lib/format'
 import type { Lane, Route, RouteStep, TravelMode } from '../lib/types'
 import type { Stop } from '../lib/url'
 import { Icon } from './Icon'
+import { Kite } from './Logo'
 import { StopField } from './StopField'
 import { isToll, warningDetail, warningTitle, type OnRoute, type RoadCamera } from '../lib/roadCameras'
 
@@ -71,7 +72,7 @@ function stopName(s: Stop | undefined) {
   return s?.kind === 'me' ? 'Your location' : s?.kind === 'place' ? s.place.title : ''
 }
 function via(r: Route): string {
-  // The longest named road, as Google's "via I-95 S".
+  // The longest named road: "via I-95 S".
   const byName = new Map<string, number>()
   for (const s of r.steps) if (s.name && !s.transit) byName.set(s.name, (byName.get(s.name) ?? 0) + s.distanceMeters)
   return [...byName.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
@@ -108,7 +109,7 @@ export function DirectionsPanel(p: Props) {
         {MODES.filter((m) => m.id !== 'transit' || p.transitAvailable).map((m) => (
           <button key={m.id} role="tab" aria-selected={mode === m.id} aria-label={m.label} title={m.label} className={mode === m.id ? 'on' : ''} onClick={() => { onMode(m.id); setDetails(false) }}>
             <Icon name={m.icon} fill={mode === m.id} />
-            <span>{p.modeTimes[m.id] !== undefined ? formatDuration(p.modeTimes[m.id]!) : ''}</span>
+            <span className="mono">{p.modeTimes[m.id] !== undefined ? formatDuration(p.modeTimes[m.id]!) : '–'}</span>
           </button>
         ))}
       </div>
@@ -120,7 +121,7 @@ export function DirectionsPanel(p: Props) {
             const unresolved = s.kind === 'place' && !Number.isFinite(s.place.latitude)
             return (
               <li key={i}>
-                <span className={'stop-dot' + (isLast ? ' dest' : i === 0 ? ' origin' : '')} aria-hidden>{isLast ? <Icon name="location_on" fill size={18} /> : null}</span>
+                <span className={'stop-dot' + (isLast ? ' dest' : i === 0 ? ' origin' : '')} aria-hidden>{isLast ? <Kite size={18} /> : null}</span>
                 <StopField
                   stop={unresolved ? null : s}
                   placeholder={i === 0 ? 'Choose starting point' : isLast ? 'Choose destination' : 'Add a stop'}
@@ -137,7 +138,7 @@ export function DirectionsPanel(p: Props) {
         {stops.length === 2 && <button className="swap" onClick={() => onStops([...stops].reverse())} aria-label="Reverse starting point and destination"><Icon name="swap_vert" /></button>}
       </div>
       <div className="dir-tools">
-        {mode !== 'transit' && stops.length < 10 && <button className="link-plain" onClick={addStop}><Icon name="add_circle" size={18} /> Add destination</button>}
+        {mode !== 'transit' && stops.length < 10 && <button className="link-plain" onClick={addStop}><Icon name="add" size={18} /> Add destination</button>}
         <select
           className="when"
           value={p.when.kind}
@@ -168,8 +169,7 @@ export function DirectionsPanel(p: Props) {
             const delay = p.trafficAvailable ? delayLabel(r) : null
             return (
               <li key={i} className={i === selectedRoute ? 'on' : ''}>
-                <button className="route-option" onClick={() => onSelectRoute(i)}>
-                  <Icon name={MODES.find((m) => m.id === r.mode)?.icon ?? 'directions'} className="route-mode" />
+                <button className="route-option" aria-pressed={i === selectedRoute} onClick={() => onSelectRoute(i)}>
                   <div className="route-main">
                     {r.mode === 'transit' ? (
                       <>
@@ -178,7 +178,7 @@ export function DirectionsPanel(p: Props) {
                             ? <span key={j} className="line-badge" style={{ background: s.transit.color, color: s.transit.textColor }}>{s.transit.line}</span>
                             : <Icon key={j} name="directions_walk" size={16} className="muted" />)}
                         </div>
-                        <div className="muted small">{clock(r.steps.find((s) => s.transit)?.transit?.departureTime)} – {clock([...r.steps].reverse().find((s) => s.transit)?.transit?.arrivalTime)}{r.fare ? ` · ${r.fare}` : ''}</div>
+                        <div className="muted small mono">{clock(r.steps.find((s) => s.transit)?.transit?.departureTime)} – {clock([...r.steps].reverse().find((s) => s.transit)?.transit?.arrivalTime)}{r.fare ? ` · ${r.fare}` : ''}</div>
                       </>
                     ) : (
                       <>
@@ -186,13 +186,13 @@ export function DirectionsPanel(p: Props) {
                         <div className="muted small">{i === 0 ? 'Fastest route' : ''}{i === 0 && delay ? ' · ' : ''}{delay && <span className={delay === 'Heavy traffic' ? 'closed' : delay === 'Some traffic' ? 'warn' : 'open'}>{delay}</span>}</div>
                       </>
                     )}
-                    {i === selectedRoute && <button className="link-plain details-link" onClick={(e) => { e.stopPropagation(); setDetails(true) }}>Details</button>}
                   </div>
                   <div className="route-time">
                     <strong className={p.trafficAvailable && r.mode === 'driving' && delayLabel(r) === 'Heavy traffic' ? 'closed' : p.trafficAvailable && r.mode === 'driving' && delayLabel(r) === 'Some traffic' ? 'warn' : 'open'}>{formatDuration(r.durationSeconds)}</strong>
-                    <span className="muted small">{formatDistance(r.distanceMeters)}</span>
+                    <span className="muted small mono">{formatDistance(r.distanceMeters)}</span>
                   </div>
                 </button>
+                {i === selectedRoute && <button className="btn details-link" onClick={() => setDetails(true)}>Details<Icon name="chevron_right" size={18} /></button>}
               </li>
             )
           })}
@@ -203,7 +203,7 @@ export function DirectionsPanel(p: Props) {
         <div className="route-details">
           <button className="link-plain back" onClick={() => setDetails(false)}><Icon name="arrow_back" size={18} /> Back to routes</button>
           <div className="details-head">
-            <strong>{formatDuration(route.durationSeconds)}</strong> <span className="muted">({formatDistance(route.distanceMeters)})</span>
+            <strong>{formatDuration(route.durationSeconds)}</strong> <span className="muted mono">{formatDistance(route.distanceMeters)}</span>
             <div className="muted small">Arrive around {formatArrival(route.durationSeconds)}{route.fare ? ` · ${route.fare}` : ''}</div>
           </div>
           {route.mode === 'driving' && p.camerasPending !== undefined && (() => {
@@ -217,14 +217,14 @@ export function DirectionsPanel(p: Props) {
               : found ? null : 'none mapped on this route'
             return (
               <section className="route-cameras" aria-label="Cameras and tolls on this route" aria-busy={pending > 0}>
-                <div className="leg-head"><Icon name="photo_camera" size={18} /> Cameras and tolls<span className="muted small" aria-live="polite">{status ? ` · ${status}` : ''}</span></div>
+                <div className="leg-head"><Icon name="photo_camera" size={18} /> Cameras and tolls<span className="muted small" aria-live="polite">{status ?? ''}</span></div>
                 {found > 0 && (
                   <ol className="steps">
                     {p.cameras!.map(({ item: c, alongMeters }) => (
                       <li key={c.id}>
                         <span className="step-icon"><Icon name={isToll(c.kind) ? 'toll' : 'photo_camera'} /></span>
                         <div className="step-text">
-                          <div>{warningTitle(c)} · {formatDistance(alongMeters)}</div>
+                          <div className="row-between">{warningTitle(c)} <span className="muted small mono">{formatDistance(alongMeters)}</span></div>
                           {warningDetail(c) && <div className="muted small">{warningDetail(c)}</div>}
                         </div>
                       </li>
@@ -241,7 +241,7 @@ export function DirectionsPanel(p: Props) {
                     </ul>
                   </details>
                 )}
-                <div className="muted tiny">From OpenStreetMap. Where it has nothing mapped, nothing is shown.</div>
+                <div className="muted small route-source">From OpenStreetMap. Where it has nothing mapped, nothing is shown.</div>
               </section>
             )
           })()}
@@ -256,9 +256,9 @@ export function DirectionsPanel(p: Props) {
                         <span className="step-icon"><Icon name={s.transit.vehicle.toLowerCase().includes('ferry') ? 'directions_boat' : s.transit.vehicle.toLowerCase().includes('bus') ? 'directions_bus' : 'subway'} /></span>
                         <div className="step-text">
                           <div><span className="line-badge" style={{ background: s.transit.color, color: s.transit.textColor }}>{s.transit.line}</span> {s.transit.headsign ? `toward ${s.transit.headsign}` : s.transit.vehicle}</div>
-                          <div className="muted small">{clock(s.transit.departureTime)} {s.transit.from}</div>
+                          <div className="muted small"><span className="mono">{clock(s.transit.departureTime)}</span> {s.transit.from}</div>
                           <div className="muted small">{s.transit.stops ? `${s.transit.stops} ${s.transit.stops === 1 ? 'stop' : 'stops'} · ` : ''}{formatDuration(s.durationSeconds ?? 0)}</div>
-                          <div className="muted small">{clock(s.transit.arrivalTime)} {s.transit.to}</div>
+                          <div className="muted small"><span className="mono">{clock(s.transit.arrivalTime)}</span> {s.transit.to}</div>
                         </div>
                       </>
                     ) : (
@@ -272,7 +272,7 @@ export function DirectionsPanel(p: Props) {
                               {p.speedLimitsAvailable && s.speedLimit && <span className="speed-sign" title="Posted speed limit"><small>LIMIT</small>{s.speedLimit.replace(/ (mph|km\/h)$/, '')}</span>}
                             </div>
                           )}
-                          {s.distanceMeters > 0 && <div className="muted small step-dist">{formatDistance(s.distanceMeters)}</div>}
+                          {s.distanceMeters > 0 && <div className="muted small mono">{formatDistance(s.distanceMeters)}</div>}
                         </div>
                       </>
                     )}

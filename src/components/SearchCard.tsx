@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { suggest, type Suggestion } from '../lib/mapbox'
 import type { FavoritePlace, RecentSearch } from '../lib/types'
 import { Icon } from './Icon'
+import { Kite } from './Logo'
 
 interface Props {
   value: string
@@ -97,10 +98,11 @@ export function SearchCard(p: Props) {
   const showDropdown = focused && (typing ? items.length > 0 : true)
 
   return (
-    <div className={'search-card' + (showDropdown ? ' open' : '')} onBlur={(e) => {
+    <div className={'search-card' + (showDropdown ? ' expanded' : '')} onBlur={(e) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false)
     }}>
       <form className="search-row" role="search" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <Kite size={18} />
         <input
           ref={input}
           value={p.value}
@@ -123,7 +125,7 @@ export function SearchCard(p: Props) {
         {p.showClose ? (
           <button type="button" className="icon-btn" aria-label="Close" onClick={p.onClose}><Icon name="close" /></button>
         ) : (
-          <button type="button" className="icon-btn accent" aria-label="Directions" title="Directions" onClick={p.onDirections}><Icon name="directions" fill /></button>
+          <button type="button" className="icon-btn search-directions" aria-label="Directions" title="Directions" onClick={p.onDirections}><Icon name="directions" fill /></button>
         )}
         {p.accessory}
       </form>

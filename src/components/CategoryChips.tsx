@@ -19,9 +19,9 @@ export function CategoryChips({ active, onPick }: { active: string | null; onPic
   return (
     <div className="chips-row" role="toolbar" aria-label="Search this area">
       {CATEGORIES.slice(0, 6).map((c) => (
-        <button key={c.label} className={'chip' + (active === c.label ? ' on' : '')} onClick={() => onPick(c.label, c.query)}>
-          <Icon name={c.icon} size={18} />
-          {c.label}
+        <button key={c.label} className={'chip' + (active === c.label ? ' on' : '')} aria-pressed={active === c.label} onClick={() => onPick(c.label, c.query)}>
+          <Icon name={c.icon} size={20} />
+          <span>{c.label}</span>
         </button>
       ))}
     </div>

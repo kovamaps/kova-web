@@ -1,4 +1,4 @@
-/** Material Symbols, the icon set Google Maps uses. `fill` switches to the solid variant. */
+/** Material Symbols, Sharp cut, to sit with the kite and tiles. `fill` switches to the solid variant. */
 export function Icon({ name, fill, size, className }: { name: string; fill?: boolean; size?: number; className?: string }) {
   return (
     <span
