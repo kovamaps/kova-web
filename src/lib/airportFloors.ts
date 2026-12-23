@@ -132,7 +132,7 @@ export class AirportFloors {
   private choose(t: FloorTarget & { expires: number }, now: number): boolean {
     const loaded = this.structures.filter((s) => floorsOf(s, this.floors).length)
     let floor = t.floorId ? this.floors.find((f) => f.id === t.floorId) : undefined
-    let own = nearest(t, loaded.filter((s) => (floor ? floor.structureIds.includes(s.id) : t.belongs(s))))
+    const own = nearest(t, loaded.filter((s) => (floor ? floor.structureIds.includes(s.id) : t.belongs(s))))
     if (t.floorId && !floor) return false
     if (!floor) {
       if (!own) return false
@@ -145,9 +145,10 @@ export class AirportFloors {
       // have leaves the building as it is, rather than guessing, until the wait is over.
       if (!floor) return false
     }
-    own ??= loaded.find((s) => floor!.structureIds.includes(s.id)) ?? null
+    // The floor can load before its building, which has to be known to hold the floor button.
+    if (!own) return false
     for (const id of floor.structureIds) this.selection.set(id, floor.id)
-    if (own) this.anchor = { latitude: t.latitude, longitude: t.longitude, structureId: own.id, arrived: false, expires: now + WAIT_MS }
+    this.anchor = { latitude: t.latitude, longitude: t.longitude, structureId: own.id, arrived: false, expires: now + WAIT_MS }
     return true
   }
 

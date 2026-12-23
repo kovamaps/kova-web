@@ -533,7 +533,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     : osmHasPlaces ? 'Floor plans © OpenStreetMap contributors.' : 'Places © Mapbox © OpenStreetMap contributors.'
   return (
     <>
-      {showPicker && <IndoorFloorPicker floors={choices} selected={chosen} building={(airportShowing ? structureName : venue?.name) || 'this building'} onPick={pickFloor} />}
+      {showPicker && <IndoorFloorPicker floors={choices} selected={chosen} building={(airportShowing ? structureName : venue?.name) || 'this building'} buildingId={(airportShowing ? view.structure?.id : venue?.shortName) ?? ''} onPick={pickFloor} />}
       {browse && !open && (
         <button className="indoor-browse" style={{ left }} onClick={() => setOpen(true)}>
           Browse {browse.short}

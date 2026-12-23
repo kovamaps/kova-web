@@ -15,11 +15,12 @@ const SWIPE_PX = 14
 /** The floor control, as in Apple Maps: one round button showing the floor you're on. Pressing it
  *  opens the building's floors, highest on top; choosing one closes it. A swipe up or down, or the
  *  arrow keys, steps a floor without opening it. */
-export function IndoorFloorPicker({ floors, selected, building, onPick }: {
+export function IndoorFloorPicker({ floors, selected, building, buildingId, onPick }: {
   /** Lowest first. */
   floors: FloorChoice[]
   selected: string | undefined
   building: string
+  buildingId: string
   onPick: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -42,9 +43,8 @@ export function IndoorFloorPicker({ floors, selected, building, onPick }: {
     const timer = setTimeout(() => { refocus.current = !!list.current?.contains(document.activeElement); setOpen(false) }, IDLE_CLOSE_MS)
     return () => clearTimeout(timer)
   }, [open, touched])
-  // Another building's floors: not this list's.
-  const building_ = floors.map((f) => f.id).join()
-  useEffect(() => setOpen(false), [building_])
+  // Another building's floors: not this list's. More floors of the same one join it.
+  useEffect(() => setOpen(false), [buildingId])
   useEffect(() => {
     if (open) {
       const on = list.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? list.current?.querySelector<HTMLElement>('[role="radio"]')
@@ -58,7 +58,8 @@ export function IndoorFloorPicker({ floors, selected, building, onPick }: {
     const next = floors[to]
     if (!next) return
     setDirection(to >= index ? 'up' : 'down')
-    if (next.id !== selected) onPick(next.id)
+    // The floor already showing counts too: it settles a tapped row still waiting for another.
+    onPick(next.id)
   }
   const close = () => { refocus.current = true; setOpen(false) }
 

@@ -27,7 +27,7 @@ describe('the directory panel', () => {
 
 describe('the floor button', () => {
   it('names the floor, its purpose and the building', () => {
-    const html = renderToStaticMarkup(createElement(IndoorFloorPicker, { floors: [{ id: 'a', label: '1' }, { id: 'b', label: '2', purpose: 'Gates Level' }], selected: 'b', building: 'JFK Terminal 4', onPick() {} }))
+    const html = renderToStaticMarkup(createElement(IndoorFloorPicker, { floors: [{ id: 'a', label: '1' }, { id: 'b', label: '2', purpose: 'Gates Level' }], selected: 'b', building: 'JFK Terminal 4', buildingId: 't4', onPick() {} }))
     expect(html).toContain('aria-label="Floor 2, Gates Level, JFK Terminal 4. Show floors"')
     expect(html).toContain('aria-expanded="false"')
   })

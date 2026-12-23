@@ -83,6 +83,21 @@ describe('a row tapped in the directory', () => {
     expect(f.move(at(0), 200).structure?.id).toBe('a')
     expect(f.move(at(250), 300).structure?.id).toBe('a')
   })
+  it('waits for the building when its floor loads first, then holds it with another nearer', () => {
+    const f = new AirportFloors()
+    f.load(floors, [both[0]], 0); f.move(at(250), 0)
+    f.focus({ ...at(250), floorId: 'b2', belongs: inB }, 0)
+    expect(f.view.structure?.id).toBe('a')
+    const v = f.load(floors, both, 1000)
+    expect([v.structure?.id, v.shown?.id]).toEqual(['b', 'b2'])
+  })
+  it('is overruled by picking the floor that already shows', () => {
+    const f = new AirportFloors()
+    f.load([floor('b', 1, true)], both, 0); f.move(at(600), 0)
+    f.focus({ ...at(600), floors: [2], belongs: inB }, 0)
+    f.pick('b1', 100)
+    expect(f.load(floors, both, 200).shown?.id).toBe('b1')
+  })
   it('is overruled by a floor picked by hand', () => {
     const f = start()
     f.focus({ ...at(500), floors: [2], belongs: inB }, 0)
