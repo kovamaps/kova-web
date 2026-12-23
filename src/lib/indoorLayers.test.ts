@@ -121,7 +121,7 @@ describe('taps', () => {
     const { map } = setup()
     const m = map as unknown as MapboxMap
     map.hits = [hit({ type: 'restrooms', floor_id: 't2' })]
-    expect(indoorPlaceAt(m, box)).toEqual({ title: 'Restroom', subtitle: '', latitude: 40.64, longitude: -73.78 })
+    expect(indoorPlaceAt(m, box)).toEqual({ title: 'Restroom', subtitle: '', latitude: 40.64, longitude: -73.78, indoor: true })
     describeIndoorPlaces(m, (p) => `Level ${String(p.floor_id).slice(1)}`)
     expect(indoorPlaceAt(m, box)?.subtitle).toBe('Level 2')
     map.hits = [hit({ class: 'other' }), hit({ shape_type: 'gate', name: 'B22' })]

@@ -352,7 +352,7 @@ export function indoorPlaceAt(map: MapboxMap, box: [[number, number], [number, n
       const title = f.geometry.type === 'Point' ? indoorName(f.properties) : null
       if (!title || f.geometry.type !== 'Point') continue
       const [longitude, latitude] = f.geometry.coordinates as [number, number]
-      return { title, subtitle: describers.get(map)?.(f.properties ?? {}, { latitude, longitude }) ?? '', latitude, longitude }
+      return { title, subtitle: describers.get(map)?.(f.properties ?? {}, { latitude, longitude }) ?? '', latitude, longitude, indoor: true }
     }
   } catch { /* style mid-reload */ }
   return null

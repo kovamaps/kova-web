@@ -49,6 +49,13 @@ const WAIT_MS = 15_000
 /** The directory's marker goes once the camera has moved this far from it. */
 const MARKER_REACH_M = 400
 
+/** Whether a row can be on this floor: it is, or nobody knows its floor. */
+export function mayBeOn(row: { floorId?: string; floors?: number[] }, floorId: string, floors: IndoorFloor[]): boolean {
+  const number = (id: string) => { const f = floors.find((x) => x.id === id); return f && floorNumber(f) }
+  const own = row.floorId ? [number(row.floorId)] : row.floors
+  return row.floorId === floorId || !own?.length || own.includes(number(floorId) as number)
+}
+
 /** What to do with a picked row's marker, `metres` from the camera's centre: it's on its way, at the
  *  row, or to be taken away, because you left or stopped the flight short. */
 export function markerState(was: 'coming' | 'there', metres: number, zoom: number, moving: boolean): 'coming' | 'there' | 'gone' {

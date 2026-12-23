@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AirportFloors, markerState, planShown, swapsFloor } from './airportFloors'
+import { AirportFloors, markerState, mayBeOn, planShown, swapsFloor } from './airportFloors'
 import type { IndoorFloor, IndoorStructure } from './mapboxIndoor'
 
 const m = 1 / 111_320
@@ -123,4 +123,12 @@ describe('the picked row\'s marker', () => {
     expect(markerState('coming', 900, 14, false)).toBe('gone')
     expect(markerState('coming', 0, 18, false)).toBe('there')
   })
+})
+
+it('takes a picked row for another floor\'s only when its own is known', () => {
+  expect(mayBeOn({ floorId: 'a3' }, 'a3', floors)).toBe(true)
+  expect(mayBeOn({ floorId: 'a3' }, 'a1', floors)).toBe(false)
+  expect(mayBeOn({ floors: [2, 3] }, 'a3', floors)).toBe(true)
+  expect(mayBeOn({ floors: [2] }, 'a1', floors)).toBe(false)
+  expect(mayBeOn({}, 'a1', floors)).toBe(true)
 })

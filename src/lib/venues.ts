@@ -112,6 +112,16 @@ export function mergeVenues(remote: Venue[]): Venue[] {
   return [...by.values()]
 }
 
+const AMENITY = /^(restrooms?|elevator|escalator|stairs|gate [a-z]?\d{1,3}[a-z]?(?:[ ,/-][a-z]?\d{0,3}[a-z]?)*)$/i
+
+/** An airport's gate, restroom, lift, escalator or stair: there is no business to look up, so its
+ *  card says only where it is. A shared link keeps just the name and the spot, so those tell too; a
+ *  bar called "Elevator" in town is still looked up. */
+export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean }, venues = storedVenues()): boolean {
+  if (!AMENITY.test(place.title.trim())) return false
+  return !!place.indoor || venues.some((v) => v.kind === 'airport' && metresBetween(place, v) <= v.radius * 1.3)
+}
+
 const STORE = 'kova.venues.v1'
 export const VENUE_PAGE = 1000
 export const VENUE_MAX_ROWS = 50_000

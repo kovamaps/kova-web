@@ -29,6 +29,8 @@ export interface Place {
   latitude: number
   longitude: number
   kind?: string
+  /** Opened from an airport's floor plan or directory. */
+  indoor?: boolean
 }
 
 export type TravelMode = 'driving' | 'walking' | 'cycling' | 'transit'

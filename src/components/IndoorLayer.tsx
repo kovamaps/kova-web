@@ -1,7 +1,7 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
-import { AirportFloors, floorName, markerState, planShown, type FloorView } from '../lib/airportFloors'
+import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
 import { INDOOR_MIN_ZOOM, cellsIn, levelLabel, loadCell, mergeCells } from '../lib/indoor'
 import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
@@ -474,7 +474,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     const el = pickMarker(item, () => {
       clear()
       const title = item.category === 'gates' && !/^gate /i.test(item.name) ? `Gate ${item.name}` : item.name
-      openPlace.current?.({ title, subtitle, latitude: item.latitude, longitude: item.longitude })
+      openPlace.current?.({ title, subtitle, latitude: item.latitude, longitude: item.longitude, indoor: true })
     })
     const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([item.longitude, item.latitude]).addTo(map)
     let state: 'coming' | 'there' = 'coming'
@@ -516,6 +516,9 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
   const pickFloor = useCallback((id: string) => {
     if (airportShowing) setView(model.current.pick(id))
     else setLevel(Number(id))
+    // A picked place's marker doesn't stand on another floor.
+    const floors = model.current.allFloors
+    setPicked((cur) => (cur && !(airportShowing ? mayBeOn(cur.item, id, floors) : (cur.item.level ?? Number(id)) === Number(id)) ? null : cur))
   }, [airportShowing])
   const close = useCallback(() => {
     setOpen(false)

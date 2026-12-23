@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directoryCategory, floorsOf, indoorName, isDirectoryPlace, isIndoorAmenity, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
+import { directoryCategory, floorsOf, indoorName, isDirectoryPlace, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
 import { BUNDLED_VENUES, airportFromStructureName, browseName, mergeVenues, parseVenueRows, venueAt } from './venues'
 
 const floor = (id: string, structure: string, z: number, isDefault = false, extra: Partial<IndoorFloor> = {}): IndoorFloor => ({
@@ -97,10 +97,6 @@ describe('unnamed amenities and airport kinds', () => {
     expect(indoorName({ shape_type: 'gate', name: 'B22' })).toBe('Gate B22')
     expect(indoorName({ shape_type: 'gate', name: 'Gate 7' })).toBe('Gate 7')
     expect(indoorName({ class: 'corridor' })).toBeNull()
-  })
-  it('looks up no business for a gate or restroom, but does for a shop', () => {
-    for (const title of ['Restroom', 'Stairs', 'Gate 7', 'Gate B22', 'Gate B18A', 'Gate A1/A2']) expect(isIndoorAmenity({ title }), title).toBe(true)
-    for (const title of ['Gate City Bank', 'Elevator Bar', 'Restroom Supply Co', 'Hudson']) expect(isIndoorAmenity({ title }), title).toBe(false)
   })
   it('puts carousels, checkpoints, check-in and airline lounges in groups of their own', () => {
     expect(directoryCategory({ shape_type: 'carousel', class: 'travel' })).toBe('baggage')

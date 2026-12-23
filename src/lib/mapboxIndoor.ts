@@ -158,9 +158,3 @@ export function indoorName(p: Record<string, unknown> | null | undefined): strin
     default: return null
   }
 }
-
-/** A gate, restroom, lift, escalator or stair: there is no business to look up, so its card says
- *  only where it is. Told by its name, which is what a shared link keeps. */
-export function isIndoorAmenity(place: { title: string }): boolean {
-  return /^(restrooms?|elevator|escalator|stairs|gate [a-z]?\d{1,3}[a-z]?(?:[ ,/-][a-z]?\d{0,3}[a-z]?)*)$/i.test(place.title.trim())
-}

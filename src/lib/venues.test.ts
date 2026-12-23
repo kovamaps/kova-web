@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'user-session' } } }) } } }))
-import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, loadVenues, mergeVenues, parseVenueRows, storedVenues, venueKeeping, type Venue } from './venues'
+import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, isIndoorAmenity, loadVenues, mergeVenues, parseVenueRows, storedVenues, venueKeeping, type Venue } from './venues'
 const row = { short_name: 'NEW', name: 'New Airport', latitude: 28.4, longitude: -81.3, radius_m: 2000, kind: 'airport' }
 const storage = new Map<string, string>()
 vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
@@ -73,5 +73,18 @@ describe('the venue on screen', () => {
     expect(merged).toEqual({ ...JFK, name: 'Kennedy' })
     const elsewhere = { ...JFK, latitude: 10 }
     expect(mergeVenues([elsewhere]).find((v) => v.shortName === 'JFK')).toEqual(elsewhere)
+  })
+})
+
+describe('places with no business to look up', () => {
+  const JFK = BUNDLED_VENUES.find((v) => v.shortName === 'JFK')!
+  const amenity = (title: string, more = {}) => isIndoorAmenity({ title, latitude: JFK.latitude, longitude: JFK.longitude, ...more }, BUNDLED_VENUES)
+  it('are an airport\'s gates, restrooms, lifts and stairs', () => {
+    for (const title of ['Restroom', 'Stairs', 'Gate 7', 'Gate B22', 'Gate B18A', 'Gate A1/A2', 'Gate 31 A,B,C,D']) expect(amenity(title), title).toBe(true)
+    for (const title of ['Gate City Bank', 'Elevator Bar', 'Hudson']) expect(amenity(title, { indoor: true }), title).toBe(false)
+  })
+  it('do not include one of the same name in town, unless the plan opened it', () => {
+    expect(amenity('Elevator', { latitude: 40.75, longitude: -73.99 })).toBe(false)
+    expect(amenity('Elevator', { latitude: 40.75, longitude: -73.99, indoor: true })).toBe(true)
   })
 })
