@@ -99,30 +99,41 @@ export function uniqueById<T extends { id: string }>(rows: T[]): T[] {
   return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
 }
 
-export type DirectoryCategory = 'food' | 'shops' | 'attractions' | 'gates' | 'services' | 'travel' | 'security' | 'other'
+export type DirectoryCategory =
+  | 'gates' | 'food' | 'shops' | 'lounges' | 'attractions' | 'checkin' | 'security' | 'baggage' | 'restrooms' | 'info'
+  | 'transit' | 'ground' | 'parking' | 'travel' | 'services' | 'other'
 
 export const DIRECTORY_TITLES: Record<DirectoryCategory, string> = {
-  food: 'Food & Drink', shops: 'Shops', attractions: 'Rides & Attractions', gates: 'Gates', services: 'Services', travel: 'Travel', security: 'Security', other: 'Other',
+  gates: 'Gates', food: 'Food & Drink', shops: 'Shops', lounges: 'Lounges', attractions: 'Rides & Attractions', checkin: 'Check-in', security: 'Security',
+  baggage: 'Baggage Claim', restrooms: 'Restrooms', info: 'Information', transit: 'Trains & Transit', ground: 'Taxis, Pick-up & Rental Cars',
+  parking: 'Parking', travel: 'Travel', services: 'Services', other: 'Other',
 }
-export const DIRECTORY_ORDER: DirectoryCategory[] = ['food', 'shops', 'attractions', 'gates', 'services', 'travel', 'security', 'other']
+/** What people look for first, then getting in and out, as on iPhone. */
+export const DIRECTORY_ORDER: DirectoryCategory[] = ['gates', 'food', 'shops', 'lounges', 'attractions', 'checkin', 'security', 'baggage', 'restrooms', 'info', 'transit', 'ground', 'parking', 'travel', 'services', 'other']
 export const DIRECTORY_COLOR: Record<DirectoryCategory, string> = {
-  food: '#f57a33', shops: '#f2bd29', attractions: '#e0457b', gates: '#f5c518', services: '#8c5cd9', travel: '#3373f2', security: '#e64554', other: '#8c8c8c',
+  gates: '#f5c518', food: '#f57a33', shops: '#f2bd29', lounges: '#9466db', attractions: '#e0457b', checkin: '#4d80c7', security: '#db4d57', baggage: '#8c7359',
+  restrooms: '#5c8cf0', info: '#408cf2', transit: '#3373f2', ground: '#1a9e99', parking: '#3d7adb', travel: '#3373f2', services: '#8c5cd9', other: '#8c8c8c',
 }
 export const DIRECTORY_ICON: Record<DirectoryCategory, string> = {
-  food: 'restaurant', shops: 'local_mall', attractions: 'attractions', gates: 'flight_takeoff', services: 'wc', travel: 'luggage', security: 'security', other: 'location_on',
+  gates: 'flight_takeoff', food: 'restaurant', shops: 'local_mall', lounges: 'weekend', attractions: 'attractions', checkin: 'confirmation_number', security: 'security',
+  baggage: 'luggage', restrooms: 'wc', info: 'info', transit: 'directions_transit', ground: 'local_taxi', parking: 'local_parking', travel: 'luggage', services: 'category', other: 'location_on',
 }
 
 /** Groups a label the way the iPhone directory does. */
-export function directoryCategory(p: { class?: unknown; shape_type?: unknown }): DirectoryCategory {
+export function directoryCategory(p: { class?: unknown; shape_type?: unknown; type?: unknown; name?: unknown }): DirectoryCategory {
   if (p.shape_type === 'gate') return 'gates'
+  if (p.shape_type === 'carousel') return 'baggage'
+  if (p.type === 'restrooms') return 'restrooms'
   switch (p.class) {
     case 'restaurants': return 'food'
     case 'retail': return 'shops'
-    case 'venue_services': case 'services': return 'services'
-    case 'travel': case 'transportation': case 'ticketing': return 'travel'
+    case 'ticketing': return 'checkin'
+    case 'travel': case 'transportation': return /baggage claim|bag claim/i.test(String(p.name ?? '')) ? 'baggage' : 'transit'
     case 'security': return 'security'
-    default: return 'other'
   }
+  // An airline's lounge has no class of its own; its name says it.
+  if (/lounge|sky club|admirals club|united club|centurion|clubhouse|polaris/i.test(String(p.name ?? ''))) return 'lounges'
+  return p.class === 'venue_services' || p.class === 'services' ? 'services' : 'other'
 }
 
 /** Labels that are real places: not the floor and building captions, corridors or blank rooms. */
@@ -133,4 +144,23 @@ export function isDirectoryPlace(p: Record<string, unknown>): boolean {
   if (!['poi', 'occupant', 'room', 'carousel'].includes(String(p.shape_type))) return false
   if (['corridor', 'vacant', 'inaccessible', 'pre_security', 'post_security', 'connector'].includes(String(p.class))) return false
   return !['elevator', 'stairs', 'escalator', 'inaccessible'].includes(String(p.type))
+}
+
+/** A label's name, else what its badge shows: an unnamed restroom or lift opens too. */
+export function indoorName(p: Record<string, unknown> | null | undefined): string | null {
+  const name = String(p?.name ?? '').trim()
+  if (name) return p?.shape_type === 'gate' && !/^gate /i.test(name) ? `Gate ${name}` : name
+  switch (p?.type) {
+    case 'restrooms': return 'Restroom'
+    case 'elevator': return 'Elevator'
+    case 'escalator': return 'Escalator'
+    case 'stairs': return 'Stairs'
+    default: return null
+  }
+}
+
+/** A gate, restroom, lift, escalator or stair: there is no business to look up, so its card says
+ *  only where it is. Told by its name, which is what a shared link keeps. */
+export function isIndoorAmenity(place: { title: string }): boolean {
+  return /^(restrooms?|elevator|escalator|stairs|gate [a-z]?\d{1,3}[a-z]?(?:[ ,/-][a-z]?\d{0,3}[a-z]?)*)$/i.test(place.title.trim())
 }

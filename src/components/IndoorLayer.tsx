@@ -1,15 +1,19 @@
-import { ensureStreetsProbe, isStandard } from '../lib/mapStyle'
-import type { ExpressionSpecification, GeoJSONSource, Map as MapboxMap, LayerSpecification } from 'mapbox-gl'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
+import { AirportFloors, PLAN_FADE, floorName, planShown, type FloorView } from '../lib/airportFloors'
 import { INDOOR_MIN_ZOOM, cellsIn, levelLabel, loadCell, mergeCells } from '../lib/indoor'
+import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
-  DIRECTORY_COLOR, DIRECTORY_ICON, DIRECTORY_ORDER, DIRECTORY_TITLES, INDOOR_SOURCE, INDOOR_TILESET, INDOOR_TILE_MIN_ZOOM,
-  directoryCategory, floorsOf, isDirectoryPlace, parseFloor, parseStructure, structureNear, uniqueById, visibleFloorIds,
+  DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILE_MIN_ZOOM, directoryCategory, isDirectoryPlace, metresBetween, parseFloor, parseStructure, uniqueById,
   type DirectoryCategory, type IndoorFloor, type IndoorStructure,
 } from '../lib/mapboxIndoor'
-import { airportFromStructureName, browseName, loadVenues, storedVenues, venueAt, type Venue } from '../lib/venues'
-import { Icon } from './Icon'
+import { ensureStreetsProbe, isStandard, setFlattened } from '../lib/mapStyle'
+import type { Place } from '../lib/types'
 import { samePlaces, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
+import { airportFromStructureName, browseName, loadVenues, storedVenues, venueKeeping, type Venue } from '../lib/venues'
+import { IndoorDirectory } from './IndoorDirectory'
+import { IndoorFloorPicker, type FloorChoice } from './IndoorFloorPicker'
 
 interface Props {
   map: MapboxMap | null
@@ -20,53 +24,16 @@ interface Props {
   left: number
   /** Tower's place_labels switch: name a plan-less venue's places on the map. */
   placeLabels?: boolean
+  /** A place, search or route is open: the directory's marker gives way to it. */
+  busy?: boolean
+  /** Opens the place card, for the directory's marker. */
+  onOpenPlace?: (place: Place) => void
 }
 
 // ---- OpenStreetMap plans (stations and malls), published at kovamaps.com/indoor
 const OSM_SRC = 'indoor'
 const OSM_LAYERS = ['indoor-fill', 'indoor-outline', 'indoor-stairs', 'indoor-poi-labels']
 const FILL: Record<string, string> = { room: '#e8e4dc', corridor: '#f7f5f0', area: '#efece5', shop: '#dfe9f7', amenity: '#e3f1e4', footprint: '#d9d4c8' }
-
-// ---- Mapbox airport plans, styled like the iPhone app (Apple's venue colours)
-const AIRPORT_LAYERS = ['kova-indoor-structure', 'kova-indoor-floorplan', 'kova-indoor-walls', 'kova-indoor-dots', 'kova-indoor-connectors', 'kova-indoor-poi-names', 'kova-indoor-poi-gates']
-const PALETTE = {
-  dark: { structure: '#576382', corridor: '#808cab', room: '#616e8c', inaccessible: '#454f69', security: '#736b8c', wall: '#9eabc7', halo: '#262e40' },
-  light: { structure: '#ededf2', corridor: '#fefefe', room: '#e3e3eb', inaccessible: '#d4d4db', security: '#f2e3e6', wall: '#b3b3b3', halo: '#ffffff' },
-}
-const LABEL = {
-  dark: { restaurants: '#ffad73', retail: '#ffd666', security: '#ff8c94', other: '#f2f2f2' },
-  light: { restaurants: '#c75414', retail: '#946b00', security: '#bf2633', other: '#404040' },
-}
-
-const onFloor = (ids: string[]): ExpressionSpecification => ['in', ['get', 'floor_id'], ['literal', ids]]
-/** Named places on the chosen floors: not the floor and building captions, corridors or blank rooms. */
-const placeFilter = (ids: string[]): ExpressionSpecification => ['all',
-  onFloor(ids),
-  ['match', ['get', 'shape_type'], ['poi', 'occupant', 'room', 'carousel'], true, false],
-  ['match', ['get', 'class'], ['corridor', 'vacant', 'inaccessible', 'pre_security', 'post_security'], false, true],
-  ['!=', ['coalesce', ['get', 'name'], ''], ''],
-]
-const airportFilters = (ids: string[]): Record<string, ExpressionSpecification | undefined> => ({
-  'kova-indoor-floorplan': onFloor(ids),
-  'kova-indoor-walls': ['all', onFloor(ids), ['!=', ['get', 'shape_type'], 'area']],
-  'kova-indoor-dots': ['all', placeFilter(ids), ['!=', ['get', 'class'], 'connector']],
-  'kova-indoor-connectors': ['all', placeFilter(ids), ['==', ['get', 'class'], 'connector']],
-  'kova-indoor-poi-names': ['all', placeFilter(ids), ['match', ['get', 'type'], ['elevator', 'stairs', 'escalator', 'inaccessible'], false, true]],
-  'kova-indoor-poi-gates': ['all', onFloor(ids), ['==', ['get', 'shape_type'], 'gate']],
-})
-
-interface DirectoryItem {
-  key: string
-  name: string
-  category: DirectoryCategory
-  floorLabel: string
-  latitude: number
-  longitude: number
-  /** Mapbox floor to switch to, for airports. */
-  floorId?: string
-  /** OpenStreetMap level to switch to, for stations and malls. */
-  level?: number
-}
 
 const FOOD = new Set(['🍽️', '☕', '🍔', '🍸', '🥤'])
 
@@ -83,27 +50,85 @@ export function osmCategory(p: { kind?: unknown; icon?: unknown }, airport: bool
   return airport ? 'other' : 'attractions'
 }
 
+/** How often the floor button and venue follow a camera that is still moving. */
+const LIVE_MS = 300
+/** The directory's marker goes once the camera has moved this far from it. */
+const MARKER_REACH_M = 400
+
+/** A source, or nothing when it isn't there or the map is being torn down (React's development
+ *  double mount hands the first, removed map to these effects once). */
+function sourceIn<T>(map: MapboxMap, id: string): T | undefined {
+  try { return map.getSource(id) as T | undefined } catch { return undefined }
+}
+
+type Center = { latitude: number; longitude: number }
+const NO_FLOORS: FloorView = { structure: null, floors: [], shown: null, visible: [] }
+
+/** The terminal a Mapbox building is, as the directory names it: by the building's own name
+ *  ("JFK Terminal 4"), else by where its centre is. */
+function terminalOf(s: IndoorStructure, data: AirportData | null): string | null {
+  if (!data) return null
+  const named = terminalDesignation(s.name)
+  const terminals = [...new Set(data.outlines.map((o) => o.terminal))]
+  // "Terminal 1" before "New Terminal 1".
+  const match = named && terminals.filter((t) => terminalDesignation(t) === named).sort((a, b) => a.length - b.length)[0]
+  return match || ownerOf(s, data.outlines)
+}
+
+/** The plan's own labels in the loaded tiles, as directory rows can use them. */
+function planLabels(map: MapboxMap, floors: IndoorFloor[]): PlanLabel[] {
+  const byId = new Map(floors.map((f) => [f.id, f]))
+  const out: PlanLabel[] = []
+  for (const f of map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_label' })) {
+    const p = f.properties ?? {}
+    if (f.geometry.type !== 'Point' || !isDirectoryPlace(p)) continue
+    const floor = byId.get(String(p.floor_id))
+    const [longitude, latitude] = f.geometry.coordinates as [number, number]
+    out.push({ name: String(p.name).trim(), category: directoryCategory(p), latitude, longitude, floorId: floor?.id, floorName: floor && floorName(floor) })
+  }
+  return out
+}
+
+/** The picked row, marked where the camera lands: its name over a pin, so a place with no mapped
+ *  floor (and so no label on the plan) is still found. */
+function pickMarker(item: DirectoryItem, onClick: () => void): HTMLElement {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'indoor-pick'
+  el.setAttribute('aria-label', `${item.name}, show details`)
+  const plate = document.createElement('span')
+  plate.textContent = item.name
+  const pin = document.createElement('i')
+  pin.style.background = DIRECTORY_COLOR[item.category]
+  el.append(plate, pin)
+  el.addEventListener('click', (e) => { e.stopPropagation(); onClick() })
+  return el
+}
+
 /**
  * Indoor maps, matching the iPhone app: Mapbox's floor plans inside airports, the published
- * OpenStreetMap plans inside stations and malls, a floor picker for the building under the
+ * OpenStreetMap plans inside stations and malls, a floor button for the building under the
  * camera, and a Browse button that opens the venue's directory.
  */
-export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Props) {
+export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy = false, onOpenPlace }: Props) {
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([])
   const [level, setLevel] = useState(0)
-  const [floors, setFloors] = useState<IndoorFloor[]>([])
-  const [structures, setStructures] = useState<IndoorStructure[]>([])
-  const [center, setCenter] = useState<{ latitude: number; longitude: number } | null>(null)
-  /** Chosen floor per building, so panning to the next terminal and back keeps your floor. */
-  const [selection, setSelection] = useState<Record<string, string>>({})
   const [venues, setVenues] = useState<Venue[]>(storedVenues)
-  const [directory, setDirectory] = useState<DirectoryItem[] | null>(null)
-  const [query, setQuery] = useState('')
+  const [venue, setVenue] = useState<Venue | null>(null)
+  /** Zoomed in far enough for indoor tiles to exist, and far enough for the plan to be seen. */
+  const [near, setNear] = useState(false)
+  const [planOn, setPlanOn] = useState(false)
+  const [view, setView] = useState<FloorView>(NO_FLOORS)
+  const [hasFloors, setHasFloors] = useState(false)
+  const [center, setCenter] = useState<Center | null>(null)
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState<DirectoryItem | null>(null)
 
-  const enabledRef = useRef(enabled)
-  enabledRef.current = enabled
-  const darkRef = useRef(dark)
-  darkRef.current = dark
+  const model = useRef<AirportFloors>(null!)
+  model.current ??= new AirportFloors()
+  const layers = useRef<AirportLayers | null>(null)
+  const live = useRef({ enabled, dark, venues })
+  live.current = { enabled, dark, venues }
 
   useEffect(() => {
     if (!enabled) return
@@ -114,63 +139,100 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
     return () => { active = false; document.removeEventListener('visibilitychange', refresh) }
   }, [enabled])
 
-  // ---------- airports: which building is on screen and which floors to draw
-  const structure = useMemo(() => (center ? structureNear(center, structures) : null), [center, structures])
-  const visible = useMemo(() => visibleFloorIds(floors, structure ? selection[structure.id] : null), [floors, structure, selection])
-  const visibleRef = useRef(visible)
-  visibleRef.current = visible
-  const structureFloors = useMemo(() => (structure ? floorsOf(structure, floors) : []), [structure, floors])
-  const airportShowing = enabled && floors.length > 0
-  const shownFloor = structureFloors.find((f) => visible.includes(f.id))
-
-  // Read the floors and buildings out of the indoor tiles on screen.
+  // ---------- the camera: venue, building and floor button follow it while it moves
   useEffect(() => {
     if (!map) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    const read = () => {
+    const follow = () => {
+      clearTimeout(timer)
+      timer = undefined
+      const c = map.getCenter(), zoom = map.getZoom()
+      const at = { latitude: c.lat, longitude: c.lng }
+      setNear((was) => zoom >= (was ? INDOOR_TILE_MIN_ZOOM - 0.2 : INDOOR_TILE_MIN_ZOOM))
+      setPlanOn((was) => planShown(zoom, was))
+      setView(model.current.move(at))
+      // The venue under the camera, or, zoomed in, the nearest one on screen: opening a place shifts
+      // the camera to clear the side panel, which can leave a small venue off-centre.
+      setVenue((was) => {
+        const list = live.current.venues
+        const here = venueKeeping(was, at, list)
+        if (here || zoom < 15) return here
+        const b = map.getBounds()
+        return list.filter((v) => b?.contains([v.longitude, v.latitude])).reduce<Venue | null>((best, v) => (!best || metresBetween(at, v) < metresBetween(at, best) ? v : best), null)
+      })
+    }
+    const onMove = () => { timer ??= setTimeout(follow, LIVE_MS) }
+    const onEnd = () => {
+      follow()
       const c = map.getCenter()
       setCenter((cur) => (cur && cur.latitude === c.lat && cur.longitude === c.lng ? cur : { latitude: c.lat, longitude: c.lng }))
-      if (!enabledRef.current || map.getZoom() < INDOOR_TILE_MIN_ZOOM || !map.getSource(INDOOR_SOURCE)) {
-        setFloors((cur) => (cur.length ? [] : cur))
-        setStructures((cur) => (cur.length ? [] : cur))
-        return
-      }
-      let nextFloors: IndoorFloor[], nextStructures: IndoorStructure[]
+    }
+    map.on('move', onMove)
+    map.on('moveend', onEnd)
+    onEnd()
+    return () => {
+      clearTimeout(timer)
+      map.off('move', onMove)
+      map.off('moveend', onEnd)
+    }
+  }, [map, venues])
+
+  // ---------- airports: the floors and buildings in the indoor tiles on screen
+  useEffect(() => {
+    if (!map) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let last = ''
+    const take = (floors: IndoorFloor[], structures: IndoorStructure[]) => {
+      const key = JSON.stringify([floors, structures])
+      if (key === last) return
+      last = key
+      setHasFloors(floors.length > 0)
+      setView(model.current.load(floors, structures))
+    }
+    const read = () => {
+      clearTimeout(timer)
+      timer = undefined
+      if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) return take([], [])
+      // A tapped row waits up to 15 s for its building: let the clock run even when nothing loads.
+      setView(model.current.move({ latitude: map.getCenter().lat, longitude: map.getCenter().lng }))
       try {
         const names = new Map<string, string>()
         for (const f of map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure' })) {
           const p = f.properties
           if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name) names.set(p.id, p.name)
         }
-        nextFloors = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_floor_metadata' }).map((f) => parseFloor(f.properties)).filter((f): f is IndoorFloor => !!f))
-        nextStructures = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure_metadata' }).map((f) => parseStructure(f.properties, names)).filter((s): s is IndoorStructure => !!s))
-      } catch {
-        return // style mid-reload; the next event reads again
-      }
-      nextFloors.sort((a, b) => a.id.localeCompare(b.id))
-      nextStructures.sort((a, b) => a.id.localeCompare(b.id))
-      setFloors((cur) => (JSON.stringify(cur) === JSON.stringify(nextFloors) ? cur : nextFloors))
-      setStructures((cur) => (JSON.stringify(cur) === JSON.stringify(nextStructures) ? cur : nextStructures))
+        const floors = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_floor_metadata' }).map((f) => parseFloor(f.properties)).filter((f): f is IndoorFloor => !!f))
+        const structures = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure_metadata' }).map((f) => parseStructure(f.properties, names)).filter((s): s is IndoorStructure => !!s))
+        take(floors.sort((a, b) => a.id.localeCompare(b.id)), structures.sort((a, b) => a.id.localeCompare(b.id)))
+      } catch { /* style mid-reload; the next event reads again */ }
     }
-    const soon = () => { clearTimeout(timer); timer = setTimeout(read, 120) }
-    const onData = (e: { sourceId?: string }) => { if (e.sourceId === INDOOR_SOURCE) soon() }
-    map.on('moveend', soon)
+    // Tiles arrive one by one. Mid-load a terminal's tile can be missing for a moment, so once
+    // floors are showing they are only read again when the tiles are whole: otherwise the button
+    // and the plan would blink on every zoom level crossed.
+    const onData = (e: { sourceId?: string }) => {
+      if (e.sourceId !== INDOOR_SOURCE || timer) return
+      timer = setTimeout(() => { timer = undefined; if (!model.current.allFloors.length || map.isSourceLoaded(INDOOR_SOURCE)) read() }, 120)
+    }
+    map.on('idle', read)
     map.on('sourcedata', onData)
-    soon()
+    read()
     return () => {
       clearTimeout(timer)
-      map.off('moveend', soon)
+      map.off('idle', read)
       map.off('sourcedata', onData)
     }
   }, [map, enabled])
+  const airportShowing = enabled && hasFloors
 
   // ---------- stations and malls: published OpenStreetMap cells for the viewport
+  const atAirport = venue?.kind === 'airport'
   useEffect(() => {
     if (!map) return
     let gen = 0
     const refresh = async () => {
       const my = ++gen
-      if (!enabledRef.current || map.getZoom() < INDOOR_MIN_ZOOM) {
+      // Airports draw Mapbox's plans; the OpenStreetMap plan stays off them, as on iPhone.
+      if (!live.current.enabled || atAirport || map.getZoom() < INDOOR_MIN_ZOOM) {
         setFeatures((cur) => (cur.length ? [] : cur))
         return
       }
@@ -186,29 +248,21 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
       ++gen
       map.off('moveend', refresh)
     }
-  }, [map, enabled])
-
-  // Airports draw Mapbox's plans; the OpenStreetMap plan stays off them, as on iPhone.
-  // The venue under the camera, or, zoomed in, the nearest one on screen: opening a place shifts
-  // the camera to clear the side panel, which can leave a small venue off-centre.
-  const venue = useMemo(() => {
-    if (!center) return null
-    const at = venueAt(center, venues)
-    if (at || !map || map.getZoom() < 15) return at
-    const b = map.getBounds()
-    if (!b) return null
-    const onScreen = venues.filter((v) => b.contains([v.longitude, v.latitude]))
-    return onScreen.reduce<Venue | null>((best, v) => (!best || Math.hypot(v.latitude - center.latitude, v.longitude - center.longitude) < Math.hypot(best.latitude - center.latitude, best.longitude - center.longitude) ? v : best), null)
-  }, [center, venues, map])
-  const osmFeatures = airportShowing || venue?.kind === 'airport' ? [] : features
-  const levels = [...new Set(osmFeatures.flatMap((f) => (f.properties?.levels as number[]) ?? []))].sort((a, b) => b - a)
+  }, [map, enabled, atAirport])
+  const osmFeatures = useMemo(() => (airportShowing || atAirport ? [] : features), [airportShowing, atAirport, features])
+  const levels = useMemo(() => [...new Set(osmFeatures.flatMap((f) => (f.properties?.levels as number[]) ?? []))].sort((a, b) => b - a), [osmFeatures])
   const active = levels.includes(level) ? level : levels.includes(0) ? 0 : levels[levels.length - 1] ?? 0
 
   // ---------- layers
   useEffect(() => {
     if (!map) return
     const setup = () => {
-      if (!enabledRef.current) return
+      if (!live.current.enabled) return
+      // Throws on a map that has been removed, before addImage could give it a new, empty style.
+      map.getSource(OSM_SRC)
+      layers.current ??= new AirportLayers(map)
+      layers.current.install(live.current.dark, model.current.view.visible, true)
+      if (map.getSource(OSM_SRC)) return
       const below = ['road-label-simple', 'road-label', 'road-number-shield', 'poi-label'].find((id) => map.getLayer(id))
       const overlay = map.getLayer('alt-line') ? 'alt-line' : below
       const standard = isStandard(map)
@@ -216,77 +270,6 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
       const add = (layer: LayerSpecification, before?: string) => standard
         ? map.addLayer({ ...layer, slot: layer.type === 'symbol' ? 'top' : 'middle' } as LayerSpecification, layer.type === 'symbol' ? undefined : map.getLayer('alt-casing') ? 'alt-casing' : undefined)
         : map.addLayer(layer, before)
-
-      if (!map.getSource(INDOOR_SOURCE)) map.addSource(INDOOR_SOURCE, { type: 'vector', url: INDOOR_TILESET })
-      for (const id of AIRPORT_LAYERS) if (map.getLayer(id)) map.removeLayer(id)
-      const p = darkRef.current ? PALETTE.dark : PALETTE.light
-      const label = darkRef.current ? LABEL.dark : LABEL.light
-      const f = airportFilters(visibleRef.current)
-      const vis = enabledRef.current ? 'visible' : 'none'
-      // The terminal itself, under every floor.
-      add({ id: 'kova-indoor-structure', type: 'fill', source: INDOOR_SOURCE, 'source-layer': 'indoor_structure', layout: { visibility: vis }, paint: { 'fill-color': p.structure, 'fill-outline-color': p.wall } }, overlay)
-      // Concourses, then the rooms along them, then baggage carousels on top.
-      add({
-        id: 'kova-indoor-floorplan', type: 'fill', source: INDOOR_SOURCE, 'source-layer': 'indoor_floorplan', filter: f['kova-indoor-floorplan'],
-        layout: { visibility: vis, 'fill-sort-key': ['match', ['get', 'shape_type'], 'area', 0, 'carousel', 2, 1] },
-        paint: {
-          'fill-color': ['match', ['get', 'class'],
-            ['corridor', 'post_security', 'pre_security', 'travel'], p.corridor,
-            ['inaccessible', 'parking', 'vacant'], p.inaccessible,
-            'security', p.security,
-            p.room],
-        },
-      }, overlay)
-      add({
-        id: 'kova-indoor-walls', type: 'line', source: INDOOR_SOURCE, 'source-layer': 'indoor_floorplan', filter: f['kova-indoor-walls'], layout: { visibility: vis },
-        paint: { 'line-color': p.wall, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.4, 19, 1.2] },
-      }, overlay)
-      // A dot for every named place, coloured by kind; Mapbox hides the names that collide.
-      add({
-        id: 'kova-indoor-dots', type: 'circle', source: INDOOR_SOURCE, 'source-layer': 'indoor_label', filter: f['kova-indoor-dots'], layout: { visibility: vis },
-        paint: {
-          'circle-color': ['match', ['get', 'class'],
-            'restaurants', '#f57a33',
-            'retail', '#f2bd29',
-            ['connector', 'travel', 'transportation', 'ticketing'], '#3373f2',
-            'security', '#e64554',
-            'venue_services', ['match', ['get', 'type'], 'restrooms', '#8c5cd9', '#8c8c8c'],
-            '#8c8c8c'],
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 3, 18, 5.5],
-          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2,
-        },
-      })
-      // Lifts, stairs and escalators only once you are close.
-      add({
-        id: 'kova-indoor-connectors', type: 'circle', source: INDOOR_SOURCE, 'source-layer': 'indoor_label', minzoom: 17.5, filter: f['kova-indoor-connectors'], layout: { visibility: vis },
-        paint: { 'circle-color': '#3373f2', 'circle-radius': 3.5, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 },
-      })
-      add({
-        id: 'kova-indoor-poi-names', type: 'symbol', source: INDOOR_SOURCE, 'source-layer': 'indoor_label', filter: f['kova-indoor-poi-names'],
-        layout: {
-          visibility: vis,
-          'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 16, 10.5, 19, 13],
-          'text-anchor': 'left', 'text-offset': [0.7, 0], 'text-max-width': 7, 'text-justify': 'left', 'text-optional': true,
-          'symbol-sort-key': ['match', ['get', 'class'], ['restaurants', 'retail'], 0, ['venue_services', 'travel', 'ticketing'], 1, 2],
-        },
-        paint: {
-          'text-color': ['match', ['get', 'class'], 'restaurants', label.restaurants, 'retail', label.retail, 'security', label.security, label.other],
-          'text-halo-color': p.halo, 'text-halo-width': 1.4,
-        },
-      })
-      // Gate tags: black on airport yellow.
-      add({
-        id: 'kova-indoor-poi-gates', type: 'symbol', source: INDOOR_SOURCE, 'source-layer': 'indoor_label', filter: f['kova-indoor-poi-gates'],
-        layout: {
-          visibility: vis,
-          'text-field': ['get', 'name'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13], 'text-allow-overlap': false, 'symbol-sort-key': -1,
-        },
-        paint: { 'text-color': '#000000', 'text-halo-color': '#facc1a', 'text-halo-width': 3 },
-      })
-
-      if (map.getSource(OSM_SRC)) return
       map.addSource(OSM_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       add({
         id: 'indoor-fill', type: 'fill', source: OSM_SRC, filter: ['==', ['geometry-type'], 'Polygon'],
@@ -315,32 +298,33 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
     map.on('style.load', safe)
     return () => {
       map.off('style.load', safe)
+      layers.current?.dispose()
     }
-  }, [map, enabled])
+  }, [map, enabled, dark])
 
   // Chosen floors and the Tower switch.
   useEffect(() => {
     if (!map) return
-    const apply = () => {
-      try {
-        const f = airportFilters(visible)
-        for (const id of AIRPORT_LAYERS) {
-          if (!map.getLayer(id)) continue
-          if (f[id]) map.setFilter(id, f[id])
-          map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none')
-        }
-        for (const id of OSM_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none')
-      } catch { /* style reloading; setup applies the current floors */ }
-    }
-    apply()
-  }, [map, visible, enabled])
+    try {
+      layers.current?.show(view.visible, model.current.allFloors)
+      layers.current?.setVisible(enabled)
+      for (const id of OSM_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none')
+    } catch { /* style reloading; setup applies the current floors */ }
+  }, [map, view.visible, enabled])
+
+  // 3D buildings stand over the plan and hide it, so they lie flat while it shows.
+  const flat = airportShowing && planOn
+  useEffect(() => {
+    if (!map) return
+    setFlattened(map, flat)
+    return () => setFlattened(map, false)
+  }, [map, flat])
 
   // Push the OpenStreetMap features for the active floor (footprints always shown).
-  const osmKey = osmFeatures.length + ':' + active + ':' + levels.length
   useEffect(() => {
     if (!map) return
     const push = () => {
-      const src = map.getSource(OSM_SRC) as GeoJSONSource | undefined
+      const src = sourceIn<GeoJSONSource>(map, OSM_SRC)
       if (!src) return
       src.setData({
         type: 'FeatureCollection',
@@ -355,30 +339,50 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
     return () => {
       map.off('style.load', push)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, osmKey, features])
+  }, [map, osmFeatures, active, levels])
 
   // ---------- Browse
-  const airportVenue = airportShowing ? (venue?.kind === 'airport' ? venue : structure ? airportFromStructureName(structure.name, structure) : null) ?? venue : null
+  const airportVenue = airportShowing ? (atAirport ? venue : view.structure ? airportFromStructureName(view.structure.name, view.structure) : null) ?? venue : atAirport && near ? venue : null
+  // JFK, LaGuardia and Newark: the whole airport from one file, whatever tiles are on screen.
+  const code = enabled && airportVenue && DIRECTORY_AIRPORTS.has(airportVenue.shortName) ? airportVenue.shortName : null
+  const [airport, setAirport] = useState<AirportData | null>(null)
+  const [airportFailed, setAirportFailed] = useState(false)
+  const data = airport && airport.airport === code ? airport : null
+  useEffect(() => {
+    if (!code || data) return
+    let current = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = () => void loadAirport(code).then((d) => {
+      if (!current) return
+      setAirportFailed(!d)
+      if (d) setAirport(d)
+      else timer = setTimeout(ask, 31_000) // loadAirport waits 30 s after a failure
+    })
+    ask()
+    return () => { current = false; clearTimeout(timer) }
+  }, [code, data])
+  const directoryComing = !!code && !data && !airportFailed
+
   const osmHasPlaces = osmFeatures.some((f) => f.properties?.point && f.properties?.name)
   // A venue with no floor plan (theme park, district, unmapped mall or airport): its places come
   // from the map's own tiles, as iOS takes them from its place search.
   const placeVenue = enabled && venue && !airportShowing && !osmHasPlaces ? venue : null
+  const tileVenue = code && !airportFailed ? null : placeVenue
   const [tilePlaces, setTilePlaces] = useState<VenuePlace[]>([])
   useEffect(() => {
-    if (!map || !placeVenue) { setTilePlaces((cur) => (cur.length ? [] : cur)); return }
+    if (!map || !tileVenue) { setTilePlaces((cur) => (cur.length ? [] : cur)); return }
     const read = () => {
       const source = ensureStreetsProbe(map)
       if (!source) return
       try {
-        const next = venuePlaces(map.querySourceFeatures(source, { sourceLayer: 'poi_label' }), placeVenue)
+        const next = venuePlaces(map.querySourceFeatures(source, { sourceLayer: 'poi_label' }), tileVenue)
         setTilePlaces((cur) => (samePlaces(cur, next) ? cur : next))
       } catch { /* style mid-reload */ }
     }
     read()
     map.on('idle', read)
     return () => { map.off('idle', read) }
-  }, [map, placeVenue?.shortName]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [map, tileVenue?.shortName]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!map) return
     const apply = () => { try { syncVenuePlaceLabels(map, placeLabels && placeVenue ? placeVenue : null, dark) } catch { /* style mid-reload */ } }
@@ -387,136 +391,148 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true }: Pr
     return () => { map.off('style.load', apply) }
   }, [map, placeLabels, placeVenue?.shortName, dark]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const browse = airportShowing
-    ? { title: airportVenue?.name ?? structure?.name ?? 'Airport', short: airportVenue?.shortName ?? (structure?.name ? browseName(structure.name) : 'airport') }
-    : venue && (osmHasPlaces || (placeVenue && tilePlaces.length > 0))
+  const structureName = view.structure?.name ?? ''
+  const browse = airportShowing || data || directoryComing
+    ? { title: airportVenue?.name ?? (structureName || 'Airport'), short: airportVenue?.shortName ?? (structureName ? browseName(structureName) : 'airport') }
+    : venue && (osmHasPlaces || (tileVenue && tilePlaces.length > 0))
       ? { title: venue.name, short: venue.shortName }
       : null
-
-  const openDirectory = () => {
-    if (!map) return
-    setQuery('')
-    if (airportShowing) {
-      const byId = new Map(floors.map((f) => [f.id, f]))
-      const seen = new Set<string>()
-      const items: DirectoryItem[] = []
-      for (const f of map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_label' })) {
-        const p = f.properties ?? {}
-        if (f.geometry.type !== 'Point' || !isDirectoryPlace(p)) continue
-        const name = String(p.name).trim()
-        const key = `${name}|${p.floor_id}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        const floor = byId.get(String(p.floor_id))
-        const [lng, lat] = f.geometry.coordinates as [number, number]
-        items.push({ key, name, category: directoryCategory(p), floorLabel: floor ? `Floor ${floor.name || floor.zIndex}` : '', latitude: lat, longitude: lng, floorId: floor?.id })
-      }
-      setDirectory(items)
-    } else if (!osmHasPlaces) {
-      setDirectory(tilePlaces.map((p) => ({ key: p.key, name: p.name, category: p.category, floorLabel: '', latitude: p.latitude, longitude: p.longitude })))
-    } else {
-      const seen = new Set<string>()
-      const items: DirectoryItem[] = []
-      for (const f of osmFeatures) {
-        const p = f.properties ?? {}
-        if (!p.point || !p.name || f.geometry.type !== 'Point') continue
-        const lv = (p.levels as number[]) ?? []
-        const key = `${p.name}|${lv.join(',')}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        const category = osmCategory(p, airportShowing || venue?.kind === 'airport')
-        const [lng, lat] = f.geometry.coordinates as [number, number]
-        items.push({ key, name: String(p.name), category, floorLabel: lv.length ? 'Floor ' + lv.map(levelLabel).join(', ') : 'Floor not mapped', latitude: lat, longitude: lng, level: lv[0] })
-      }
-      setDirectory(items)
-    }
-  }
-
-  const pick = (item: DirectoryItem) => {
-    if (!map) return
-    const floor = item.floorId ? floors.find((f) => f.id === item.floorId) : undefined
-    if (floor) setSelection((cur) => ({ ...cur, ...Object.fromEntries(floor.structureIds.map((id) => [id, floor.id])) }))
-    if (item.level !== undefined) setLevel(item.level)
-    setDirectory(null)
-    map.flyTo({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), 18), duration: 700 })
-  }
-
+  const place = browse?.short ?? null
   // Leaving the venue closes its directory.
-  useEffect(() => { if (!browse) setDirectory(null) }, [browse === null]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpen(false) }, [place])
 
-  const grouped = useMemo(() => {
-    if (!directory) return []
-    const q = query.trim().toLowerCase()
-    const matching = directory.filter((i) => !q || i.name.toLowerCase().includes(q))
-    return DIRECTORY_ORDER.map((c) => [c, matching.filter((i) => i.category === c).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))] as const).filter(([, items]) => items.length)
-  }, [directory, query])
+  // The plan's labels, gathered while the directory is open and kept for this airport.
+  const isAirport = airportShowing || !!data || directoryComing
+  const [labels, setLabels] = useState<{ place: string; rows: PlanLabel[] }>({ place: '', rows: [] })
+  useEffect(() => {
+    if (!map || !open || !isAirport || !place) return
+    const read = () => {
+      if (!sourceIn(map, INDOOR_SOURCE)) return
+      try {
+        const fresh = planLabels(map, model.current.allFloors)
+        setLabels((cur) => {
+          const known = cur.place === place ? cur.rows : []
+          const rows = addPlanLabels(known, fresh)
+          return cur.place === place && rows === known ? cur : { place, rows }
+        })
+      } catch { /* style mid-reload */ }
+    }
+    read()
+    map.on('idle', read)
+    return () => { map.off('idle', read) }
+  }, [map, open, isAirport, place, hasFloors])
 
-  // ---------- floor picker: the airport building under the camera, or the OSM levels
-  const airportButtons = (() => {
+  const items = useMemo<DirectoryItem[]>(() => {
+    if (!open) return []
+    if (isAirport) return airportRows(data, labels.place === place ? labels.rows : [])
+    if (!osmHasPlaces) return tilePlaces.map((p) => ({ key: p.key, name: p.name, category: p.category, floorLabel: '', latitude: p.latitude, longitude: p.longitude }))
     const seen = new Set<string>()
-    return [...structureFloors].reverse().filter((f) => {
-      const label = f.name.trim() || String(f.zIndex)
-      return !seen.has(label) && seen.add(label)
+    const out: DirectoryItem[] = []
+    for (const f of osmFeatures) {
+      const p = f.properties ?? {}
+      if (!p.point || !p.name || f.geometry.type !== 'Point') continue
+      const lv = (p.levels as number[]) ?? []
+      const key = `${p.name}|${lv.join(',')}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const [lng, lat] = f.geometry.coordinates as [number, number]
+      out.push({ key, name: String(p.name), category: osmCategory(p, false), floorLabel: lv.length ? 'Floor ' + lv.map(levelLabel).join(', ') : 'Floor not mapped', latitude: lat, longitude: lng, level: lv[0] })
+    }
+    return out
+  }, [open, isAirport, data, labels, place, osmHasPlaces, tilePlaces, osmFeatures])
+
+  const currentTerminal = useMemo(() => {
+    if (!data) return null
+    return (view.structure && terminalOf(view.structure, data)) ?? (center && ownerOf(center, data.outlines, 400))
+  }, [data, view.structure, center])
+
+  const pick = useCallback((item: DirectoryItem) => {
+    if (!map) return
+    if (item.level !== undefined) setLevel(item.level)
+    setView(model.current.focus({
+      latitude: item.latitude, longitude: item.longitude, floorId: item.floorId, floors: item.floors,
+      belongs: (s) => (item.terminal ? terminalOf(s, data) === item.terminal : metresBetween(s, item) <= 700),
+    }))
+    setOpen(false)
+    setPicked(item)
+    const c = map.getCenter()
+    const far = metresBetween({ latitude: c.lat, longitude: c.lng }, item) > 500
+    // Across the airport the camera rises and lands; next door it glides.
+    map[far ? 'flyTo' : 'easeTo']({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), item.category === 'parking' ? 17 : 18), duration: far ? 1200 : 600 })
+  }, [map, data])
+
+  // ---------- the picked row's marker
+  const openPlace = useRef(onOpenPlace)
+  openPlace.current = onOpenPlace
+  const where = useCallback((terminal: string | null | undefined, floorLabel: string) =>
+    [[airportVenue?.shortName, terminal].filter(Boolean).join(' '), floorLabel].filter(Boolean).join(', '), [airportVenue?.shortName])
+  useEffect(() => {
+    if (!map || !picked) return
+    const clear = () => setPicked(null)
+    const el = pickMarker(picked, () => {
+      clear()
+      const title = picked.category === 'gates' && !/^gate /i.test(picked.name) ? `Gate ${picked.name}` : picked.name
+      openPlace.current?.({ title, subtitle: where(picked.terminal, picked.floorLabel), latitude: picked.latitude, longitude: picked.longitude })
     })
-  })()
+    const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([picked.longitude, picked.latitude]).addTo(map)
+    let arrived = false
+    const onMove = () => {
+      const c = map.getCenter()
+      const away = metresBetween({ latitude: c.lat, longitude: c.lng }, picked)
+      if (away < 50 && map.getZoom() > PLAN_FADE.end) arrived = true
+      if (arrived && (away > MARKER_REACH_M || map.getZoom() < PLAN_FADE.start)) clear()
+    }
+    map.on('move', onMove)
+    return () => { map.off('move', onMove); marker.remove() }
+  }, [map, picked, where])
+  useEffect(() => { if (busy || !enabled) setPicked(null) }, [busy, enabled])
+
+  // What a tapped place on the plan says about where it is.
+  useEffect(() => {
+    if (!map || !airportShowing) return
+    describeIndoorPlaces(map, (p, at) => {
+      const floor = model.current.allFloors.find((f) => f.id === p.floor_id)
+      const structure = floor && model.current.allStructures.find((s) => floor.structureIds.includes(s.id))
+      const terminal = (data && ownerOf(at, data.outlines)) || (structure && terminalOf(structure, data)) || (structure?.name ? browseName(structure.name) : null)
+      return where(terminal, floor ? `Level ${floorName(floor)}` : '')
+    })
+    return () => describeIndoorPlaces(map, null)
+  }, [map, airportShowing, data, where])
+
+  // ---------- floor button: the airport building under the camera, or the OSM levels
+  const choices = useMemo<FloorChoice[]>(() => airportShowing
+    ? view.floors.map((f) => ({ id: f.id, label: floorName(f), purpose: f.description.trim() || undefined }))
+    : [...levels].reverse().map((l) => ({ id: String(l), label: levelLabel(l) })), [airportShowing, view.floors, levels])
+  const chosen = airportShowing ? view.floors.find((f) => view.shown && floorName(f) === floorName(view.shown))?.id : String(active)
+  const showPicker = choices.length >= 2 && (airportShowing ? planOn && !!view.structure : true)
+  const pickFloor = useCallback((id: string) => {
+    if (airportShowing) setView(model.current.pick(id))
+    else setLevel(Number(id))
+  }, [airportShowing])
+  const close = useCallback(() => {
+    setOpen(false)
+    // Back to the button that opened it, for the keyboard.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.indoor-browse')?.focus({ preventScroll: true }))
+  }, [])
 
   if (!enabled) return null
+  const { shown } = view
+  const line = airportShowing && planOn && structureName && shown
+    ? [currentTerminal ?? browseName(structureName), `Level ${floorName(shown)}`, shown.description.trim()].filter(Boolean).join(' · ') : undefined
+  const osmDate = data ? new Date(data.osmBase).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }) : ''
+  const footer = isAirport
+    ? [data && `Places © OpenStreetMap contributors (ODbL), as mapped ${osmDate}.`, airportShowing && 'Floor plans © Mapbox.'].filter(Boolean).join(' ')
+    : osmHasPlaces ? 'Floor plans © OpenStreetMap contributors.' : 'Places © Mapbox © OpenStreetMap contributors.'
   return (
     <>
-      {airportShowing && airportButtons.length >= 2 && structure && (
-        <div className="floor-picker panel" role="radiogroup" aria-label={`Floor, ${structure.name || 'this building'}`}>
-          {airportButtons.map((f) => (
-            <button key={f.id} role="radio" aria-checked={f.id === shownFloor?.id} className={f.id === shownFloor?.id ? 'on' : ''} title={f.description || undefined} aria-label={`Floor ${f.name.trim() || f.zIndex}${f.description ? ', ' + f.description : ''}`} onClick={() => setSelection((cur) => ({ ...cur, [structure.id]: f.id }))}>
-              {f.name.trim() || f.zIndex}
-            </button>
-          ))}
-        </div>
-      )}
-      {!airportShowing && levels.length >= 2 && (
-        <div className="floor-picker panel" role="radiogroup" aria-label="Floor">
-          {levels.map((l) => (
-            <button key={l} role="radio" aria-checked={l === active} className={l === active ? 'on' : ''} aria-label={`Floor ${levelLabel(l)}`} onClick={() => setLevel(l)}>
-              {levelLabel(l)}
-            </button>
-          ))}
-        </div>
-      )}
-      {browse && !directory && (
-        <button className="indoor-browse" style={{ left }} onClick={openDirectory}>
+      {showPicker && <IndoorFloorPicker floors={choices} selected={chosen} building={(airportShowing ? structureName : venue?.name) || 'this building'} onPick={pickFloor} />}
+      {browse && !open && (
+        <button className="indoor-browse" style={{ left }} onClick={() => setOpen(true)}>
           Browse {browse.short}
         </button>
       )}
-      {browse && directory && (
-        <section className="indoor-directory" style={{ left }} aria-label={`${browse.title} directory`}>
-          <header>
-            <div>
-              <h2>{browse.title}</h2>
-              {airportShowing && structure?.name && shownFloor && <p>{structure.name} · Floor {shownFloor.name.trim() || shownFloor.zIndex}{shownFloor.description ? ` · ${shownFloor.description}` : ''}</p>}
-            </div>
-            <button className="icon-btn" onClick={() => setDirectory(null)} aria-label="Close directory"><Icon name="close" /></button>
-          </header>
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${browse.short}`} aria-label={`Search ${browse.short}`} />
-          <div className="indoor-directory-list">
-            {grouped.length === 0 && <p className="empty">{directory.length ? 'Nothing matches.' : 'No places are mapped on screen yet. Zoom in or move over a terminal.'}</p>}
-            {grouped.map(([category, items]) => (
-              <div key={category}>
-                <h3>{DIRECTORY_TITLES[category]}</h3>
-                <ul>
-                  {items.map((i) => (
-                    <li key={i.key}>
-                      <button onClick={() => pick(i)}>
-                        <span className="dot" style={{ background: DIRECTORY_COLOR[category] }}><Icon name={DIRECTORY_ICON[category]} size={16} /></span>
-                        <span className="name">{i.name}</span>
-                        <span className="floor">{i.floorLabel}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-          <footer>{airportShowing ? 'Floor plans © Mapbox.' : osmHasPlaces ? 'Floor plans © OpenStreetMap contributors.' : 'Places © Mapbox © OpenStreetMap contributors.'}</footer>
-        </section>
+      {browse && open && (
+        <IndoorDirectory title={browse.title} short={browse.short} line={line} items={items} currentTerminal={currentTerminal} footer={footer} loading={directoryComing} left={left} onPick={pick} onClose={close} />
       )}
     </>
   )

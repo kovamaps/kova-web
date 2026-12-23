@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'user-session' } } }) } } }))
-import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, loadVenues, parseVenueRows, storedVenues } from './venues'
+import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, loadVenues, mergeVenues, parseVenueRows, storedVenues, venueKeeping, type Venue } from './venues'
 const row = { short_name: 'NEW', name: 'New Airport', latitude: 28.4, longitude: -81.3, radius_m: 2000, kind: 'airport' }
 const storage = new Map<string, string>()
 vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
@@ -53,5 +53,25 @@ describe('live venue cache', () => {
     const afterShort = await loadVenues(true)
     expect(afterShort.some((v) => v.shortName === 'Q0')).toBe(false)
     expect(storage.get('kova.venues.v1')).toBe(cached)
+  })
+})
+
+describe('the venue on screen', () => {
+  const JFK = BUNDLED_VENUES.find((v) => v.shortName === 'JFK')!
+  const m = 1 / 111_320
+  const north = (metres: number) => ({ latitude: JFK.latitude + metres * m, longitude: JFK.longitude })
+  it('stays until 1.3 radii away, unless a smaller venue inside is reached', () => {
+    const edge = north(JFK.radius * 1.2)
+    expect(venueKeeping(null, edge, [JFK])).toBeNull()
+    expect(venueKeeping(JFK, edge, [JFK])).toBe(JFK)
+    expect(venueKeeping(JFK, north(JFK.radius * 1.4), [JFK])).toBeNull()
+    const inner: Venue = { ...JFK, shortName: 'TWA', radius: 100 }
+    expect(venueKeeping(JFK, JFK, [JFK, inner])).toBe(inner)
+  })
+  it('is not shrunk or moved by an older table row, but takes its name', () => {
+    const merged = mergeVenues([{ ...JFK, name: 'Kennedy', radius: 500, latitude: JFK.latitude + 100 * m }]).find((v) => v.shortName === 'JFK')
+    expect(merged).toEqual({ ...JFK, name: 'Kennedy' })
+    const elsewhere = { ...JFK, latitude: 10 }
+    expect(mergeVenues([elsewhere]).find((v) => v.shortName === 'JFK')).toEqual(elsewhere)
   })
 })

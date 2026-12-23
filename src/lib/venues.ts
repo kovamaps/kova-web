@@ -22,8 +22,8 @@ const v = (name: string, shortName: string, latitude: number, longitude: number,
 
 export const BUNDLED_VENUES: Venue[] = [
   v('John F. Kennedy International Airport', 'JFK', 40.644, -73.783, 1500, 'airport'),
-  v('LaGuardia Airport', 'LGA', 40.774, -73.872, 1300, 'airport'),
-  v('Newark Liberty International Airport', 'EWR', 40.69, -74.179, 1300, 'airport'),
+  v('LaGuardia Airport', 'LGA', 40.774, -73.872, 1500, 'airport'),
+  v('Newark Liberty International Airport', 'EWR', 40.69, -74.179, 1500, 'airport'),
   v('Orlando International Airport', 'MCO', 28.4265, -81.3085, 2000, 'airport'),
   v('Grand Central Terminal', 'Grand Central', 40.7527, -73.9772, 230, 'station'),
   v('Penn Station', 'Penn Station', 40.7506, -73.9935, 220, 'station'),
@@ -89,10 +89,26 @@ export function parseVenueRows(rows: unknown): Venue[] {
   return out
 }
 
-/** Remote rows win over bundled ones with the same short name; the rest of the bundle stays. */
+/** The venue under the camera, keeping `current` until it is 1.3 radii away, so panning along a
+ *  terminal's edge doesn't switch Browse and the floor button on and off. A smaller venue inside
+ *  the current one still wins. */
+export function venueKeeping(current: Venue | null, point: { latitude: number; longitude: number }, venues: Venue[]): Venue | null {
+  const fresh = venueAt(point, venues)
+  const kept = current && venues.find((x) => x.shortName === current.shortName)
+  if (!kept || (fresh && fresh.radius < kept.radius)) return fresh
+  return metresBetween(point, kept) <= kept.radius * 1.3 ? kept : fresh
+}
+
+/** Remote rows win over bundled ones with the same short name; the rest of the bundle stays. An
+ *  older table row can't shrink a bundled airport: near the bundled centre, that centre and the
+ *  larger radius are kept, so every terminal stays inside. */
 export function mergeVenues(remote: Venue[]): Venue[] {
   const by = new Map(BUNDLED_VENUES.map((x) => [x.shortName, x]))
-  for (const x of remote) by.set(x.shortName, x)
+  for (const x of remote) {
+    const own = by.get(x.shortName)
+    const same = own?.kind === 'airport' && metresBetween(own, x) < 500
+    by.set(x.shortName, same ? { ...x, latitude: own.latitude, longitude: own.longitude, radius: Math.max(own.radius, x.radius) } : x)
+  }
   return [...by.values()]
 }
 

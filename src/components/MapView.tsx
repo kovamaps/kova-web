@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { applyMapDetail } from '../lib/mapDetail'
 import { syncStreetPlaceLabels } from '../lib/venuePlaces'
 import { initialCamera, rememberCamera } from '../lib/camera'
-import { addBelowLabels, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
+import { addBelowLabels, configFor, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
+import { indoorPlaceAt } from '../lib/indoorLayers'
 import { browserMapBudget } from '../lib/performance'
 import { config } from '../lib/config'
 import { REPORT_KINDS, ageLabel, type Bounds, type TrafficReport } from '../lib/reports'
@@ -48,7 +49,8 @@ interface Props {
   onMapClick: (latitude: number, longitude: number) => void
   onPoiClick: (place: Place) => void
   onResultClick: (id: string) => void
-  onReady?: (map: mapboxgl.Map) => void
+  /** The map once it has loaded, and null when it is removed, so nothing keeps using it. */
+  onReady?: (map: mapboxgl.Map | null) => void
 }
 
 const CONGESTION: Record<string, string> = { low: '#0e809c', moderate: '#f29900', heavy: '#d93025', severe: '#8c1d18', unknown: '#0e809c' }
@@ -137,7 +139,7 @@ export function MapView(p: Props) {
 
   const addCustomLayers = () => {
     const map = mapRef.current!
-    if (isStandard(map)) map.setConfig('basemap', standardConfig(props.current.dark, props.current.base === 'satellite') as never)
+    if (isStandard(map)) map.setConfig('basemap', configFor(map, props.current.dark, props.current.base === 'satellite') as never)
     else if (props.current.ruralDetail) applyMapDetail(map, props.current.base === 'satellite', props.current.dark)
     syncStreetPlaceLabels(map, props.current.placeLabels && props.current.base !== 'satellite', props.current.dark)
     const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -196,8 +198,12 @@ export function MapView(p: Props) {
     map.on('click', (e) => {
       const alt = map.queryRenderedFeatures(e.point, { layers: ['alt-line'] })
       if (alt.length && props.current.onSelectRoute) return props.current.onSelectRoute(alt[0].properties!.index as number)
+      // A place on an airport's floor plan, unnamed restrooms and lifts included, before the basemap's.
+      const near: [[number, number], [number, number]] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]
+      const indoor = indoorPlaceAt(map, near)
+      if (indoor) return props.current.onPoiClick(indoor)
       // A named POI on the basemap opens like a search result, as in Google Maps.
-      const poi = placesAt(map, [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]).find((f) => f.properties?.name)
+      const poi = placesAt(map, near).find((f) => f.properties?.name)
       if (poi && poi.geometry.type === 'Point') {
         const [lng, lat] = poi.geometry.coordinates as [number, number]
         return props.current.onPoiClick({ title: String(poi.properties!.name), subtitle: '', latitude: lat, longitude: lng, kind: (poi.properties!.class ?? poi.properties!.group) as string | undefined })
@@ -214,13 +220,14 @@ export function MapView(p: Props) {
         if (!hoverPoint || map.isMoving() || !map.isStyleLoaded()) return
         if (!map.getStyle()) return
         const box: [[number, number], [number, number]] = [[hoverPoint.x - 2, hoverPoint.y - 2], [hoverPoint.x + 2, hoverPoint.y + 2]]
-        const hit = placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
+        const hit = !!indoorPlaceAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
         map.getCanvas().style.cursor = hit ? 'pointer' : ''
       })
     }
     map.on('mousemove', onHover)
     return () => {
       cancelAnimationFrame(hoverFrame)
+      props.current.onReady?.(null)
       map.remove()
       mapRef.current = null
     }
@@ -233,7 +240,7 @@ export function MapView(p: Props) {
     const next = styleKey(p.base, p.dark)
     // Standard switches day and night with a config change, no reload.
     if (mapRef.current && next === currentStyle.current && isStandard(mapRef.current)) {
-      try { mapRef.current.setConfig('basemap', standardConfig(p.dark, p.base === 'satellite') as never) } catch { /* style loading; style.load applies it */ }
+      try { mapRef.current.setConfig('basemap', configFor(mapRef.current, p.dark, p.base === 'satellite') as never) } catch { /* style loading; style.load applies it */ }
       return
     }
     if (!mapRef.current || next === currentStyle.current) return

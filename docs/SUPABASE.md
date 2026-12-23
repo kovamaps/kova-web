@@ -25,7 +25,9 @@ New state imports can use the same speed table; the overlay does not hard-code F
 
 ## Indoor plans
 
-`venues` is the venue directory, not floor-plan storage. Airports use `mapbox://mapbox.indoor-v3`; stations/malls use published `https://kovamaps.com/indoor/indoor_<row>_<column>.json`, cell size 0.006 degrees, raw Overpass `elements` shape. No `indoor_cells` table exists in the live schema cache. Web does not use the unreliable public Overpass fallback. Missing CDN cells draw nothing. Tower disabling indoor maps stops new venue/cell work and avoids initial indoor vector source setup.
+See [INDOOR.md](INDOOR.md) for how the plans and directories behave.
+
+`venues` is the venue directory, not floor-plan storage. Airports use `mapbox://mapbox.indoor-v3` (JFK, LGA and EWR also have a directory file in `public/indoor/`); stations/malls use published `https://kovamaps.com/indoor/indoor_<row>_<column>.json`, cell size 0.006 degrees, raw Overpass `elements` shape. No `indoor_cells` table exists in the live schema cache. Web does not use the unreliable public Overpass fallback. Missing CDN cells draw nothing. Tower disabling indoor maps stops new venue/cell work and avoids initial indoor vector source setup.
 
 ## Live verification results
 

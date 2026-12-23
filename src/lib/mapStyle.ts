@@ -18,6 +18,23 @@ export function standardConfig(dark: boolean, satellite = false): Record<string,
   }
 }
 
+const flattened = new WeakSet<GLMap>()
+
+/** The Standard style's settings for this map, with its 3D objects flat while a floor plan shows
+ *  (they would stand over it). */
+export function configFor(map: GLMap, dark: boolean, satellite = false): Record<string, unknown> {
+  const config = standardConfig(dark, satellite)
+  return flattened.has(map) && !satellite ? { ...config, show3dObjects: false } : config
+}
+
+/** Lays the map's 3D objects flat, or stands them up again. Remembered for the next style load. */
+export function setFlattened(map: GLMap, on: boolean) {
+  if (flattened.has(map) === on) return
+  if (on) flattened.add(map)
+  else flattened.delete(map)
+  try { if (isStandard(map) && map.getConfigProperty('basemap', 'show3dObjects') != null) map.setConfigProperty('basemap', 'show3dObjects', !on) } catch { /* style loading; style.load applies it */ }
+}
+
 /** True when the loaded style imports Mapbox Standard (its layers live inside the import). */
 export function isStandard(map: GLMap): boolean {
   try { return (map.getStyle()?.imports?.length ?? 0) > 0 } catch { return false }

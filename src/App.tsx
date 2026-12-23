@@ -29,6 +29,7 @@ import { useGeolocation } from './hooks/useGeolocation'
 import { useRemoteControls } from './hooks/useRemoteControls'
 import { AnnouncementBanner, Maintenance, MessageCard, UpdateNudge, UpdateRequired } from './components/RemoteGates'
 import { allows } from './lib/remote'
+import { isIndoorAmenity } from './lib/mapboxIndoor'
 import { prefers3D, setPrefers3D } from './lib/mapStyle'
 import { VERSION_LABEL } from './lib/version'
 import { config } from './lib/config'
@@ -236,7 +237,8 @@ export default function App() {
     setView({ kind: 'place', place, back: opts.back })
     setQuery(place.title)
     if (opts.fly !== false) setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 })
-    addRecent(place)
+    // A restroom or a gate isn't somewhere to search for again.
+    if (!isIndoorAmenity(place)) addRecent(place)
   }, [addRecent])
 
   const runSearch = useCallback((q: string, label = q) => {
@@ -449,7 +451,7 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} busy={view.kind !== 'home'} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
       </MapBoundary>
 

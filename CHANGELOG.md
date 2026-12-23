@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **NYC airports indoors (JFK, LaGuardia, Newark), matching iPhone:**
+  - **Browse covers the whole airport:** every terminal's gates, food, shops, lounges and restrooms, plus the AirTrain, buses, taxis and parking. It starts with the terminal on screen, filters by terminal and kind, and finds "coffee t4". The data is OpenStreetMap's from December 22, 2026; places with no mapped floor are listed without one.
+  - **Smoother floors:** plans fade in as you zoom, floors crossfade, and the floor button opens into a column that names each floor ("Level 2 · Gates Level"). It shows only while a plan can be seen, and each terminal keeps the floor you chose.
+  - **Clearer plans:** yellow gate signs, icons for food, shops, security and restrooms that appear as you zoom, and 3D buildings no longer cover the plan. Unnamed restrooms, lifts, escalators and stairs can be tapped; they and gates are never looked up at Google.
+  - LaGuardia and Newark reach far enough to include every terminal, and Browse no longer switches off at an airport's edge.
+  - Sources, rebuild steps and known gaps: `docs/INDOOR.md`.
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.
   - Each Overpass server now gets 30 s, longer than the query's own 25 s timeout. Before, dense city blocks were cut off at 15 s on every mirror in turn and showed no cameras or signals.

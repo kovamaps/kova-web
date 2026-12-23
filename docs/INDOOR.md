@@ -1,0 +1,50 @@
+# Indoor maps
+
+What a venue shows, by where its plan comes from:
+
+| Venue | Floor plan | Browse directory |
+| --- | --- | --- |
+| JFK, LaGuardia, Newark | Mapbox indoor tiles (`mapbox.indoor-v3`) | The whole airport, from `public/indoor/<code>.json`, joined by the plan's labels |
+| Other airports | Mapbox indoor tiles | The plan's labels, gathered as their tiles load |
+| Stations and malls | Cells at `https://kovamaps.com/indoor/` (see [SUPABASE.md](SUPABASE.md)) | The cells' places |
+| Everywhere else in `venues` | None | Places in the map's own tiles |
+
+The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
+
+## JFK, LaGuardia and Newark
+
+`public/indoor/{jfk,lga,ewr}.json` hold each terminal's outline and its gates, food, shops, lounges, restrooms and services, plus the AirTrain, buses, curbs and car parks outside. Only the airport on screen is downloaded.
+
+**Source:** OpenStreetMap through the iPhone app's `IndoorCells/`, read December 22, 2026 (`osmBase` in each file has the time). © OpenStreetMap contributors, ODbL 1.0; the directory's footer says so. Nothing in the files comes from Mapbox, Apple or Google.
+
+**Rebuild** after a new sync in kova-maps-ios:
+
+1. Copy the Overpass times (`osm3s.timestamp_osm_base`) into `AIRPORTS` in `scripts/build-nyc-airports.ts`.
+2. `npx vite-node scripts/build-nyc-airports.ts <path to IndoorCells>`
+3. `npx vitest run src/lib/airport` checks the counts, terminals and floors, then review the JSON's diff.
+
+**Rules** (`src/lib/airportBuild.ts`)
+
+- A floor is listed only if somebody mapped it. Places without one are still listed, with no level, and are never drawn on a floor. Floors that kova-maps-ios inferred for gates are left out.
+- Floors are numbered as signs number them. Where mappers count from 0 every floor goes up by one, terminal by terminal. A terminal whose shops already stand on its top floor (`building:levels`) keeps its numbers: LaGuardia Terminal B's Level 4.
+- A label on Mapbox's plan stands for the nearest mapped place of the same name (60 m; gates 150 m) and gives it its floor. Labels nobody has mapped (most checkpoints and carousels) get their own row once their tiles have loaded.
+- Staff, cargo and private places are left out.
+
+**Known gaps** in the December 2026 data
+
+- Security: one checkpoint at JFK, none at LaGuardia or Newark. Baggage claim: one, at Newark. The others appear only from Mapbox's labels, as you look at a terminal.
+- No LaGuardia gate has a mapped floor.
+- JFK's New Terminal 1 and Terminal 6 have outlines and no interior.
+- Names are OpenStreetMap's, misspellings included. Fix them there.
+- If Mapbox's indoor tiles fail, no plan is drawn at these airports. Browse still works.
+
+## How it behaves
+
+- **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.8), services (17.2) and lifts, escalators and stairs (17.5).
+- **Floors:** changing a building's floor crossfades in 0.22 s, once the new floor's shapes are ready and at most 0.25 s after the tap. Terminals arriving with their tiles don't fade. Each terminal keeps the floor you chose. With reduced motion there is no fade.
+- **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load.
+- **Taps:** unnamed restrooms, lifts, escalators and stairs open too. They and gates are never looked up at Google, which bills each search.
+
+Code: `src/components/IndoorLayer.tsx` ties together `airportFloors.ts` (which building and floor), `indoorLayers.ts` (map layers), `airportDirectory.ts` (rows and search), `IndoorFloorPicker.tsx` and `IndoorDirectory.tsx`.
+
+**Not on the web yet:** walls in 3D, garages and curbs drawn on the map (they are in Browse), reporting a missing place, and floors that follow you.

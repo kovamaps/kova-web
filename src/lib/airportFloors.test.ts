@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { AirportFloors, planShown, swapsFloor } from './airportFloors'
+import type { IndoorFloor, IndoorStructure } from './mapboxIndoor'
+
+const m = 1 / 111_320
+const at = (x: number) => ({ latitude: 0, longitude: x * m })
+const floor = (s: string, n: number, isDefault = false): IndoorFloor => ({ id: `${s}${n}`, name: String(n), description: '', structureIds: [s], zIndex: n, isDefault, connectedFloorIds: [], conflictedFloorIds: [1, 2, 3].filter((x) => x !== n).map((x) => `${s}${x}`) })
+const structure = (id: string, x: number): IndoorStructure => ({ id, name: `Terminal ${id}`, ...at(x) }) as IndoorStructure
+const floors = [floor('a', 1), floor('a', 2, true), floor('a', 3), floor('b', 1, true), floor('b', 2)]
+const both = [structure('a', 0), structure('b', 600)]
+const start = (x = 0) => { const f = new AirportFloors(); f.load(floors, both, 0); f.move(at(x), 0); return f }
+
+describe('the plan\'s fade', () => {
+  it('shows the floor button once the plan can be seen, and drops it once it can\'t', () => {
+    expect(planShown(15.7, false)).toBe(false)
+    expect(planShown(15.8, false)).toBe(true)
+    expect(planShown(15.7, true)).toBe(true)
+    expect(planShown(15.6, true)).toBe(false)
+  })
+  it('crossfades only when a building swaps its own floor', () => {
+    expect(swapsFloor(['a2', 'b1'], ['a3', 'b1'], floors)).toBe(true)
+    expect(swapsFloor(['a2'], ['a2', 'b1'], floors)).toBe(false)
+    expect(swapsFloor([], ['a2'], floors)).toBe(false)
+  })
+})
+
+describe('floors', () => {
+  it('starts on each building\'s own default and lists its floors', () => {
+    const v = start().view
+    expect(v.structure?.id).toBe('a')
+    expect(v.floors.map((f) => f.id)).toEqual(['a1', 'a2', 'a3'])
+    expect(v.shown?.id).toBe('a2')
+    expect(v.visible).toEqual(expect.arrayContaining(['a2', 'b1']))
+  })
+  it('keeps a picked floor when you pan to the next terminal and back', () => {
+    const f = start()
+    expect(f.pick('a3').shown?.id).toBe('a3')
+    expect(f.move(at(600)).shown?.id).toBe('b1')
+    expect(f.move(at(0)).shown?.id).toBe('a3')
+  })
+  it('hands back the same view while nothing changed', () => {
+    const f = start()
+    expect(f.move(at(5))).toBe(f.view)
+    const v = f.view
+    expect(f.load([...floors], [...both])).toBe(v)
+  })
+  it('ignores a floor of another building', () => expect(start().pick('b2').shown?.id).toBe('a2'))
+})
+
+describe('a row tapped in the directory', () => {
+  const inB = (s: IndoorStructure) => s.id === 'b'
+  it('switches its building when the camera gets there, by sign number', () => {
+    const f = start()
+    f.focus({ ...at(500), floors: [2], belongs: inB }, 0)
+    expect(f.view.shown?.id).toBe('a2')
+    expect(f.move(at(500), 1000).shown?.id).toBe('b2')
+  })
+  it('waits for a building that has not loaded, but not for ever', () => {
+    const f = new AirportFloors()
+    f.load(floors.slice(0, 3), [both[0]], 0); f.move(at(500), 0)
+    f.focus({ ...at(500), floors: [2], belongs: inB }, 0)
+    expect(f.load(floors, both, 5000).shown?.id).toBe('b2')
+    const late = new AirportFloors()
+    late.load(floors.slice(0, 3), [both[0]], 0); late.move(at(500), 0)
+    late.focus({ ...at(500), floors: [2], belongs: inB }, 0)
+    late.load(floors, both, 16_000)
+    expect(late.move(at(600), 16_001).shown?.id).toBe('b1')
+  })
+  it('holds the row\'s building while the camera is at it, even with another nearer', () => {
+    const f = start(250)
+    f.focus({ ...at(250), floorId: 'b2', belongs: inB }, 0)
+    expect(f.move(at(250), 100).structure?.id).toBe('b')
+    expect(f.move(at(0), 200).structure?.id).toBe('a')
+    expect(f.move(at(250), 300).structure?.id).toBe('a')
+  })
+  it('is overruled by a floor picked by hand', () => {
+    const f = start()
+    f.focus({ ...at(500), floors: [2], belongs: inB }, 0)
+    f.pick('a3', 1)
+    expect(f.move(at(600), 2).shown?.id).toBe('b1')
+  })
+  it('leaves the floors alone when it has none, or one Mapbox does not', () => {
+    const f = start()
+    expect(f.focus({ ...at(0), belongs: () => true }, 0).shown?.id).toBe('a2')
+    expect(f.focus({ ...at(0), floors: [9], belongs: () => true }, 0).shown?.id).toBe('a2')
+  })
+})

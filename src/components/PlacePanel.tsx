@@ -1,5 +1,6 @@
 import { roleLabel, type FavoritePatch } from '../lib/favorites'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { isIndoorAmenity } from '../lib/mapboxIndoor'
 import { lookupPlace, photoURL, type PlaceDetails } from '../lib/google'
 import { CATEGORY_LABELS, CATEGORY_ORDER, knownCategories, sortLoadedPhoto, type PhotoCategory } from '../lib/photoSorter'
 import type { FavoritePlace, Place } from '../lib/types'
@@ -44,7 +45,8 @@ export function PlacePanel(p: Props) {
     setShowHours(false)
     setPhotoCats(new Map())
     setPhotoTab(null)
-    if (place.title === 'Dropped pin') {
+    // A gate or a restroom has no listing: a lookup would open some other place's card.
+    if (place.title === 'Dropped pin' || isIndoorAmenity(place)) {
       setDetails(null)
       return
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directoryCategory, floorsOf, isDirectoryPlace, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
+import { directoryCategory, floorsOf, indoorName, isDirectoryPlace, isIndoorAmenity, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
 import { BUNDLED_VENUES, airportFromStructureName, browseName, mergeVenues, parseVenueRows, venueAt } from './venues'
 
 const floor = (id: string, structure: string, z: number, isDefault = false, extra: Partial<IndoorFloor> = {}): IndoorFloor => ({
@@ -87,5 +87,26 @@ describe('venues', () => {
     expect(merged.find((x) => x.shortName === 'JFK')?.radius).toBe(1800)
     expect(merged.length).toBe(BUNDLED_VENUES.length + 2)
     expect(parseVenueRows('nope')).toEqual([])
+  })
+})
+
+describe('unnamed amenities and airport kinds', () => {
+  it('names a badge by what it shows', () => {
+    expect(indoorName({ type: 'restrooms' })).toBe('Restroom')
+    expect(indoorName({ type: 'elevator', name: ' ' })).toBe('Elevator')
+    expect(indoorName({ shape_type: 'gate', name: 'B22' })).toBe('Gate B22')
+    expect(indoorName({ shape_type: 'gate', name: 'Gate 7' })).toBe('Gate 7')
+    expect(indoorName({ class: 'corridor' })).toBeNull()
+  })
+  it('looks up no business for a gate or restroom, but does for a shop', () => {
+    for (const title of ['Restroom', 'Stairs', 'Gate 7', 'Gate B22', 'Gate B18A', 'Gate A1/A2']) expect(isIndoorAmenity({ title }), title).toBe(true)
+    for (const title of ['Gate City Bank', 'Elevator Bar', 'Restroom Supply Co', 'Hudson']) expect(isIndoorAmenity({ title }), title).toBe(false)
+  })
+  it('puts carousels, checkpoints, check-in and airline lounges in groups of their own', () => {
+    expect(directoryCategory({ shape_type: 'carousel', class: 'travel' })).toBe('baggage')
+    expect(directoryCategory({ class: 'ticketing' })).toBe('checkin')
+    expect(directoryCategory({ class: 'security' })).toBe('security')
+    expect(directoryCategory({ class: 'services', name: 'Delta Sky Club' })).toBe('lounges')
+    expect(directoryCategory({ class: 'venue_services', type: 'restrooms' })).toBe('restrooms')
   })
 })
