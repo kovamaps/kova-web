@@ -21,7 +21,7 @@
     - Beside an open card, the directory narrows to fit a small window instead of running off it.
     - Turning a phone, or resizing the window, while the app loads no longer leaves the map small in the corner.
     - On a very short landscape phone (640 by 320), a tapped place no longer ends up slightly under its card.
-    - LaGuardia Terminal B's floor 3A looks blank because Mapbox has only a bar, a corridor, stairs and a ramp on it, at the terminal's southeast end. `docs/INDOOR.md` has the counts.
+  - LaGuardia Terminal B's floor 3A looks blank away from its southeast end: the only places Mapbox has there are a bar, stairs and a ramp. `docs/INDOOR.md` has the counts.
   - Sources, rebuild steps and known gaps: `docs/INDOOR.md`.
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.

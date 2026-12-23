@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 // Newark's gates are on a floor called "M", which OpenStreetMap doesn't know: only the plan's own
@@ -61,7 +62,7 @@ test('a place picked beside an open card lands clear of it', async ({ page }) =>
 })
 
 test('on a short landscape phone a tapped place moves out from under its card', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
+  await page.setViewportSize({ width: 640, height: 320 })
   await page.goto('/?place=40.6885,-74.1767&q=Gate%20B45')
   const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
   test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
@@ -69,15 +70,23 @@ test('on a short landscape phone a tapped place moves out from under its card', 
   await page.getByRole('button', { name: 'Browse EWR' }).click({ timeout: 30_000 })
   const directory = page.getByRole('region', { name: /Newark Liberty/ })
   await directory.getByRole('searchbox').fill('gate b45')
-  await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
+  // The list has hardly any height here, so the row is chosen from the keyboard.
+  await directory.getByRole('button', { name: /^\S*\s*B45/ }).press('Enter')
   await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
-  // Turned on its side, the pick is in the middle: under where the card opens.
-  await page.setViewportSize({ width: 640, height: 320 })
-  await page.getByRole('button', { name: 'B45, show details' }).click()
+  const footAt = (marker: Locator, x: number, y: number) => expect.poll(async () => {
+    const pin = await marker.boundingBox()
+    return pin && Math.max(Math.abs(pin.x + pin.width / 2 - x), Math.abs(pin.y + pin.height - y))
+  }, { timeout: 10_000 }).toBeLessThanOrEqual(1)
+  const pick = page.getByRole('button', { name: 'B45, show details' })
+  // The pick's foot is in the middle, lower than the card's top will be. The category chips cover
+  // the rest of it, so it's tapped at the foot.
+  await footAt(pick, 320, 160)
+  await page.mouse.click(320, 152)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gate B45')
-  // The whole pin shows between the search box and the card.
-  await expect.poll(async () => {
-    const [pin, card, search] = await Promise.all(['.kova-pin', '.side-panel', '.search-wrap'].map((s) => page.locator(s).boundingBox()))
-    return !!pin && !!card && !!search && pin.y >= search.y + search.height && pin.y + pin.height <= card.y
-  }, { timeout: 10_000 }).toBe(true)
+  // It comes to rest between the search box (58) and the card (134), with all of its 44 px showing.
+  const pin = page.locator('.kova-pin')
+  await footAt(pin, 320, 113)
+  const [box, card, search] = await Promise.all([pin, page.locator('.side-panel'), page.locator('.search-wrap')].map((l) => l.boundingBox()))
+  expect(box!.y).toBeGreaterThanOrEqual(search!.y + search!.height)
+  expect(box!.y + box!.height).toBeLessThanOrEqual(card!.y)
 })
