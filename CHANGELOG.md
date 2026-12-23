@@ -14,6 +14,7 @@
     - The map's own place names, which are every floor's at once, go while a plan shows, and come back in the streets beside an airport, as do 3D buildings.
     - A place tapped under its card, or at the edge, glides clear of it with the zoom kept. Checkpoints, ATMs, carousels and check-in desks join gates and restrooms in opening a plain card with no Google lookup.
     - All of a terminal's floors fit the open list on a phone, and the Mapbox logo is no longer covered by Browse or a card.
+    - Taxi lines, pick-up curbs, stops and parking picked in Browse open a plain card with no Google lookup, as they do when tapped on the map.
     - Gates, ATMs and the like stay free of Google lookups when shared as a link or saved, under any name you give them.
     - A pick whose flight you stop is given up, so its floor no longer appears later. Its marker stands where the plan draws the place.
     - A place picked in Browse while a card is open lands in the part of the map you can see, not behind the card.

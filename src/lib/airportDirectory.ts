@@ -182,9 +182,11 @@ export function floorsLabel(floors: number[] | undefined): string {
   return floors?.length ? 'Level ' + floors.map((f) => (f < 0 ? `B${-f}` : String(f))).join(', ') : ''
 }
 
-/** Rows that are part of the building, with no business to look up. */
-const FACILITIES = new Set<DirectoryCategory>(['gates', 'checkin', 'security', 'baggage', 'restrooms', 'info'])
-export const isFacilityRow = (i: DirectoryItem): boolean => i.facility ?? (FACILITIES.has(i.category) || ['atm', 'dog_toilet'].includes(i.kind ?? ''))
+/** Rows that are part of the airport, with no business to look up: the same ones as on the plan
+ *  (isFacility). Rental car desks are businesses; the taxi line beside them isn't. */
+const FACILITIES = new Set<DirectoryCategory>(['gates', 'checkin', 'security', 'baggage', 'restrooms', 'info', 'transit', 'parking'])
+const FACILITY_KINDS = new Set(['atm', 'dog_toilet', 'taxi', 'pickup'])
+export const isFacilityRow = (i: DirectoryItem): boolean => i.facility ?? (FACILITIES.has(i.category) || FACILITY_KINDS.has(i.kind ?? ''))
 
 /** The names a row's label can have: "A1/A2" is one stand with two gates, and answers to either. */
 const labelNames = (r: { name: string; category: DirectoryCategory }) => new Set((r.category === 'gates' ? r.name.split('/') : [r.name]).map(nameKey))
@@ -259,6 +261,7 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
     // Where the plan draws it: OpenStreetMap can have it a shop or two along.
     row.latitude = label.latitude
     row.longitude = label.longitude
+    if (label.facility) row.facility = true
     // Not until the floor has loaded: another label may then fit better.
     if (label.floorId && label.floorName) {
       row.floorId = label.floorId

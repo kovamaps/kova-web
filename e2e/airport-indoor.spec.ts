@@ -30,7 +30,11 @@ test('the map fills a window resized while loading', async ({ page }) => {
   const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
   test.skip(!webgl, 'No WebGL in this browser, so the map cannot render')
   await page.locator('.map canvas').first().waitFor({ state: 'attached' })
+  const hide = (display: string) => page.locator('.map').evaluate((el, d) => { el.style.display = d }, display)
+  await hide('none')
   await page.setViewportSize({ width: 640, height: 620 })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await hide('')
   await expect.poll(() => page.locator('.map canvas').first().evaluate((c) => [c.clientWidth, c.clientHeight])).toEqual([640, 620])
 })
 

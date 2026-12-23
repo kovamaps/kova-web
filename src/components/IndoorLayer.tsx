@@ -54,6 +54,8 @@ export function osmCategory(p: { kind?: unknown; icon?: unknown }, airport: bool
   return airport ? 'other' : 'attractions'
 }
 
+const UNMAPPED = 'Floor not mapped'
+
 /** How often the floor button and venue follow a camera that is still moving. */
 const LIVE_MS = 300
 
@@ -164,8 +166,8 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
    *  with no flight. */
   const [picked, setPicked] = useState<(DirectoryItem & { pick: number; there?: boolean }) | null>(null)
   const picks = useRef(0)
-  const marked = useRef(picked)
-  marked.current = picked
+  /** The place whose card the marker opened, as `opened` names it. */
+  const ownCard = useRef<string | null>(null)
 
   const model = useRef<AirportFloors>(null!)
   model.current ??= new AirportFloors()
@@ -225,7 +227,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
       map.off('move', onMove)
       map.off('moveend', onEnd)
     }
-  }, [map, venues])
+  }, [map, venues, inset]) // a panel opening or folding away moves the middle of what you see
 
   // ---------- airports: the floors and buildings in the indoor tiles on screen
   useEffect(() => {
@@ -514,7 +516,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
       if (seen.has(key)) continue
       seen.add(key)
       const [lng, lat] = f.geometry.coordinates as [number, number]
-      out.push({ key, name: String(p.name), category: osmCategory(p, false), floorLabel: lv.length ? 'Floor ' + lv.map(levelLabel).join(', ') : 'Floor not mapped', latitude: lat, longitude: lng, level: lv[0] })
+      out.push({ key, name: String(p.name), category: osmCategory(p, false), floorLabel: lv.length ? 'Floor ' + lv.map(levelLabel).join(', ') : UNMAPPED, latitude: lat, longitude: lng, level: lv[0] })
     }
     return out
   }, [open, isAirport, data, labels, place, osmHasPlaces, tilePlaces, osmFeatures])
@@ -555,10 +557,13 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     const clear = () => setPicked((cur) => (cur === picked ? null : cur))
     const el = pickMarker(item, () => {
       clear()
+      ownCard.current = `${item.latitude},${item.longitude}`
       const title = item.category === 'gates' && !/^gate /i.test(item.name) ? `Gate ${item.name}` : item.name
       // The floor the plan turned out to have it on, over the directory's own number for it.
       const floor = model.current.allFloors.find((f) => f.id === model.current.settled?.floorId)
-      openPlace.current?.({ title, subtitle: whereNow.current(item.terminal, floor ? `Level ${floorName(floor)}` : item.floorLabel), latitude: item.latitude, longitude: item.longitude, indoor: true, facility: isFacilityRow(item) })
+      openPlace.current?.({ title, subtitle: whereNow.current(item.terminal, floor ? `Level ${floorName(floor)}` : item.floorLabel === UNMAPPED ? '' : item.floorLabel), latitude: item.latitude, longitude: item.longitude, indoor: true,
+        // Where the row doesn't say, its name still can: a station's "Restroom".
+        facility: item.facility ?? (isFacilityRow(item) || undefined) })
     })
     const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([item.longitude, item.latitude]).addTo(map)
     el.setAttribute('role', 'button') // Mapbox's marker calls every element an image
@@ -580,11 +585,12 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     follow(map.isMoving())
     return () => { map.off('move', onMove); map.off('moveend', onEnd); marker.remove() }
   }, [map, picked, giveUp])
-  // Opening anything else gives the pick up. Its own card doesn't: the marker has gone by then, and
-  // the floor the card is about may still be on its way.
+  // Opening anything else gives the pick up. Its own card doesn't: the floor the card is about may
+  // still be on its way.
   useEffect(() => {
     if (!opened && enabled) return
-    if (marked.current) giveUp()
+    if (!enabled || opened !== ownCard.current) giveUp()
+    ownCard.current = null
     setPicked(null)
   }, [opened, enabled, giveUp])
 
@@ -608,6 +614,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   const showPicker = choices.length >= 2 && (airportShowing ? planVisible && !!view.structure : true)
   const pickFloor = useCallback((id: string) => {
     const { settled } = model.current
+    sought.current = null
     if (airportShowing) setView(model.current.pick(id))
     else setLevel(Number(id))
     // A picked place's marker doesn't stand on another floor.

@@ -376,7 +376,7 @@ p { margin: 0; }
 .indoor-search { flex: none; display: flex; gap: 8px; padding: 0 12px 8px; }
 .indoor-directory input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; outline: none; }
 .indoor-directory input:focus { border-color: var(--accent-2); }
-.indoor-search select { flex: none; max-width: 45%; height: 36px; padding: 0 10px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.indoor-search select { flex: none; max-width: 50%; height: 36px; padding: 0 10px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 500 13px Inter, sans-serif; cursor: pointer; }
 .indoor-search select.on { border-color: var(--accent-2); background: var(--accent-soft); color: var(--accent); }
 .indoor-kinds { flex: none; display: flex; gap: 8px; padding: 0 12px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .indoor-kinds::-webkit-scrollbar { display: none; }

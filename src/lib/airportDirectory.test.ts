@@ -96,6 +96,10 @@ describe('rows', () => {
     expect(['gates', 'restrooms', 'food', 'lounges'].map((c) => isFacilityRow(row(place('x', 'X', c as AirportPlace['category'], 0))))).toEqual([true, true, false, false])
     expect(isFacilityRow(row(place('x', 'ATM', 'services', 0, { kind: 'atm' })))).toBe(true)
     expect(isFacilityRow({ ...row(place('x', 'X', 'services', 0)), facility: true })).toBe(true)
+    expect(['taxi', 'pickup', 'car_rental'].map((kind) => isFacilityRow(row(place('x', 'X', 'ground', 0, { kind }))))).toEqual([true, true, false])
+    expect(['transit', 'parking'].map((c) => isFacilityRow(row(place('x', 'X', c as AirportPlace['category'], 0))))).toEqual([true, true])
+    const joined = (facility: boolean) => airportRows(data(place('x', 'Desk', 'services', 0)), [{ ...label('Desk', 'services', 0, '1'), facility }])[0]
+    expect([true, false].map((f) => isFacilityRow(joined(f)))).toEqual([true, false])
   })
 })
 
