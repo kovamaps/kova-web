@@ -134,32 +134,34 @@ describe('a row tapped in the directory', () => {
 describe('a tapped row the plan has a label for', () => {
   const inB = (s: IndoorStructure) => s.id === 'b'
   const row = { ...at(600), labelled: true, belongs: inB }
-  it('opens the label\'s floor at once when it has loaded, over the row\'s own number', () => {
+  const label = (floorId: string, x = 605) => ({ floorId, ...at(x) })
+  it('opens the floor the directory already has from the plan', () => {
     const f = start(600)
-    expect(f.focus({ ...row, floors: [1] }, 0, [{ floorId: 'b2', metres: 5 }]).shown?.id).toBe('b2')
-    expect([f.settled, f.wanted]).toEqual(['b2', null])
+    expect(f.focus({ ...at(600), floorId: 'b2', floors: [1], belongs: inB }, 0).shown?.id).toBe('b2')
+    expect(f.wanted).toBeNull()
   })
   it('finds the floor of a row that has none, once its label loads', () => {
     const f = start()
     f.focus(row, 0)
     expect(f.wanted).not.toBeNull()
     f.move(at(600), 1000)
-    expect(f.found([], 1100).shown?.id).toBe('b1')
-    expect(f.found([{ floorId: 'b2', metres: 40 }], 1200).shown?.id).toBe('b2')
+    expect(f.found(null, 1100).shown?.id).toBe('b1')
+    expect(f.found(label('b2'), 1200).shown?.id).toBe('b2')
+    expect(f.settled).toEqual({ floorId: 'b2', at: at(605) })
+    expect(f.wanted).toBeNull()
   })
   it('shows the number\'s floor meanwhile, then the label\'s', () => {
     const f = start(600)
     expect(f.focus({ ...row, floors: [2] }, 0).shown?.id).toBe('b2')
-    expect(f.found([{ floorId: 'b1', metres: 5 }], 100).shown?.id).toBe('b1')
+    expect(f.found(label('b1'), 100).shown?.id).toBe('b1')
   })
-  it('trusts the number when the name is as near on two floors', () => {
-    const f = start(600)
-    expect(f.focus({ ...row, floors: [2] }, 0, [{ floorId: 'b1', metres: 1 }, { floorId: 'b2', metres: 6 }]).shown?.id).toBe('b2')
-  })
-  it('stops looking once you pick a floor, leave, or 15 s pass', () => {
-    const late = [{ floorId: 'b2', metres: 5 }]
+  it('stops looking once you pick a floor, give the row up, leave, or 15 s pass', () => {
+    const late = label('b2')
     const picked = start(600); picked.focus(row, 0); picked.pick('b1', 1)
     expect(picked.found(late, 2).shown?.id).toBe('b1')
+    const stopped = start(300); stopped.focus({ ...row, floors: [2] }, 0); stopped.cancel()
+    expect(stopped.found(late, 2).visible).toContain('b1')
+    expect(stopped.move(at(600), 3).shown?.id).toBe('b1')
     const left = start(600); left.focus(row, 0); left.move(at(0), 1)
     expect(left.found(late, 2).visible).toContain('b1')
     const old = start(600); old.focus(row, 0)

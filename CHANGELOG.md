@@ -14,6 +14,9 @@
     - The map's own place names, which are every floor's at once, go while a plan shows, and come back in the streets beside an airport, as do 3D buildings.
     - A place tapped under its card, or at the edge, glides clear of it with the zoom kept. Checkpoints, ATMs, carousels and check-in desks join gates and restrooms in opening a plain card with no Google lookup.
     - All of a terminal's floors fit the open list on a phone, and the Mapbox logo is no longer covered by Browse or a card.
+    - Gates, ATMs and the like stay free of Google lookups when shared as a link or saved, under any name you give them.
+    - A pick whose flight you stop is given up, so its floor no longer appears later. Its marker stands where the plan draws the place.
+    - Beside an open card, the directory narrows to fit a small window instead of running off it.
   - Sources, rebuild steps and known gaps: `docs/INDOOR.md`.
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.

@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 // Newark's gates are on a floor called "M", which OpenStreetMap doesn't know: only the plan's own
 // label for the gate says so. Needs live Mapbox tiles, as the other airport tests do.
-test('a gate picked in Browse opens on the floor the plan has it on', async ({ page, isMobile }) => {
+test('a gate picked in Browse opens on the floor the plan has it on', async ({ page }) => {
   const lookups: string[] = []
   page.on('request', (r) => { if (/functions\/v1\/google\/places\/search/.test(r.url())) lookups.push(r.url()) })
   await page.goto('/?place=40.6885,-74.1767&q=Gate%20B45')
@@ -19,5 +19,6 @@ test('a gate picked in Browse opens on the floor the plan has it on', async ({ p
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gate B45')
   await expect(page.getByText('EWR Terminal B, Level M')).toBeVisible()
   expect(lookups).toEqual([])
-  if (isMobile) await expect(page.locator('.indoor-browse')).toBeHidden()
+  // A phone's card takes the bottom of the screen, Browse's place with it.
+  if (page.viewportSize()!.width < 760) await expect(page.locator('.indoor-browse')).toBeHidden()
 })

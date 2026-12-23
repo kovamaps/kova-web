@@ -1,4 +1,4 @@
-import { updateFavorite, type FavoritePatch } from './lib/favorites'
+import { placeOfFavorite, updateFavorite, type FavoritePatch } from './lib/favorites'
 import type { User } from '@supabase/supabase-js'
 import type { Map as MapboxMap } from 'mapbox-gl'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -299,7 +299,7 @@ export default function App() {
     commit((s) => ({
       favorites: existing
         ? s.favorites.filter((f) => f.id !== existing.id)
-        : [...s.favorites, { id: newUUID(), title: place.title, subtitle: place.subtitle, latitude: place.latitude, longitude: place.longitude }],
+        : [...s.favorites, { id: newUUID(), title: place.title, subtitle: place.subtitle, latitude: place.latitude, longitude: place.longitude, ...(isIndoorAmenity(place) && { facility: true }) }],
     }))
     notify(existing ? 'Removed from Saved' : user ? 'Saved. It will appear on your iPhone too.' : 'Saved on this device. Sign in to sync it.')
   }
@@ -477,7 +477,7 @@ export default function App() {
               try { openPlace(await retrieve(s)) } catch { notify('Could not open that place.') }
             }}
             onSubmit={(q) => runSearch(q)}
-            onFavorite={(f) => openPlace({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude })}
+            onFavorite={(f) => openPlace(placeOfFavorite(f))}
             onRecent={(r) => openPlace(r)}
             onDirections={() => startDirections()}
             onClose={closePanel}
@@ -556,7 +556,7 @@ export default function App() {
             <SavedPanel
               favorites={snapshot.favorites}
               signedIn={!!user}
-              onPick={(f) => openPlace({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude }, { back: { kind: 'saved' } as View })}
+              onPick={(f) => openPlace(placeOfFavorite(f), { back: { kind: 'saved' } as View })}
               onRemove={(f) => commit((s) => ({ favorites: s.favorites.filter((x) => x.id !== f.id) }))}
             />
           )}

@@ -50,8 +50,8 @@ export interface FloorTarget extends LatLon {
   labelled?: boolean
 }
 
-/** A plan label with the row's name: its floor, and how far from the row it stands. */
-export interface LabelMatch { floorId: string; metres: number }
+/** The plan's label for a row: its floor and where it is. */
+export interface LabelMatch extends LatLon { floorId: string }
 
 const ANCHOR_REACH_M = 120
 const ARRIVAL_REACH_M = 50
@@ -96,8 +96,8 @@ export class AirportFloors {
   private structure: IndoorStructure | null = null
   /** A tapped row whose building hasn't loaded yet, or isn't settled until the camera is there. */
   private pending: (FloorTarget & { expires: number; arrived?: boolean; numbered?: boolean }) | null = null
-  /** The floor the last tapped row turned out to be on. */
-  settled: string | null = null
+  /** The floor the last tapped row turned out to be on and, from the plan's label, its spot there. */
+  settled: { floorId: string; at?: LatLon } | null = null
   /** The tapped row's building holds the floor button while the camera is at the row, even when
    *  another building's centre is nearer: a gate at the end of a pier often is nearer the next
    *  terminal's. */
@@ -135,30 +135,24 @@ export class AirportFloors {
     return this.refresh(now)
   }
 
-  /** A row tapped in the directory, with the plan labels of its name loaded so far. A row whose
-   *  floor nobody knows leaves the floors as they are. */
-  focus(target: FloorTarget, now = Date.now(), labels: LabelMatch[] = []): FloorView {
+  /** A row tapped in the directory. One whose floor nobody knows leaves the floors as they are. */
+  focus(target: FloorTarget, now = Date.now()): FloorView {
     this.anchor = null
     this.settled = null
     this.pending = target.floorId || target.floors?.length || target.labelled ? { ...target, expires: now + WAIT_MS } : null
-    return this.found(labels, now)
+    return this.refresh(now)
   }
 
-  /** The plan labels with the tapped row's name, in the tiles loaded so far. */
-  found(labels: LabelMatch[], now = Date.now()): FloorView {
+  /** The tapped row was given up: its flight was stopped, or something else was opened. A floor
+   *  still on its way for it must not switch the one you're looking at. */
+  cancel() { this.pending = null }
+
+  /** The plan's label for the tapped row, once its tiles have loaded. */
+  found(label: LabelMatch | null, now = Date.now()): FloorView {
     const t = this.pending
-    if (t?.labelled && now < t.expires) {
-      const near = [...labels].sort((a, b) => a.metres - b.metres)
-      const best = near[0]
-      const floor = best && this.floors.find((f) => f.id === best.floorId)
-      const building = floor && this.structures.find((s) => floor.structureIds.includes(s.id))
-      if (floor && building) {
-        // Restrooms stand one over another: with the name as near on another floor, the row's own
-        // number is the better witness, where it has one.
-        if (t.floors?.length && near.some((l) => l.floorId !== best.floorId && l.metres - best.metres < 15)) t.labelled = false
-        else this.settle(t, floor, building, now)
-      }
-    }
+    const floor = label && this.floors.find((f) => f.id === label.floorId)
+    const building = floor && this.structures.find((s) => floor.structureIds.includes(s.id))
+    if (t?.labelled && now < t.expires && floor && building) this.settle(t, floor, building, now, { latitude: label.latitude, longitude: label.longitude })
     return this.refresh(now)
   }
 
@@ -166,11 +160,12 @@ export class AirportFloors {
     this.picks = [pickOf(floor), ...this.picks.filter((p) => p[0] !== floor.id)]
   }
 
-  private settle(t: FloorTarget, floor: IndoorFloor, building: IndoorStructure, now: number) {
+  private settle(t: FloorTarget, floor: IndoorFloor, building: IndoorStructure, now: number, at?: LatLon) {
     this.show(floor)
-    this.settled = floor.id
+    this.settled = { floorId: floor.id, at }
     this.pending = null
-    this.anchor = { latitude: t.latitude, longitude: t.longitude, structureId: building.id, arrived: false, expires: now + WAIT_MS }
+    const { latitude, longitude } = at ?? t
+    this.anchor = { latitude, longitude, structureId: building.id, arrived: false, expires: now + WAIT_MS }
   }
 
   private refresh(now: number): FloorView {

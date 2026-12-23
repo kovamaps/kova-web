@@ -52,6 +52,8 @@ export function encodeView(view: ViewState): string {
   } else if (view.place) {
     q.set('place', coord(view.place))
     if (view.place.title) q.set('q', view.place.title)
+    // An ATM called "Bank of America": the name alone would be looked up as a business.
+    if (view.place.facility) q.set('facility', '1')
   }
   const s = q.toString()
   return s ? `?${s}` : ''
@@ -82,7 +84,7 @@ export function decodeView(search: string): ViewState {
   const c = parseCoord(q.get('place'))
   if (c) {
     const title = q.get('q') || 'Dropped pin'
-    return { place: { ...c, title, subtitle: coord(c) } }
+    return { place: { ...c, title, subtitle: coord(c), ...(q.get('facility') === '1' && { facility: true }) } }
   }
   return {}
 }

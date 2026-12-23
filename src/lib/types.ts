@@ -12,6 +12,8 @@ export interface FavoritePlace {
   emoji?: string | null
   role?: 'home' | 'work' | null
   colorHex?: string | null
+  /** Web only, and only when true (the iPhone app skips keys it doesn't know): see Place.facility. */
+  facility?: boolean
 }
 
 export interface RecentSearch {

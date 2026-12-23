@@ -85,6 +85,19 @@ export function ownerOf(p: LatLon, outlines: AirportOutline[], reach = 150): str
   return best
 }
 
+/** Whether two areas share any ground. */
+export function ringsMeet(a: [number, number][], b: [number, number][]): boolean {
+  const p = ([longitude, latitude]: [number, number]) => ({ latitude, longitude })
+  if (inRing(p(a[0]), b) || inRing(p(b[0]), a)) return true
+  const side = (o: [number, number], q: [number, number], r: [number, number]) => Math.sign((q[0] - o[0]) * (r[1] - o[1]) - (q[1] - o[1]) * (r[0] - o[0]))
+  for (let i = 0, j = a.length - 1; i < a.length; j = i++) {
+    for (let k = 0, l = b.length - 1; k < b.length; l = k++) {
+      if (side(a[j], a[i], b[l]) !== side(a[j], a[i], b[k]) && side(b[l], b[k], a[j]) !== side(b[l], b[k], a[i])) return true
+    }
+  }
+  return false
+}
+
 // ---------- names
 /** "4" for "Terminal 4", "b" for "Terminal B East Pedestrian Bridge". */
 export function terminalDesignation(name: string | null | undefined): string | null {
@@ -180,15 +193,13 @@ const labelReach = (c: DirectoryCategory) => (c === 'gates' ? 150 : 60)
 /** A stop or curb outside isn't the shop or gate of its name inside. */
 export const canHaveLabel = (c: DirectoryCategory) => c !== 'transit' && c !== 'ground' && c !== 'parking'
 
-/** The plan's labels that can stand for a row, on whatever floor. */
-export function labelsFor(row: DirectoryItem, labels: PlanLabel[]): { label: PlanLabel; metres: number }[] {
-  if (!canHaveLabel(row.category)) return []
-  const names = labelNames(row)
-  return labels.flatMap((label) => {
-    if ((label.category === 'gates') !== (row.category === 'gates') || !names.has(nameKey(label.name))) return []
-    const metres = metresBetween(row, label)
-    return metres < labelReach(row.category) ? [{ label, metres }] : []
-  })
+/** How well a label fits a row, lower better: how far it is, where one on a floor the row says it's
+ *  on counts as nearer. Restrooms and shops of one name stand over one another, and the plan draws
+ *  them a few metres apart. A label whose floor hasn't loaded may yet be on that floor. */
+const SAME_FLOOR_M = 15
+function misfit(row: DirectoryItem, label: PlanLabel, metres: number): number {
+  const may = label.floorId && row.floors?.length && (!label.floorName || row.floors.includes(Number(label.floorName)))
+  return may ? metres - SAME_FLOOR_M : metres
 }
 
 /** Adds labels just read to the ones already known. Labels load with the tiles, so a list built from
@@ -203,8 +214,9 @@ export function addPlanLabels(known: PlanLabel[], fresh: PlanLabel[]): PlanLabel
   const named = new Map<PlanLabel, PlanLabel>()
   for (const l of fresh) {
     const same = byName.get(slot(l)) ?? []
-    // One label cut across two tiles, not the next shop of the same name.
-    const twin = same.find((k) => metresBetween(k, l) < 15)
+    // One label in two tiles. Any farther and it's the next door of the same name, kept so that a
+    // row is matched with the nearer one whichever loaded first.
+    const twin = same.find((k) => metresBetween(k, l) < 5)
     if (twin) {
       if (l.floorName && !twin.floorName) named.set(twin, { ...twin, floorName: l.floorName })
       continue
@@ -218,7 +230,7 @@ export function addPlanLabels(known: PlanLabel[], fresh: PlanLabel[]): PlanLabel
 
 /** The airport's rows: every mapped place, each joined by the plan's own label for it (which knows
  *  the floor), then the labels OpenStreetMap doesn't have (checkpoints, carousels). A label stands
- *  for the nearest mapped place of its name, one each, so a second Hudson keeps its own row. */
+ *  for the mapped place of its name it fits best, one each, so a second Hudson keeps its own row. */
 export function airportRows(data: AirportData | null, labels: PlanLabel[]): DirectoryItem[] {
   const rows: DirectoryItem[] = (data?.places ?? []).map((p) => ({
     key: p.id, name: p.name, category: p.category, floorLabel: floorsLabel(p.floors), latitude: p.latitude, longitude: p.longitude,
@@ -229,29 +241,36 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
     if (!canHaveLabel(r.category)) continue
     for (const k of labelNames(r)) byName.set(k, [...(byName.get(k) ?? []), r])
   }
-  const pairs: { label: PlanLabel; row: DirectoryItem; metres: number }[] = []
+  const pairs: { label: PlanLabel; row: DirectoryItem; misfit: number }[] = []
   for (const label of labels) {
     for (const row of byName.get(nameKey(label.name)) ?? []) {
       if ((row.category === 'gates') !== (label.category === 'gates')) continue
       const metres = metresBetween(row, label)
-      if (metres < labelReach(label.category)) pairs.push({ label, row, metres })
+      if (metres < labelReach(label.category)) pairs.push({ label, row, misfit: misfit(row, label, metres) })
     }
   }
-  pairs.sort((a, b) => a.metres - b.metres)
+  // The same answer whatever order the tiles came in.
+  pairs.sort((a, b) => a.misfit - b.misfit || (a.label.floorId ?? '').localeCompare(b.label.floorId ?? ''))
   const matched = new Set<PlanLabel>(), taken = new Set<DirectoryItem>()
   for (const { label, row } of pairs) {
     if (matched.has(label) || taken.has(row)) continue
     matched.add(label)
     taken.add(row)
-    if (label.floorId) {
+    // Where the plan draws it: OpenStreetMap can have it a shop or two along.
+    row.latitude = label.latitude
+    row.longitude = label.longitude
+    // Not until the floor has loaded: another label may then fit better.
+    if (label.floorId && label.floorName) {
       row.floorId = label.floorId
-      if (label.floorName) row.floorLabel = `Level ${label.floorName}`
+      row.floorLabel = `Level ${label.floorName}`
     }
   }
   for (const label of labels) {
     if (matched.has(label)) continue
     // The plan can name one gate on two floors (door and holdroom): one row.
     if (label.category === 'gates' && (byName.get(nameKey(label.name)) ?? []).some((r) => r.category === 'gates' && metresBetween(r, label) < 150)) continue
+    // Two doors of one place, side by side: one row.
+    if (label.floorId && (byName.get(nameKey(label.name)) ?? []).some((r) => r.floorId === label.floorId && metresBetween(r, label) < 15)) continue
     const row: DirectoryItem = {
       key: `plan:${label.name}|${label.floorId ?? ''}|${label.latitude.toFixed(5)},${label.longitude.toFixed(5)}`,
       name: label.category === 'gates' && /^\d+$/.test(label.name) ? `Gate ${label.name}` : label.name,

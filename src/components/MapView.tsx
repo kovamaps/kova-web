@@ -9,6 +9,7 @@ import { indoorPlaceAt } from '../lib/indoorLayers'
 import { browserMapBudget } from '../lib/performance'
 import { config } from '../lib/config'
 import { REPORT_KINDS, ageLabel, type Bounds, type TrafficReport } from '../lib/reports'
+import { placeOfFavorite } from '../lib/favorites'
 import type { FavoritePlace, Place, Route } from '../lib/types'
 
 mapboxgl.accessToken = config.mapbox.token
@@ -348,7 +349,7 @@ export function MapView(p: Props) {
       el.style.background = f.colorHex ?? '#0e809c'
       el.textContent = f.emoji ?? '★'
       el.title = f.customTitle || f.title
-      el.addEventListener('click', (e) => { e.stopPropagation(); props.current.onPoiClick({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude }) })
+      el.addEventListener('click', (e) => { e.stopPropagation(); props.current.onPoiClick(placeOfFavorite(f)) })
       return new mapboxgl.Marker({ element: el }).setLngLat([f.longitude, f.latitude]).addTo(map)
     })
   }, [p.favorites, ready])

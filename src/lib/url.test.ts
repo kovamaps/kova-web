@@ -13,6 +13,11 @@ describe('view URLs', () => {
     expect(back.place?.latitude).toBeCloseTo(40.748441, 6)
   })
 
+  it('keeps that a place is part of an airport, not a business', () => {
+    expect(decodeView(encodeView({ place: { ...esb, facility: true } })).place?.facility).toBe(true)
+    expect(encodeView({ place: { ...esb, facility: false } })).toBe(encodeView({ place: esb }))
+  })
+
   it('round-trips directions with a via stop and the user as origin', () => {
     const stops: Stop[] = [{ kind: 'me' }, { kind: 'place', place: msg }, { kind: 'place', place: esb }]
     const s = encodeView({ directions: { stops, mode: 'walking' } })

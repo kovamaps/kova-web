@@ -114,15 +114,19 @@ export function mergeVenues(remote: Venue[]): Venue[] {
 
 const AMENITY = new RegExp(`^(${[
   "((men'?s|women'?s|family|all[- ]gender) )?restrooms?", 'elevator', 'escalator', 'stairs', 'ramp', 'wheelchair ?lift',
-  'gate [a-z]?\\d{1,3}[a-z]?(?:[ ,/-][a-z]?\\d{0,3}[a-z]?)*', 'atm', 'aed', 'charging station', '(\\w+ )?vending machine', 'nursing station', 'animal relief area', 'smoking area',
+  'gate [a-z]?\\d{1,3}[a-z]?(?:[ ,/-][a-z]?\\d{0,3}[a-z]?)*', 'atm', 'aed', 'charging station', '(.+ )?vending machine', 'nursing station', 'animal relief area', 'smoking area',
   'security( checkpoint)?', 'information', '(oversize )?baggage( claim( area)?| services?| carts| recheck)?', '(oversize baggage( claim)? )?carousel( \\d{1,2})?',
-  'ticketing', '(.+ )?check-in( [a-z]| aisle [a-z]| kiosks)?', '.+ baggage services?( office)?',
+  'ticketing', '(?!hotel )(.+ )?check-in( [a-z]| \\(\\d\\)| aisle [a-z]| kiosks)?', '.+ baggage services?( office)?',
+  'uber', 'lyft', 'ride ?share', 'taxi', 'airtrain', '((terminal|rental car) )?shuttle', '(red|orange|yellow|green|blue|purple) parking', 'baggage transfer', 'transfer counter', 'smartecartes?',
+  '(prayer|meditation|sensory|reading|conference) room', 'chapel', 'play area', 'pet relief area', 'photo booth', 'mailbox', 'lost (&|and) found', 'flight information', 'destination board',
+  'tsa precheck( enrollment)?', 'global entry enrollment center', 'agriculture inspection', 'secondary processing', 'covid-19 testing', 'welcome center', 'guest services', 'special assistance', 'service center',
+  '.+ (customer services?|travel assistance|assistance center|help center)',
 ].join('|')})$`, 'i')
 
 /** An airport's gate, restroom, lift, checkpoint or the like: there is no business to look up, so its
- *  card says only where it is. The plan says which its labels are (`facility`). A shared link or a
- *  favourite keeps just the name and the spot, so there the usual names tell; a bar called
- *  "Elevator" in town is still looked up. */
+ *  card says only where it is. The plan says which its labels are (`facility`). Links and
+ *  favourites from before that was kept have just the name and the spot, so there the usual names
+ *  tell; a bar called "Elevator" in town is still looked up. */
 export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean; facility?: boolean }, venues = storedVenues()): boolean {
   if (place.facility !== undefined) return place.facility
   if (!AMENITY.test(place.title.trim())) return false

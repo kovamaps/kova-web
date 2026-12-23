@@ -42,7 +42,7 @@ export const IndoorDirectory = memo(function IndoorDirectory({ title, short, lin
 
   return (
     <section
-      ref={panel} className={'indoor-directory' + (items.length > FILTER_THRESHOLD || loading ? ' long' : '')} style={{ left }} aria-label={`${title} directory`} tabIndex={-1}
+      ref={panel} className={'indoor-directory' + (items.length > FILTER_THRESHOLD || loading ? ' long' : '')} style={{ left, maxWidth: `calc(100vw - ${left + 8}px)` }} aria-label={`${title} directory`} tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         e.stopPropagation()

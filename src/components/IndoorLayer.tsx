@@ -1,7 +1,7 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, canHaveLabel, inRing, isFacilityRow, labelsFor, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
-import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView, type LabelMatch } from '../lib/airportFloors'
+import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, canHaveLabel, inRing, isFacilityRow, loadAirport, ownerOf, ringsMeet, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
+import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
 import { INDOOR_MIN_ZOOM, cellsIn, levelLabel, loadCell, mergeCells } from '../lib/indoor'
 import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
@@ -109,12 +109,12 @@ function wallsIn(map: MapboxMap): Walls[] {
  *  next to an airport keep their own names and buildings. */
 function anyInView(map: MapboxMap, walls: Walls[]): boolean {
   const b = map.getBounds()
-  return !!b && walls.some((w) => w.west < b.getEast() && w.east > b.getWest() && w.south < b.getNorth() && w.north > b.getSouth())
+  if (!b) return false
+  const { clientWidth: w, clientHeight: h } = map.getContainer()
+  // The screen's own corners: turned or tilted, the box around it takes in far more than it shows.
+  const screen = ([[0, 0], [w, 0], [w, h], [0, h]] as [number, number][]).map((p) => map.unproject(p).toArray() as [number, number])
+  return walls.some((x) => x.west < b.getEast() && x.east > b.getWest() && x.south < b.getNorth() && x.north > b.getSouth() && ringsMeet(x.ring, screen))
 }
-
-/** The plan's labels for a row, as the floors model takes them. */
-const labelMatches = (map: MapboxMap, item: DirectoryItem, floors: IndoorFloor[]): LabelMatch[] =>
-  labelsFor(item, planLabels(map, floors)).flatMap(({ label, metres }) => (label.floorId ? [{ floorId: label.floorId, metres }] : []))
 
 /** The picked row, marked where the camera lands: its name over a pin, so a place with no mapped
  *  floor (and so no label on the plan) is still found. */
@@ -151,7 +151,12 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   const [hasFloors, setHasFloors] = useState(false)
   const [center, setCenter] = useState<Center | null>(null)
   const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState<DirectoryItem | null>(null)
+  /** The row picked, by which pick; `there` when its marker only moved to the plan's spot for it,
+   *  with no flight. */
+  const [picked, setPicked] = useState<(DirectoryItem & { pick: number; there?: boolean }) | null>(null)
+  const picks = useRef(0)
+  const marked = useRef(picked)
+  marked.current = picked
 
   const model = useRef<AirportFloors>(null!)
   model.current ??= new AirportFloors()
@@ -159,6 +164,10 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   const walls = useRef<Walls[]>([])
   /** The row last picked, while the plan's label for it may still load. */
   const sought = useRef<DirectoryItem | null>(null)
+  /** That row as the directory has it now, with the labels in these tiles. */
+  const rowNow = useRef<(row: DirectoryItem, floors: IndoorFloor[]) => DirectoryItem | undefined>(() => undefined)
+  /** Gives up on the row picked: no floor or spot found for it later may move anything. */
+  const giveUp = useCallback(() => { model.current.cancel(); sought.current = null }, [])
   const live = useRef({ enabled, dark, venues })
   live.current = { enabled, dark, venues }
 
@@ -242,7 +251,22 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
         // A car park counts only when nothing else is near (structureNear), even from inside it.
         model.current.setOutlines((p) => walls.current.find((w) => terminals.has(w.id) && inRing(p, w.ring))?.id ?? null)
         take(floors.sort((a, b) => a.id.localeCompare(b.id)), structures.sort((a, b) => a.id.localeCompare(b.id)))
-        if (model.current.wanted && sought.current) setView(model.current.found(labelMatches(map, sought.current, floors)))
+        const row = sought.current
+        // Asked where the row is on screen with its tiles whole, so which tile came first can't
+        // decide between two labels of its name.
+        if (row && model.current.wanted && map.isSourceLoaded(INDOOR_SOURCE) && map.getBounds()?.contains([row.longitude, row.latitude])) {
+          const now = rowNow.current(row, floors)
+          setView(model.current.found(now?.floorId ? { floorId: now.floorId, latitude: now.latitude, longitude: now.longitude } : null))
+        }
+        // Once the flight has landed, the marker moves to where the plan draws the place, and the
+        // camera with it if it's still where the pick left it.
+        const at = model.current.settled?.at
+        if (row && at && !map.isMoving()) {
+          sought.current = null
+          setPicked((cur) => (cur?.key === row.key ? { ...cur, ...at, there: true } : cur))
+          const c = map.getCenter()
+          if (metresBetween({ latitude: c.lat, longitude: c.lng }, row) < 5) map.easeTo({ center: [at.longitude, at.latitude], duration: 300 })
+        }
       } catch { /* style mid-reload; the next event reads again */ }
     }
     // Tiles arrive one by one. Mid-load a terminal's tile can be missing for a moment, so once
@@ -467,6 +491,8 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     return () => { map.off('idle', read) }
   }, [map, open, isAirport, place, hasFloors])
 
+  rowNow.current = (row, floors) => map ? airportRows(data, addPlanLabels(labels.place === place ? labels.rows : [], planLabels(map, floors))).find((r) => r.key === row.key) : undefined
+
   const items = useMemo<DirectoryItem[]>(() => {
     if (!open) return []
     if (isAirport) return airportRows(data, labels.place === place ? labels.rows : [])
@@ -496,15 +522,15 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   const pick = useCallback((item: DirectoryItem) => {
     if (!map) return
     if (item.level !== undefined) setLevel(item.level)
-    sought.current = item
-    let labels: LabelMatch[] = []
-    try { if (sourceIn(map, INDOOR_SOURCE)) labels = labelMatches(map, item, model.current.allFloors) } catch { /* style mid-reload; asked again as tiles load */ }
+    // The list already has the plan's floor and spot for most rows; the rest are looked for on arrival.
+    const labelled = isAirport && !item.floorId && canHaveLabel(item.category)
+    sought.current = labelled ? item : null
     setView(model.current.focus({
-      latitude: item.latitude, longitude: item.longitude, floorId: item.floorId, floors: item.floors, labelled: isAirport && canHaveLabel(item.category),
+      latitude: item.latitude, longitude: item.longitude, floorId: item.floorId, floors: item.floors, labelled,
       belongs: (s) => (item.terminal ? terminalOf(s, data) === item.terminal : metresBetween(s, item) <= 700),
-    }, undefined, labels))
+    }))
     setOpen(false)
-    setPicked(item)
+    setPicked({ ...item, pick: ++picks.current })
     const c = map.getCenter()
     const far = metresBetween({ latitude: c.lat, longitude: c.lng }, item) > 500
     // Across the airport the camera rises and lands; next door it glides.
@@ -525,16 +551,19 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
       clear()
       const title = item.category === 'gates' && !/^gate /i.test(item.name) ? `Gate ${item.name}` : item.name
       // The floor the plan turned out to have it on, over the directory's own number for it.
-      const floor = model.current.allFloors.find((f) => f.id === model.current.settled)
+      const floor = model.current.allFloors.find((f) => f.id === model.current.settled?.floorId)
       openPlace.current?.({ title, subtitle: whereNow.current(item.terminal, floor ? `Level ${floorName(floor)}` : item.floorLabel), latitude: item.latitude, longitude: item.longitude, indoor: true, facility: isFacilityRow(item) })
     })
     const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([item.longitude, item.latitude]).addTo(map)
     el.setAttribute('role', 'button') // Mapbox's marker calls every element an image
-    let state: 'coming' | 'there' = 'coming'
+    let state: 'coming' | 'there' = item.there ? 'there' : 'coming'
     const follow = (moving: boolean) => {
       const c = map.getCenter()
       const next = markerState(state, metresBetween({ latitude: c.lat, longitude: c.lng }, item), map.getZoom(), moving)
-      if (next === 'gone') clear()
+      if (next === 'gone') {
+        clear()
+        if (picks.current === item.pick) giveUp()
+      }
       else state = next
     }
     const onMove = () => follow(true)
@@ -545,8 +574,14 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     // With reduced motion the camera is there already.
     follow(map.isMoving())
     return () => { map.off('move', onMove); map.off('moveend', onEnd); marker.remove() }
-  }, [map, picked])
-  useEffect(() => { if (busy || !enabled) setPicked(null) }, [busy, enabled])
+  }, [map, picked, giveUp])
+  // Opening anything else gives the pick up. Its own card doesn't: the marker has gone by then, and
+  // the floor the card is about may still be on its way.
+  useEffect(() => {
+    if (!busy && enabled) return
+    if (marked.current) giveUp()
+    setPicked(null)
+  }, [busy, enabled, giveUp])
 
   // What a tapped place on the plan says about where it is.
   useEffect(() => {
@@ -572,7 +607,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     else setLevel(Number(id))
     // A picked place's marker doesn't stand on another floor.
     const floors = model.current.allFloors
-    setPicked((cur) => (cur && !(airportShowing ? mayBeOn(settled ? { floorId: settled } : cur, id, floors) : (cur.level ?? Number(id)) === Number(id)) ? null : cur))
+    setPicked((cur) => (cur && !(airportShowing ? mayBeOn(settled ? { floorId: settled.floorId } : cur, id, floors) : (cur.level ?? Number(id)) === Number(id)) ? null : cur))
   }, [airportShowing])
   const close = useCallback(() => {
     setOpen(false)

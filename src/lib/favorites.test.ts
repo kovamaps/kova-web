@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { roleLabel, sortedFavorites, updateFavorite } from './favorites'
+import { placeOfFavorite, roleLabel, sortedFavorites, updateFavorite } from './favorites'
 import type { FavoritePlace } from './types'
 const rows: FavoritePlace[] = [
   { id: 'A', title: 'Old home', subtitle: '', latitude: 1, longitude: 2, role: 'home' },
   { id: 'B', title: 'Office', subtitle: '', latitude: 3, longitude: 4, role: 'work' },
   { id: 'C', title: 'New home', subtitle: '', latitude: 5, longitude: 6 },
 ]
+describe('opening a favourite', () => {
+  const jfk = { id: 'D', subtitle: '', latitude: 40.644, longitude: -73.783 }
+  it('goes by what was saved, and by its own name rather than yours', () => {
+    expect(placeOfFavorite({ ...jfk, title: 'Bank of America', facility: true })).toMatchObject({ title: 'Bank of America', facility: true })
+    expect(placeOfFavorite({ ...jfk, title: 'Gate B22', customTitle: 'Mum lands here' })).toMatchObject({ title: 'Mum lands here', facility: true })
+    expect(placeOfFavorite({ ...jfk, title: 'Shake Shack', customTitle: 'Security' }).facility).toBe(false)
+    expect(placeOfFavorite({ ...jfk, title: 'Shake Shack' }).facility).toBeUndefined()
+  })
+})
 describe('iOS favorite roles', () => {
   it('moves Home without changing Work or dropping future JSON fields', () => {
     const extended = { ...rows[2], futureField: 'preserve' }

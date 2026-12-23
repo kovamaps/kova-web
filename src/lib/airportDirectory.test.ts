@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addPlanLabels, airportRows, categoriesIn, directoryGroups, floorsLabel, isFacilityRow, labelsFor, loadAirport, matchesQuery, nameKey, ownerOf, subtitleOf, terminalDesignation, terminalsIn, type AirportData, type AirportPlace, type DirectoryItem, type PlanLabel } from './airportDirectory'
+import { addPlanLabels, airportRows, categoriesIn, directoryGroups, floorsLabel, isFacilityRow, loadAirport, matchesQuery, nameKey, ownerOf, ringsMeet, subtitleOf, terminalDesignation, terminalsIn, type AirportData, type AirportPlace, type DirectoryItem, type PlanLabel } from './airportDirectory'
 
 const m = 1 / 111_320
 const at = (x: number, y = 0) => ({ latitude: y * m, longitude: x * m })
@@ -15,6 +15,14 @@ describe('terminals', () => {
     expect(ownerOf(at(500, 50), outlines)).toBe('Big')
     expect(ownerOf(at(1100, 50), outlines)).toBe('Big')
     expect(ownerOf(at(1200, 50), outlines)).toBeNull()
+  })
+  it('tells areas that share ground from ones whose boxes only overlap', () => {
+    const ring = (...p: [number, number][]) => p
+    const l: [number, number][] = ring([0, 0], [10, 0], [10, 2], [2, 2], [2, 10], [0, 10], [0, 0])
+    expect(ringsMeet(l, ring([5, 5], [9, 5], [9, 9], [5, 9]))).toBe(false)
+    expect(ringsMeet(l, ring([1, 1], [9, 5], [9, 9], [5, 9]))).toBe(true)
+    expect(ringsMeet(l, ring([-1, 5], [5, 5], [5, 6], [-1, 6]))).toBe(true) // crossing, no corner inside
+    expect(ringsMeet(l, ring([-5, -5], [20, -5], [20, 20], [-5, 20]))).toBe(true)
   })
   it('reads designations and spellings', () => {
     expect(terminalDesignation('JFK Terminal 4')).toBe('4')
@@ -40,6 +48,27 @@ describe('joining the plan\'s labels to the mapped places', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].floorId).toBe('f2')
   })
+  it('decides between one name on two floors by the row\'s own floor, whichever tile came first', () => {
+    const wc = data(place('w', 'Restroom', 'restrooms', 0, { floors: [2] }))
+    const upstairs = label('Restroom', 'restrooms', 2, '1'), own = label('Restroom', 'restrooms', 9, '2')
+    for (const labels of [[upstairs, own], [own, upstairs]]) expect(airportRows(wc, labels)[0]).toMatchObject({ key: 'w', floorId: 'f2', ...at(9, 50) })
+    // Much nearer beats the number: OpenStreetMap can count a terminal's floors from another street.
+    expect(airportRows(wc, [upstairs, label('Restroom', 'restrooms', 40, '2')])[0].floorId).toBe('f1')
+    // Its floor not loaded yet, it isn't known to be the wrong one: no floor until it is.
+    expect(airportRows(wc, [upstairs, { ...own, floorName: undefined }])[0].floorId).toBeUndefined()
+  })
+  it('gives two doors side by side one row, and a mapped place the nearer of them', () => {
+    const doors = [label('Restroom', 'restrooms', 12, '1'), label('Restroom', 'restrooms', 2, '1')]
+    for (const labels of [doors, [...doors].reverse()]) {
+      expect(airportRows(data(), addPlanLabels([], labels))).toHaveLength(1)
+      const rows = airportRows(data(place('w', 'Restroom', 'restrooms', 0)), addPlanLabels([], labels))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject(at(2, 50))
+    }
+  })
+  it('puts a mapped place where the plan draws it', () => {
+    expect(airportRows(data(place('a', 'Hudson', 'shops', 0)), [label('Hudson', 'shops', 45, '3')])[0]).toMatchObject({ key: 'a', ...at(45, 50) })
+  })
   it('does not take a stop outside for the shop of its name', () => {
     expect(airportRows(data(place('t', 'Terminal 4', 'transit', 0, { terminal: undefined })), [label('Terminal 4', 'shops', 5, '1')])).toHaveLength(2)
   })
@@ -47,7 +76,7 @@ describe('joining the plan\'s labels to the mapped places', () => {
     const early = { ...label(name, category, 5, '3'), floorName: undefined }
     const first = addPlanLabels([], [early])
     const mapped = data(place('p', name, category, 0))
-    expect(airportRows(mapped, first)).toMatchObject([{ key: 'p', floorId: 'f3', floorLabel: '' }])
+    expect(airportRows(mapped, first).map((r) => [r.key, r.floorId, r.floorLabel])).toEqual([['p', undefined, '']])
     const second = addPlanLabels(first, [label(name, category, 5, '3')])
     expect(second).toHaveLength(1)
     expect(airportRows(mapped, second)).toMatchObject([{ key: 'p', floorId: 'f3', floorLabel: 'Level 3' }])
@@ -61,16 +90,8 @@ describe('joining the plan\'s labels to the mapped places', () => {
   })
 })
 
-describe('a row\'s labels on the plan', () => {
+describe('rows', () => {
   const row = (p: AirportPlace) => airportRows(data(p), [])[0]
-  it('are those of its name within reach, on any floor', () => {
-    const labels = [label('Hudson', 'shops', 10, '1'), label('Hudson', 'shops', 30, '3'), label('Hudson', 'shops', 200, '2'), label('Dunkin', 'food', 0, '1')]
-    expect(labelsFor(row(place('a', 'Hudson', 'shops', 0)), labels).map((l) => l.label.floorId)).toEqual(['f1', 'f3'])
-  })
-  it('match a shared stand by either gate, farther off, and never a stop outside', () => {
-    expect(labelsFor(row(place('g', 'A1/A2', 'gates', 0)), [label('A2', 'gates', 100, '2'), label('A2', 'shops', 0, '1')])).toHaveLength(1)
-    expect(labelsFor(row(place('t', 'Terminal 4', 'transit', 0)), [label('Terminal 4', 'shops', 0, '1')])).toEqual([])
-  })
   it('say what has a business to look up', () => {
     expect(['gates', 'restrooms', 'food', 'lounges'].map((c) => isFacilityRow(row(place('x', 'X', c as AirportPlace['category'], 0))))).toEqual([true, true, false, false])
     expect(isFacilityRow(row(place('x', 'ATM', 'services', 0, { kind: 'atm' })))).toBe(true)
