@@ -1,7 +1,7 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
-import { AirportFloors, PLAN_FADE, floorName, planShown, type FloorView } from '../lib/airportFloors'
+import { AirportFloors, floorName, markerState, planShown, type FloorView } from '../lib/airportFloors'
 import { INDOOR_MIN_ZOOM, cellsIn, levelLabel, loadCell, mergeCells } from '../lib/indoor'
 import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
@@ -52,8 +52,6 @@ export function osmCategory(p: { kind?: unknown; icon?: unknown }, airport: bool
 
 /** How often the floor button and venue follow a camera that is still moving. */
 const LIVE_MS = 300
-/** The directory's marker goes once the camera has moved this far from it. */
-const MARKER_REACH_M = 400
 
 /** A source, or nothing when it isn't there or the map is being torn down (React's development
  *  double mount hands the first, removed map to these effects once). */
@@ -84,7 +82,7 @@ function planLabels(map: MapboxMap, floors: IndoorFloor[]): PlanLabel[] {
     if (f.geometry.type !== 'Point' || !isDirectoryPlace(p)) continue
     const floor = byId.get(String(p.floor_id))
     const [longitude, latitude] = f.geometry.coordinates as [number, number]
-    out.push({ name: String(p.name).trim(), category: directoryCategory(p), latitude, longitude, floorId: floor?.id, floorName: floor && floorName(floor) })
+    out.push({ name: String(p.name).trim(), category: directoryCategory(p), latitude, longitude, floorId: typeof p.floor_id === 'string' && p.floor_id ? p.floor_id : undefined, floorName: floor && floorName(floor) })
   }
   return out
 }
@@ -122,7 +120,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
   const [hasFloors, setHasFloors] = useState(false)
   const [center, setCenter] = useState<Center | null>(null)
   const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState<DirectoryItem | null>(null)
+  const [picked, setPicked] = useState<{ item: DirectoryItem; subtitle: string } | null>(null)
 
   const model = useRef<AirportFloors>(null!)
   model.current ??= new AirportFloors()
@@ -346,7 +344,9 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
   // JFK, LaGuardia and Newark: the whole airport from one file, whatever tiles are on screen.
   const code = enabled && airportVenue && DIRECTORY_AIRPORTS.has(airportVenue.shortName) ? airportVenue.shortName : null
   const [airport, setAirport] = useState<AirportData | null>(null)
-  const [airportFailed, setAirportFailed] = useState(false)
+  /** The airport whose file didn't load. */
+  const [failed, setFailed] = useState<string | null>(null)
+  const airportFailed = !!code && failed === code
   const data = airport && airport.airport === code ? airport : null
   useEffect(() => {
     if (!code || data) return
@@ -354,7 +354,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     let timer: ReturnType<typeof setTimeout> | undefined
     const ask = () => void loadAirport(code).then((d) => {
       if (!current) return
-      setAirportFailed(!d)
+      setFailed(d ? null : code)
       if (d) setAirport(d)
       else timer = setTimeout(ask, 31_000) // loadAirport waits 30 s after a failure
     })
@@ -446,6 +446,8 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     return (view.structure && terminalOf(view.structure, data)) ?? (center && ownerOf(center, data.outlines, 400))
   }, [data, view.structure, center])
 
+  const where = useCallback((terminal: string | null | undefined, floorLabel: string) =>
+    [[airportVenue?.shortName, terminal].filter(Boolean).join(' '), floorLabel].filter(Boolean).join(', '), [airportVenue?.shortName])
   const pick = useCallback((item: DirectoryItem) => {
     if (!map) return
     if (item.level !== undefined) setLevel(item.level)
@@ -454,37 +456,43 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
       belongs: (s) => (item.terminal ? terminalOf(s, data) === item.terminal : metresBetween(s, item) <= 700),
     }))
     setOpen(false)
-    setPicked(item)
+    setPicked({ item, subtitle: where(item.terminal, item.floorLabel) })
     const c = map.getCenter()
     const far = metresBetween({ latitude: c.lat, longitude: c.lng }, item) > 500
     // Across the airport the camera rises and lands; next door it glides.
     map[far ? 'flyTo' : 'easeTo']({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), item.category === 'parking' ? 17 : 18), duration: far ? 1200 : 600 })
-  }, [map, data])
+  }, [map, data, where])
 
   // ---------- the picked row's marker
   const openPlace = useRef(onOpenPlace)
   openPlace.current = onOpenPlace
-  const where = useCallback((terminal: string | null | undefined, floorLabel: string) =>
-    [[airportVenue?.shortName, terminal].filter(Boolean).join(' '), floorLabel].filter(Boolean).join(', '), [airportVenue?.shortName])
   useEffect(() => {
     if (!map || !picked) return
-    const clear = () => setPicked(null)
-    const el = pickMarker(picked, () => {
+    const { item, subtitle } = picked
+    // Only this pick: with reduced motion the next one's camera move arrives before its marker does.
+    const clear = () => setPicked((cur) => (cur === picked ? null : cur))
+    const el = pickMarker(item, () => {
       clear()
-      const title = picked.category === 'gates' && !/^gate /i.test(picked.name) ? `Gate ${picked.name}` : picked.name
-      openPlace.current?.({ title, subtitle: where(picked.terminal, picked.floorLabel), latitude: picked.latitude, longitude: picked.longitude })
+      const title = item.category === 'gates' && !/^gate /i.test(item.name) ? `Gate ${item.name}` : item.name
+      openPlace.current?.({ title, subtitle, latitude: item.latitude, longitude: item.longitude })
     })
-    const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([picked.longitude, picked.latitude]).addTo(map)
-    let arrived = false
-    const onMove = () => {
+    const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([item.longitude, item.latitude]).addTo(map)
+    let state: 'coming' | 'there' = 'coming'
+    const follow = (moving: boolean) => {
       const c = map.getCenter()
-      const away = metresBetween({ latitude: c.lat, longitude: c.lng }, picked)
-      if (away < 50 && map.getZoom() > PLAN_FADE.end) arrived = true
-      if (arrived && (away > MARKER_REACH_M || map.getZoom() < PLAN_FADE.start)) clear()
+      const next = markerState(state, metresBetween({ latitude: c.lat, longitude: c.lng }, item), map.getZoom(), moving)
+      if (next === 'gone') clear()
+      else state = next
     }
+    const onMove = () => follow(true)
+    // The flight's end, or its interruption: not there by now, it isn't coming.
+    const onEnd = () => follow(false)
     map.on('move', onMove)
-    return () => { map.off('move', onMove); marker.remove() }
-  }, [map, picked, where])
+    map.on('moveend', onEnd)
+    // With reduced motion the camera is there already.
+    follow(map.isMoving())
+    return () => { map.off('move', onMove); map.off('moveend', onEnd); marker.remove() }
+  }, [map, picked])
   useEffect(() => { if (busy || !enabled) setPicked(null) }, [busy, enabled])
 
   // What a tapped place on the plan says about where it is.

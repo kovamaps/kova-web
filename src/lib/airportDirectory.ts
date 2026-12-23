@@ -158,7 +158,7 @@ export interface PlanLabel {
   latitude: number
   longitude: number
   floorId?: string
-  /** The floor button's text for that floor. */
+  /** The floor button's text for that floor; absent until the floor has loaded. */
   floorName?: string
 }
 
@@ -174,14 +174,21 @@ export function addPlanLabels(known: PlanLabel[], fresh: PlanLabel[]): PlanLabel
   const slot = (l: PlanLabel) => `${nameKey(l.name)}|${l.floorId ?? ''}`
   for (const l of known) byName.set(slot(l), [...(byName.get(slot(l)) ?? []), l])
   const added: PlanLabel[] = []
+  // A label can load before the floor it's on, whose name is then filled in.
+  const named = new Map<PlanLabel, PlanLabel>()
   for (const l of fresh) {
     const same = byName.get(slot(l)) ?? []
     // One label cut across two tiles, not the next shop of the same name.
-    if (same.some((k) => metresBetween(k, l) < 15)) continue
+    const twin = same.find((k) => metresBetween(k, l) < 15)
+    if (twin) {
+      if (l.floorName && !twin.floorName) named.set(twin, { ...twin, floorName: l.floorName })
+      continue
+    }
     byName.set(slot(l), [...same, l])
     added.push(l)
   }
-  return added.length ? [...known, ...added] : known
+  if (!added.length && !named.size) return known
+  return [...known, ...added].map((l) => named.get(l) ?? l)
 }
 
 /** The airport's rows: every mapped place, each joined by the plan's own label for it (which knows

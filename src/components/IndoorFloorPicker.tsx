@@ -31,12 +31,14 @@ export function IndoorFloorPicker({ floors, selected, building, onPick }: {
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
   const refocus = useRef(false)
+  const byKeyboard = useRef(false)
   const index = floors.findIndex((f) => f.id === selected)
   const current = floors[index]
 
-  // An open list nobody uses closes again.
+  // An open list nobody uses closes again, unless it was opened from the keyboard or by a screen
+  // reader (a click with no pointer behind it): reading takes as long as it takes.
   useEffect(() => {
-    if (!open) return
+    if (!open || byKeyboard.current) return
     const timer = setTimeout(() => { refocus.current = !!list.current?.contains(document.activeElement); setOpen(false) }, IDLE_CLOSE_MS)
     return () => clearTimeout(timer)
   }, [open, touched])
@@ -78,7 +80,7 @@ export function IndoorFloorPicker({ floors, selected, building, onPick }: {
           ref={button} type="button" className="floor-button" aria-haspopup="true" aria-expanded={false}
           aria-label={`Floor ${current?.label ?? 'not chosen'}${current?.purpose ? `, ${current.purpose}` : ''}, ${building}. Show floors`}
           title={current?.purpose || undefined}
-          onClick={() => { if (swiped.current) { swiped.current = false; return } setOpen(true) }}
+          onClick={(e) => { if (swiped.current) { swiped.current = false; return } byKeyboard.current = e.detail === 0; setOpen(true) }}
           onPointerDown={(e) => { swiped.current = false; swipe.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture?.(e.pointerId) }}
           onPointerUp={onSwipeEnd} onPointerCancel={() => { swipe.current = null }}
           onKeyDown={(e) => { const step = stepKey(e); if (step) { e.preventDefault(); choose(index + step) } }}
@@ -92,6 +94,7 @@ export function IndoorFloorPicker({ floors, selected, building, onPick }: {
     <div
       className="floor-picker expanded" onPointerDown={() => setTouched((n) => n + 1)}
       onKeyDown={(e) => {
+        byKeyboard.current = true
         setTouched((n) => n + 1)
         const step = stepKey(e)
         if (e.key === 'Escape') { e.stopPropagation(); close() }

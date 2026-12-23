@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AirportFloors, planShown, swapsFloor } from './airportFloors'
+import { AirportFloors, markerState, planShown, swapsFloor } from './airportFloors'
 import type { IndoorFloor, IndoorStructure } from './mapboxIndoor'
 
 const m = 1 / 111_320
@@ -66,6 +66,16 @@ describe('a row tapped in the directory', () => {
     late.load(floors, both, 16_000)
     expect(late.move(at(600), 16_001).shown?.id).toBe('b1')
   })
+  it('waits for its floor when the building\'s floors load a few at a time', () => {
+    const f = new AirportFloors()
+    f.load([floor('b', 1, true)], both, 0); f.move(at(600), 0)
+    f.focus({ ...at(600), floors: [2], belongs: inB }, 0)
+    expect(f.view.shown?.id).toBe('b1')
+    expect(f.load(floors, both, 2000).shown?.id).toBe('b2')
+    // Settled: a floor picked by hand afterwards stays.
+    expect(f.pick('b1', 2500).shown?.id).toBe('b1')
+    expect(f.move(at(590), 3000).shown?.id).toBe('b1')
+  })
   it('holds the row\'s building while the camera is at it, even with another nearer', () => {
     const f = start(250)
     f.focus({ ...at(250), floorId: 'b2', belongs: inB }, 0)
@@ -83,5 +93,19 @@ describe('a row tapped in the directory', () => {
     const f = start()
     expect(f.focus({ ...at(0), belongs: () => true }, 0).shown?.id).toBe('a2')
     expect(f.focus({ ...at(0), floors: [9], belongs: () => true }, 0).shown?.id).toBe('a2')
+  })
+})
+
+describe('the picked row\'s marker', () => {
+  it('stays through the flight and at the row, then goes when you leave', () => {
+    expect(markerState('coming', 2000, 13, true)).toBe('coming')
+    expect(markerState('coming', 10, 18, true)).toBe('there')
+    expect(markerState('there', 200, 18, true)).toBe('there')
+    expect(markerState('there', 450, 18, true)).toBe('gone')
+    expect(markerState('there', 0, 15, true)).toBe('gone')
+  })
+  it('goes when the flight is stopped short, and is there at once with no flight', () => {
+    expect(markerState('coming', 900, 14, false)).toBe('gone')
+    expect(markerState('coming', 0, 18, false)).toBe('there')
   })
 })

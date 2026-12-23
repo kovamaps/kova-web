@@ -46,6 +46,16 @@ export interface FloorTarget extends LatLon {
 const ANCHOR_REACH_M = 120
 const ARRIVAL_REACH_M = 50
 const WAIT_MS = 15_000
+/** The directory's marker goes once the camera has moved this far from it. */
+const MARKER_REACH_M = 400
+
+/** What to do with a picked row's marker, `metres` from the camera's centre: it's on its way, at the
+ *  row, or to be taken away, because you left or stopped the flight short. */
+export function markerState(was: 'coming' | 'there', metres: number, zoom: number, moving: boolean): 'coming' | 'there' | 'gone' {
+  if (metres <= ARRIVAL_REACH_M && zoom > PLAN_FADE.end) return 'there'
+  if (was === 'coming') return moving ? 'coming' : 'gone'
+  return metres > MARKER_REACH_M || zoom < PLAN_FADE.start ? 'gone' : 'there'
+}
 
 export interface FloorView {
   structure: IndoorStructure | null
@@ -131,8 +141,9 @@ export class AirportFloors {
       const there = !!this.center && metresBetween(this.center, t) <= ANCHOR_REACH_M
       if (!there && own.id !== this.structure?.id) return false
       floor = t.floors?.flatMap((n) => floorsOf(own!, this.floors).filter((f) => floorNumber(f) === n))[0]
-      // A floor Mapbox doesn't have leaves the building as it is rather than guessing.
-      if (!floor) return true
+      // Not among the floors loaded so far: more may come with the next tile. One Mapbox doesn't
+      // have leaves the building as it is, rather than guessing, until the wait is over.
+      if (!floor) return false
     }
     own ??= loaded.find((s) => floor!.structureIds.includes(s.id)) ?? null
     for (const id of floor.structureIds) this.selection.set(id, floor.id)

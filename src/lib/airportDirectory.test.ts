@@ -43,6 +43,16 @@ describe('joining the plan\'s labels to the mapped places', () => {
   it('does not take a stop outside for the shop of its name', () => {
     expect(airportRows(data(place('t', 'Terminal 4', 'transit', 0, { terminal: undefined })), [label('Terminal 4', 'shops', 5, '1')])).toHaveLength(2)
   })
+  it.each([['Hudson', 'shops'], ['A2', 'gates']] as const)('gives %s one row, with its floor, when the floor loads after the label', (name, category) => {
+    const early = { ...label(name, category, 5, '3'), floorName: undefined }
+    const first = addPlanLabels([], [early])
+    const mapped = data(place('p', name, category, 0))
+    expect(airportRows(mapped, first)).toMatchObject([{ key: 'p', floorId: 'f3', floorLabel: '' }])
+    const second = addPlanLabels(first, [label(name, category, 5, '3')])
+    expect(second).toHaveLength(1)
+    expect(airportRows(mapped, second)).toMatchObject([{ key: 'p', floorId: 'f3', floorLabel: 'Level 3' }])
+    expect(addPlanLabels(second, [early])).toBe(second)
+  })
   it('keeps the same list while tiles bring nothing new', () => {
     const known = addPlanLabels([], [label('Hudson', 'shops', 0, '1')])
     expect(addPlanLabels(known, [label('Hudson', 'shops', 4, '1')])).toBe(known)
