@@ -228,7 +228,16 @@ export function MapView(p: Props) {
       })
     }
     map.on('mousemove', onHover)
+    // Mapbox measures only when the window resizes. While the rest of the app loads the map is hidden,
+    // so a phone turned just then left it 400 by 300 in the corner. Measure again once it shows.
+    const el = map.getContainer()
+    const sized = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = map.getCanvas()
+      if (el.clientWidth && el.clientHeight && (el.clientWidth !== clientWidth || el.clientHeight !== clientHeight)) map.resize()
+    })
+    sized.observe(el)
     return () => {
+      sized.disconnect()
       cancelAnimationFrame(hoverFrame)
       props.current.onReady?.(null)
       map.remove()

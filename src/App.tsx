@@ -165,7 +165,7 @@ export default function App() {
       setRoutes([])
       const v = viewFromURL()
       setView(v)
-      if (v.kind === 'place') setFlyTo({ latitude: v.place.latitude, longitude: v.place.longitude })
+      if (v.kind === 'place') setFlyTo({ latitude: v.place.latitude, longitude: v.place.longitude, zoom: isIndoorAmenity(v.place) ? 18 : undefined })
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -408,6 +408,8 @@ export default function App() {
   }, [geo.fix])
 
   const panelOpen = view.kind !== 'home' && !collapsed
+  // Which place, search or route is open; a dropped pin getting its name is still the same one.
+  const opened = view.kind === 'home' ? null : view.kind === 'place' ? `${view.place.latitude},${view.place.longitude}` : view.kind === 'results' ? view.query : view.kind
   const leftInset = isNarrow ? 0 : (panelOpen ? EDGE + PANEL_WIDTH : 0)
   const selected = view.kind === 'place' ? view.place : null
   const directionsError = routeError ?? (needsFix && !geo.fix && !geo.busy ? geo.error ?? 'Allow location access, or choose a starting point.' : null)
@@ -458,7 +460,7 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} busy={view.kind !== 'home'} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
       </MapBoundary>
 

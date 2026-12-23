@@ -20,14 +20,16 @@ interface Props {
   /** Tower's indoor_maps switch: when off, nothing new is drawn or fetched. */
   enabled: boolean
   dark: boolean
+  /** How much of the map's left side an open panel covers. */
+  inset?: number
   /** Left edge for the Browse button, clear of the side panel and the Layers tile. */
   left: number
   /** Tower's place_labels switch: name a plan-less venue's places on the map. */
   placeLabels?: boolean
   /** The base map is satellite: streets carry no place names of ours. */
   satellite?: boolean
-  /** A place, search or route is open: the directory's marker gives way to it. */
-  busy?: boolean
+  /** Which place, search or route is open: the directory's marker gives way when it changes. */
+  opened?: string | null
   /** Opens the place card, for the directory's marker. */
   onOpenPlace?: (place: Place) => void
 }
@@ -62,6 +64,13 @@ function sourceIn<T>(map: MapboxMap, id: string): T | undefined {
 }
 
 type Center = { latitude: number; longitude: number }
+/** The middle of the map you can see, which an open panel moves off the map's own. */
+function middleOf(map: MapboxMap, inset: number): Center {
+  if (!inset) { const c = map.getCenter(); return { latitude: c.lat, longitude: c.lng } }
+  const { clientWidth: w, clientHeight: h } = map.getContainer()
+  const c = map.unproject([(w + inset) / 2, h / 2])
+  return { latitude: c.lat, longitude: c.lng }
+}
 const NO_FLOORS: FloorView = { structure: null, floors: [], shown: null, visible: [] }
 
 /** The terminal a Mapbox building is, as the directory names it: by the building's own name
@@ -137,7 +146,7 @@ function pickMarker(item: DirectoryItem, onClick: () => void): HTMLElement {
  * OpenStreetMap plans inside stations and malls, a floor button for the building under the
  * camera, and a Browse button that opens the venue's directory.
  */
-export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, satellite = false, busy = false, onOpenPlace }: Props) {
+export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, satellite = false, inset = 0, opened = null, onOpenPlace }: Props) {
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([])
   const [level, setLevel] = useState(0)
   const [venues, setVenues] = useState<Venue[]>(storedVenues)
@@ -168,8 +177,8 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   const rowNow = useRef<(row: DirectoryItem, floors: IndoorFloor[]) => DirectoryItem | undefined>(() => undefined)
   /** Gives up on the row picked: no floor or spot found for it later may move anything. */
   const giveUp = useCallback(() => { model.current.cancel(); sought.current = null }, [])
-  const live = useRef({ enabled, dark, venues })
-  live.current = { enabled, dark, venues }
+  const live = useRef({ enabled, dark, venues, inset })
+  live.current = { enabled, dark, venues, inset }
 
   useEffect(() => {
     if (!enabled) return
@@ -187,8 +196,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     const follow = () => {
       clearTimeout(timer)
       timer = undefined
-      const c = map.getCenter(), zoom = map.getZoom()
-      const at = { latitude: c.lat, longitude: c.lng }
+      const at = middleOf(map, live.current.inset), zoom = map.getZoom()
       setNear((was) => zoom >= (was ? INDOOR_TILE_MIN_ZOOM - 0.2 : INDOOR_TILE_MIN_ZOOM))
       setPlanOn((was) => planShown(zoom, was))
       setInView(anyInView(map, walls.current))
@@ -206,8 +214,8 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     const onMove = () => { timer ??= setTimeout(follow, LIVE_MS) }
     const onEnd = () => {
       follow()
-      const c = map.getCenter()
-      setCenter((cur) => (cur && cur.latitude === c.lat && cur.longitude === c.lng ? cur : { latitude: c.lat, longitude: c.lng }))
+      const c = middleOf(map, live.current.inset)
+      setCenter((cur) => (cur && cur.latitude === c.latitude && cur.longitude === c.longitude ? cur : c))
     }
     map.on('move', onMove)
     map.on('moveend', onEnd)
@@ -236,7 +244,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
       timer = undefined
       if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) { walls.current = []; setInView(false); return take([], []) }
       // A tapped row waits up to 15 s for its building: let the clock run even when nothing loads.
-      setView(model.current.move({ latitude: map.getCenter().lat, longitude: map.getCenter().lng }))
+      setView(model.current.move(middleOf(map, live.current.inset)))
       try {
         const names = new Map<string, string>()
         for (const f of map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure' })) {
@@ -264,8 +272,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
         if (row && at && !map.isMoving()) {
           sought.current = null
           setPicked((cur) => (cur?.key === row.key ? { ...cur, ...at, there: true } : cur))
-          const c = map.getCenter()
-          if (metresBetween({ latitude: c.lat, longitude: c.lng }, row) < 5) map.easeTo({ center: [at.longitude, at.latitude], duration: 300 })
+          if (metresBetween(middleOf(map, live.current.inset), row) < 5) map.easeTo({ center: [at.longitude, at.latitude], offset: [live.current.inset / 2, 0], duration: 300 })
         }
       } catch { /* style mid-reload; the next event reads again */ }
     }
@@ -531,10 +538,9 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     }))
     setOpen(false)
     setPicked({ ...item, pick: ++picks.current })
-    const c = map.getCenter()
-    const far = metresBetween({ latitude: c.lat, longitude: c.lng }, item) > 500
+    const far = metresBetween(middleOf(map, live.current.inset), item) > 500
     // Across the airport the camera rises and lands; next door it glides.
-    map[far ? 'flyTo' : 'easeTo']({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), item.category === 'parking' ? 17 : 18), duration: far ? 1200 : 600 })
+    map[far ? 'flyTo' : 'easeTo']({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), item.category === 'parking' ? 17 : 18), offset: [live.current.inset / 2, 0], duration: far ? 1200 : 600 })
   }, [map, data, isAirport])
 
   // ---------- the picked row's marker
@@ -558,8 +564,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     el.setAttribute('role', 'button') // Mapbox's marker calls every element an image
     let state: 'coming' | 'there' = item.there ? 'there' : 'coming'
     const follow = (moving: boolean) => {
-      const c = map.getCenter()
-      const next = markerState(state, metresBetween({ latitude: c.lat, longitude: c.lng }, item), map.getZoom(), moving)
+      const next = markerState(state, metresBetween(middleOf(map, live.current.inset), item), map.getZoom(), moving)
       if (next === 'gone') {
         clear()
         if (picks.current === item.pick) giveUp()
@@ -578,10 +583,10 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
   // Opening anything else gives the pick up. Its own card doesn't: the marker has gone by then, and
   // the floor the card is about may still be on its way.
   useEffect(() => {
-    if (!busy && enabled) return
+    if (!opened && enabled) return
     if (marked.current) giveUp()
     setPicked(null)
-  }, [busy, enabled, giveUp])
+  }, [opened, enabled, giveUp])
 
   // What a tapped place on the plan says about where it is.
   useEffect(() => {

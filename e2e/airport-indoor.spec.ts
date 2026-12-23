@@ -22,3 +22,27 @@ test('a gate picked in Browse opens on the floor the plan has it on', async ({ p
   // A phone's card takes the bottom of the screen, Browse's place with it.
   if (page.viewportSize()!.width < 760) await expect(page.locator('.indoor-browse')).toBeHidden()
 })
+
+// The window can change size while the app loads with the map still hidden.
+test('the map fills a window resized while loading', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 600 })
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map cannot render')
+  await page.locator('.map canvas').first().waitFor({ state: 'attached' })
+  await page.setViewportSize({ width: 640, height: 620 })
+  await expect.poll(() => page.locator('.map canvas').first().evaluate((c) => [c.clientWidth, c.clientHeight])).toEqual([640, 620])
+})
+
+test('a place picked beside an open card lands clear of it', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 })
+  await page.goto('/?place=40.6885,-74.1767&q=Gate%20B45')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  await page.getByRole('button', { name: 'Browse EWR' }).click({ timeout: 30_000 })
+  const directory = page.getByRole('region', { name: /Newark Liberty/ })
+  await directory.getByRole('searchbox').fill('gate b45')
+  await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
+  await page.getByRole('button', { name: 'B45, show details' }).click()
+  await expect(page.getByText('EWR Terminal B, Level M')).toBeVisible()
+})

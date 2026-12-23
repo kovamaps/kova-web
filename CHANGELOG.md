@@ -16,7 +16,9 @@
     - All of a terminal's floors fit the open list on a phone, and the Mapbox logo is no longer covered by Browse or a card.
     - Gates, ATMs and the like stay free of Google lookups when shared as a link or saved, under any name you give them.
     - A pick whose flight you stop is given up, so its floor no longer appears later. Its marker stands where the plan draws the place.
+    - A place picked in Browse while a card is open lands in the part of the map you can see, not behind the card.
     - Beside an open card, the directory narrows to fit a small window instead of running off it.
+    - Turning a phone, or resizing the window, while the app loads no longer leaves the map small in the corner.
   - Sources, rebuild steps and known gaps: `docs/INDOOR.md`.
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.

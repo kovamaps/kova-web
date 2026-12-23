@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'user-session' } } }) } } }))
 import { BUNDLED_VENUES, VENUE_PAGE, contentRangeTotal, isIndoorAmenity, loadVenues, mergeVenues, parseVenueRows, storedVenues, venueKeeping, type Venue } from './venues'
@@ -86,6 +87,14 @@ describe('places with no business to look up', () => {
   it('are what the plan says they are, whatever the name', () => {
     expect(amenity('Observation Deck', { facility: true })).toBe(true)
     expect(amenity('Security', { facility: false })).toBe(false)
+  })
+  it('include every cash machine the directories list, by an old link or favourite with only its name', () => {
+    for (const code of ['jfk', 'lga', 'ewr']) {
+      const { places } = JSON.parse(readFileSync(`public/indoor/${code}.json`, 'utf8')) as { places: { name: string; kind?: string; latitude: number; longitude: number }[] }
+      for (const p of places.filter((x) => x.kind === 'atm' || x.kind === 'dog_toilet')) expect(isIndoorAmenity({ title: p.name, latitude: p.latitude, longitude: p.longitude }, BUNDLED_VENUES), `${code} ${p.name}`).toBe(true)
+    }
+    // A branch in Jackson Heights, inside the airport's radius, is a bank.
+    expect(isIndoorAmenity({ title: 'Bank of America', latitude: 40.7625, longitude: -73.8715 }, BUNDLED_VENUES)).toBe(false)
   })
   it('do not include one of the same name in town, unless the plan opened it', () => {
     expect(amenity('Elevator', { latitude: 40.75, longitude: -73.99 })).toBe(false)

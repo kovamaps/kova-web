@@ -123,13 +123,24 @@ const AMENITY = new RegExp(`^(${[
   '.+ (customer services?|travel assistance|assistance center|help center)',
 ].join('|')})$`, 'i')
 
+/** Cash machines and desks the directory lists under a bank's name, all at LaGuardia. The same bank
+ *  has branches in the streets around it, so only these spots count. */
+const NAMED_FACILITIES = [
+  { name: 'bank of america', latitude: 40.775446, longitude: -73.872624 },
+  { name: 'bank of america', latitude: 40.774662, longitude: -73.872323 },
+  { name: 'bank of america', latitude: 40.773465, longitude: -73.872403 },
+  { name: 'travelex', latitude: 40.767558, longitude: -73.859833 },
+]
+
 /** An airport's gate, restroom, lift, checkpoint or the like: there is no business to look up, so its
  *  card says only where it is. The plan says which its labels are (`facility`). Links and
  *  favourites from before that was kept have just the name and the spot, so there the usual names
  *  tell; a bar called "Elevator" in town is still looked up. */
 export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean; facility?: boolean }, venues = storedVenues()): boolean {
   if (place.facility !== undefined) return place.facility
-  if (!AMENITY.test(place.title.trim())) return false
+  const name = place.title.trim()
+  if (NAMED_FACILITIES.some((f) => f.name === name.toLowerCase() && metresBetween(place, f) < 60)) return true
+  if (!AMENITY.test(name)) return false
   return !!place.indoor || venues.some((v) => v.kind === 'airport' && metresBetween(place, v) <= v.radius * 1.3)
 }
 
