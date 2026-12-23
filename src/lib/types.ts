@@ -12,7 +12,8 @@ export interface FavoritePlace {
   emoji?: string | null
   role?: 'home' | 'work' | null
   colorHex?: string | null
-  /** Web only, and only when true (the iPhone app skips keys it doesn't know): see Place.facility. */
+  /** Optional, web only, and only ever written as true: see Place.facility. The iPhone app skips it,
+   *  and drops it when it saves; the name then tells instead (docs/SUPABASE.md). */
   facility?: boolean
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { placeOfFavorite, roleLabel, sortedFavorites, updateFavorite } from './favorites'
 import type { FavoritePlace } from './types'
+import { isIndoorAmenity } from './venues'
 const rows: FavoritePlace[] = [
   { id: 'A', title: 'Old home', subtitle: '', latitude: 1, longitude: 2, role: 'home' },
   { id: 'B', title: 'Office', subtitle: '', latitude: 3, longitude: 4, role: 'work' },
@@ -13,6 +14,11 @@ describe('opening a favourite', () => {
     expect(placeOfFavorite({ ...jfk, title: 'Gate B22', customTitle: 'Mum lands here' })).toMatchObject({ title: 'Mum lands here', facility: true })
     expect(placeOfFavorite({ ...jfk, title: 'Shake Shack', customTitle: 'Security' }).facility).toBe(false)
     expect(placeOfFavorite({ ...jfk, title: 'Shake Shack' }).facility).toBeUndefined()
+  })
+  it('still knows a gate after the iPhone app saved it without `facility`', () => {
+    const { facility: _, ...fromPhone } = { ...jfk, title: 'Gate B22', facility: true }
+    expect(isIndoorAmenity(placeOfFavorite(fromPhone))).toBe(true)
+    expect(isIndoorAmenity(placeOfFavorite({ ...fromPhone, customTitle: 'Mum lands here' }))).toBe(true)
   })
 })
 describe('iOS favorite roles', () => {

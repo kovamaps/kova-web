@@ -47,6 +47,37 @@ test('a place picked beside an open card lands clear of it', async ({ page }) =>
   const directory = page.getByRole('region', { name: /Newark Liberty/ })
   await directory.getByRole('searchbox').fill('gate b45')
   await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
-  await page.getByRole('button', { name: 'B45, show details' }).click()
+  // The pin's foot stands in the exact middle of the map beside the card, once the plan has its spot.
+  const marker = page.getByRole('button', { name: 'B45, show details' })
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
+  await expect.poll(async () => {
+    const [pin, card] = await Promise.all([marker.boundingBox(), page.locator('.side-panel').boundingBox()])
+    if (!pin || !card) return null
+    const cardEnd = card.x + card.width
+    return Math.max(Math.abs(pin.x + pin.width / 2 - (cardEnd + 1000) / 2), Math.abs(pin.y + pin.height - 400))
+  }, { timeout: 10_000 }).toBeLessThanOrEqual(1)
+  await marker.click()
   await expect(page.getByText('EWR Terminal B, Level M')).toBeVisible()
+})
+
+test('on a short landscape phone a tapped place moves out from under its card', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/?place=40.6885,-74.1767&q=Gate%20B45')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  await page.getByRole('search').getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Browse EWR' }).click({ timeout: 30_000 })
+  const directory = page.getByRole('region', { name: /Newark Liberty/ })
+  await directory.getByRole('searchbox').fill('gate b45')
+  await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
+  // Turned on its side, the pick is in the middle: under where the card opens.
+  await page.setViewportSize({ width: 640, height: 320 })
+  await page.getByRole('button', { name: 'B45, show details' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gate B45')
+  // The whole pin shows between the search box and the card.
+  await expect.poll(async () => {
+    const [pin, card, search] = await Promise.all(['.kova-pin', '.side-panel', '.search-wrap'].map((s) => page.locator(s).boundingBox()))
+    return !!pin && !!card && !!search && pin.y >= search.y + search.height && pin.y + pin.height <= card.y
+  }, { timeout: 10_000 }).toBe(true)
 })

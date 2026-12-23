@@ -3,7 +3,7 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import { useEffect, useRef, useState } from 'react'
 import { applyMapDetail } from '../lib/mapDetail'
 import { syncStreetPlaceLabels } from '../lib/venuePlaces'
-import { initialCamera, rememberCamera } from '../lib/camera'
+import { clearOfCard, initialCamera, rememberCamera } from '../lib/camera'
 import { addBelowLabels, configFor, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
 import { indoorPlaceAt } from '../lib/indoorLayers'
 import { browserMapBudget } from '../lib/performance'
@@ -311,10 +311,8 @@ export function MapView(p: Props) {
     const map = mapRef.current
     if (!map || !p.reveal) return
     const { width, height } = map.getContainer().getBoundingClientRect()
-    const narrow = window.innerWidth < 760
     const at = map.project([p.reveal.longitude, p.reveal.latitude])
-    // On phones the sheet covers the lower 58% and the search box and chips the top.
-    const clear = narrow ? { left: 32, right: width - 32, top: 160, bottom: height * 0.42 - 12 } : { left: p.leftInset + 40, right: width - 90, top: 80, bottom: height - 60 }
+    const clear = clearOfCard(width, height, window.innerWidth < 760, p.leftInset)
     if (at.x >= clear.left && at.x <= clear.right && at.y >= clear.top && at.y <= clear.bottom) return
     const middle: [number, number] = [(clear.left + clear.right) / 2 - width / 2, (clear.top + clear.bottom) / 2 - height / 2]
     map.easeTo({ center: [p.reveal.longitude, p.reveal.latitude], offset: middle, duration: browserMapBudget().cameraDuration })

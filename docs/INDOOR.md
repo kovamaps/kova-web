@@ -36,6 +36,12 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - No LaGuardia gate has a mapped floor.
 - JFK's New Terminal 1 and Terminal 6 have outlines and no interior.
 - Names are OpenStreetMap's, misspellings included. Fix them there.
+- LaGuardia Terminal B's floor 3A ("Mezzanine Level", `floor_id` `fcbe54ab7f824fe8aef5e9d3`) is nearly empty in Mapbox's tiles, and the app draws all there is (read December 23, 2026, from the zoom 15 to 18 tiles):
+  - `indoor_floorplan`, 4 shapes: one bar (Orpheus & Apollo), one corridor, the public area around them, and one "inaccessible" shape that covers the rest of the floor and draws as plain grey.
+  - `indoor_label`, 9 on the floor: the bar, four stairs, a ramp, and the names of the other three shapes, which aren't places and stay hidden. No gates, restrooms or shops. A tenth label is the floor's own caption and has no `floor_id`.
+  - Everything but the grey is at the terminal's southeast end, near 40.7722, -73.8696. Anywhere else 3A looks blank.
+  - The garage has a 3A too (`61bd4a9a035747d2b00bcfb0`, "Parking"), joined to this one: two shapes, no places.
+  - Anything more, such as what fills the grey, has to come from our own plans (Tower's Floor Plan Studio).
 - If Mapbox's indoor tiles fail, no plan is drawn at these airports. Browse still works.
 
 ## How it behaves
@@ -45,7 +51,7 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load. The floor is the one the plan's label of that name is on, once it has loaded; OpenStreetMap's number stands in until then. Stopping the flight or opening something else gives the row up. A row in the list can still show OpenStreetMap's number until you have been near it (JFK Terminal 4's B31 is Level 2 there and floor 3 on the plan).
 - **Kinds:** a label's badge, zoom, directory group and whether Google is asked all come from `KIND_RULES` in `mapboxIndoor.ts`. The tiles' `class` alone doesn't say: check-in, lounges and baggage offices are all "travel".
 - **The base map** hides its 3D buildings and its own place names while a plan is on screen; they are every floor's at once.
-- **Taps:** unnamed restrooms, lifts, escalators and stairs open too. They, gates, checkpoints, check-in, carousels and ATMs are never looked up at Google, which bills each search. The map moves only if the card would cover the place, and keeps its zoom.
+- **Taps:** unnamed restrooms, lifts, escalators and stairs open too. They, gates, checkpoints, check-in, carousels, ATMs, taxi lines and pick-up curbs, train, bus and shuttle stops, and parking are never looked up at Google, which bills each search. Car rental desks are businesses and still are. The map moves only if the card would cover the place, and keeps its zoom.
 
 Code: `src/components/IndoorLayer.tsx` ties together `airportFloors.ts` (which building and floor), `indoorLayers.ts` (map layers), `airportDirectory.ts` (rows and search), `IndoorFloorPicker.tsx` and `IndoorDirectory.tsx`.
 
