@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AirportFloors, markerState, mayBeOn, planShown, swapsFloor } from './airportFloors'
+import { AirportFloors, floorNumber, markerState, mayBeOn, planShown, swapsFloor } from './airportFloors'
 import type { IndoorFloor, IndoorStructure } from './mapboxIndoor'
 
 const m = 1 / 111_320
@@ -43,6 +43,26 @@ describe('floors', () => {
     expect(f.move(at(5))).toBe(f.view)
     const v = f.view
     expect(f.load([...floors], [...both])).toBe(v)
+  })
+  it('moves the terminals a floor connects to with it, and keeps them there as you pan', () => {
+    const f = new AirportFloors()
+    f.load(floors.map((x) => (x.id === 'a3' ? { ...x, connectedFloorIds: ['b2'] } : x)), both, 0); f.move(at(0), 0)
+    const { visible } = f.pick('a3')
+    expect(visible).toEqual(['a3', 'b2'])
+    expect(f.move(at(600)).shown?.id).toBe('b2')
+    expect(f.view.visible).toEqual(visible)
+    expect(f.pick('b1').visible).toEqual(['a3', 'b1'])
+  })
+  it('does not take a lettered floor for the number of its place in the order', () => {
+    expect(floorNumber({ ...floor('b', 2), name: 'M' })).toBeNull()
+    expect(floorNumber({ ...floor('b', 3), name: '3A' })).toBeNull()
+    expect(floorNumber({ ...floor('b', 2), name: '' })).toBe(2)
+  })
+  it('goes by the walls you are in before the nearest centre', () => {
+    const f = start()
+    f.setOutlines((p) => (p.longitude > 200 * m ? 'b' : null))
+    expect(f.move(at(250)).structure?.id).toBe('b')
+    expect(f.move(at(150)).structure?.id).toBe('a')
   })
   it('ignores a floor of another building', () => expect(start().pick('b2').shown?.id).toBe('a2'))
 })
@@ -108,6 +128,42 @@ describe('a row tapped in the directory', () => {
     const f = start()
     expect(f.focus({ ...at(0), belongs: () => true }, 0).shown?.id).toBe('a2')
     expect(f.focus({ ...at(0), floors: [9], belongs: () => true }, 0).shown?.id).toBe('a2')
+  })
+})
+
+describe('a tapped row the plan has a label for', () => {
+  const inB = (s: IndoorStructure) => s.id === 'b'
+  const row = { ...at(600), labelled: true, belongs: inB }
+  it('opens the label\'s floor at once when it has loaded, over the row\'s own number', () => {
+    const f = start(600)
+    expect(f.focus({ ...row, floors: [1] }, 0, [{ floorId: 'b2', metres: 5 }]).shown?.id).toBe('b2')
+    expect([f.settled, f.wanted]).toEqual(['b2', null])
+  })
+  it('finds the floor of a row that has none, once its label loads', () => {
+    const f = start()
+    f.focus(row, 0)
+    expect(f.wanted).not.toBeNull()
+    f.move(at(600), 1000)
+    expect(f.found([], 1100).shown?.id).toBe('b1')
+    expect(f.found([{ floorId: 'b2', metres: 40 }], 1200).shown?.id).toBe('b2')
+  })
+  it('shows the number\'s floor meanwhile, then the label\'s', () => {
+    const f = start(600)
+    expect(f.focus({ ...row, floors: [2] }, 0).shown?.id).toBe('b2')
+    expect(f.found([{ floorId: 'b1', metres: 5 }], 100).shown?.id).toBe('b1')
+  })
+  it('trusts the number when the name is as near on two floors', () => {
+    const f = start(600)
+    expect(f.focus({ ...row, floors: [2] }, 0, [{ floorId: 'b1', metres: 1 }, { floorId: 'b2', metres: 6 }]).shown?.id).toBe('b2')
+  })
+  it('stops looking once you pick a floor, leave, or 15 s pass', () => {
+    const late = [{ floorId: 'b2', metres: 5 }]
+    const picked = start(600); picked.focus(row, 0); picked.pick('b1', 1)
+    expect(picked.found(late, 2).shown?.id).toBe('b1')
+    const left = start(600); left.focus(row, 0); left.move(at(0), 1)
+    expect(left.found(late, 2).visible).toContain('b1')
+    const old = start(600); old.focus(row, 0)
+    expect(old.found(late, 16_000).shown?.id).toBe('b1')
   })
 })
 

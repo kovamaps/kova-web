@@ -40,6 +40,8 @@ interface Props {
   reports: TrafficReport[]
   currentUserID: string | null
   flyTo: { latitude: number; longitude: number; zoom?: number } | null
+  /** A place opened by a tap on the map: brought clear of its card if that covers it. */
+  reveal: Place | null
   fitTo: { south: number; west: number; north: number; east: number } | null
   leftInset: number
   onSelectRoute?: (index: number) => void
@@ -292,6 +294,21 @@ export function MapView(p: Props) {
     const narrow = window.innerWidth < 760
     map.flyTo({ center: [p.flyTo.longitude, p.flyTo.latitude], zoom: p.flyTo.zoom ?? Math.max(map.getZoom(), 15), offset: narrow ? [0, -window.innerHeight * 0.27] : [p.leftInset / 2, 0], duration: browserMapBudget().cameraDuration })
   }, [p.flyTo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The card opens over the map: a place under it, or at the edge, glides into the part still showing.
+  // Zoom, turn and tilt stay, so a tap inside a terminal stays inside it.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !p.reveal) return
+    const { width, height } = map.getContainer().getBoundingClientRect()
+    const narrow = window.innerWidth < 760
+    const at = map.project([p.reveal.longitude, p.reveal.latitude])
+    // On phones the sheet covers the lower 58% and the search box and chips the top.
+    const clear = narrow ? { left: 32, right: width - 32, top: 160, bottom: height * 0.42 - 12 } : { left: p.leftInset + 40, right: width - 90, top: 80, bottom: height - 60 }
+    if (at.x >= clear.left && at.x <= clear.right && at.y >= clear.top && at.y <= clear.bottom) return
+    const middle: [number, number] = [(clear.left + clear.right) / 2 - width / 2, (clear.top + clear.bottom) / 2 - height / 2]
+    map.easeTo({ center: [p.reveal.longitude, p.reveal.latitude], offset: middle, duration: browserMapBudget().cameraDuration })
+  }, [p.reveal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const map = mapRef.current

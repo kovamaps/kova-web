@@ -31,6 +31,8 @@ export interface Place {
   kind?: string
   /** Opened from an airport's floor plan or directory. */
   indoor?: boolean
+  /** Part of the building (a gate, a restroom, a checkpoint), not a business to look up. */
+  facility?: boolean
 }
 
 export type TravelMode = 'driving' | 'walking' | 'cycling' | 'transit'

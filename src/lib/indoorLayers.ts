@@ -4,7 +4,7 @@
 // restrooms, then the rest, then lifts and stairs.
 import type { ExpressionSpecification, LayerSpecification, Map as MapboxMap } from 'mapbox-gl'
 import { FLOOR_FADE_MS, PLAN_FADE, swapsFloor } from './airportFloors'
-import { DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILESET, indoorName, type IndoorFloor } from './mapboxIndoor'
+import { DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILESET, KIND_RULES, NOT_PLACES, PLACE_SHAPES, indoorName, isFacility, type IndoorFloor, type IndoorKind } from './mapboxIndoor'
 import { isStandard } from './mapStyle'
 import type { Place } from './types'
 
@@ -39,8 +39,8 @@ const PALETTE = {
   light: { structure: '#ededf2', corridor: '#fefefe', room: '#e3e3eb', inaccessible: '#d4d4db', security: '#f2e3e6', wall: '#b3b3b3', halo: '#ffffff' },
 }
 const LABEL = {
-  dark: { restaurants: '#ffad73', retail: '#ffd666', security: '#ff8c94', other: '#f2f2f2' },
-  light: { restaurants: '#c75414', retail: '#946b00', security: '#bf2633', other: '#404040' },
+  dark: { food: '#ffad73', shop: '#ffd666', security: '#ff8c94', other: '#f2f2f2' },
+  light: { food: '#c75414', shop: '#946b00', security: '#bf2633', other: '#404040' },
 }
 
 // ---------- filters
@@ -48,26 +48,28 @@ const onFloor = (ids: string[]): Exp => ['in', ['get', 'floor_id'], ['literal', 
 const isOne = (key: string, values: string[]): Exp => ['match', ['get', key], values, true, false]
 const isNot = (key: string, values: string[]): Exp => ['match', ['get', key], values, false, true]
 const hasName: Exp = ['!=', ['coalesce', ['get', 'name'], ''], '']
-const isCarousel: Exp = ['==', ['get', 'shape_type'], 'carousel']
-const isRestroom: Exp = ['all', isOne('class', ['venue_services']), ['==', ['get', 'type'], 'restrooms']]
-const WAY = ['security', 'ticketing', 'travel', 'transportation']
-const SHOP = ['restaurants', 'retail']
+/** The label's `IndoorKind`, by the same rules the directory uses. */
+const kindOf = ['case', ...KIND_RULES.flatMap(([kind, tests]) => [
+  ['any', ...tests.flatMap((t) => ('named' in t ? t.named.map((n) => ['in', n, ['to-string', ['get', 'name']]]) : [isOne(t.key, [...t.is])]))], kind,
+]), 'service'] as unknown as Exp
+/** One value per kind; `service` is for the rest. */
+const perKind = (values: Partial<Record<IndoorKind, unknown>>, rest: unknown) => ['match', kindOf, ...Object.entries(values).flat(), rest] as unknown as Exp
 
-const KIND: Record<Tier, Exp> = {
-  wayfinding: ['any', isCarousel, isOne('class', WAY)],
-  shops: ['all', ['!', isCarousel], isOne('class', SHOP)],
-  restrooms: ['all', ['!', isCarousel], isRestroom],
-  connectors: ['all', ['!', isCarousel], isOne('class', ['connector'])],
-  services: ['all', ['!', isCarousel], isNot('class', [...WAY, ...SHOP, 'connector']), ['!', isRestroom]],
+const TIER_KINDS: Record<Tier, IndoorKind[]> = {
+  wayfinding: ['security', 'checkin', 'baggage', 'rail', 'bus', 'taxi'],
+  shops: ['food', 'shop', 'lounge'],
+  restrooms: ['restroom'],
+  connectors: ['elevator', 'stairs'],
+  services: ['info', 'money', 'lodging', 'medical', 'pets', 'parking', 'service'],
 }
 
-/** One tier's places on the chosen floors: not the floor and building captions, corridors or blank
- *  rooms. Every place is in exactly one tier; one drawn as a badge alone needs no name. */
+/** One tier's places on the chosen floors, by the same test as the directory (isDirectoryPlace).
+ *  Every place is in exactly one tier; one drawn as a badge alone needs no name. */
 export function tierFilter(tier: Tier, ids: string[]): Exp {
   const named = TIERS.find((t) => t.id === tier)!.named
-  return ['all', onFloor(ids), isOne('shape_type', ['poi', 'occupant', 'room', 'carousel']),
-    isNot('class', ['corridor', 'vacant', 'inaccessible', 'pre_security', 'post_security']), isNot('type', ['inaccessible']),
-    ...(named ? [hasName] : []), KIND[tier]] as Exp
+  return ['all', onFloor(ids), isOne('shape_type', PLACE_SHAPES), isNot('class', NOT_PLACES), isNot('type', ['inaccessible']),
+    ['!', ['all', isOne('class', ['security']), ['in', 'Exit', ['to-string', ['get', 'name']]]]],
+    ...(named ? [hasName] : []), ['match', kindOf, TIER_KINDS[tier], true, false]] as unknown as Exp
 }
 const gateFilter = (ids: string[]): Exp => ['all', onFloor(ids), ['==', ['get', 'shape_type'], 'gate'], hasName]
 const wallFilter = (ids: string[]): Exp => ['all', onFloor(ids), ['!=', ['get', 'shape_type'], 'area']]
@@ -80,30 +82,31 @@ const GLYPH = {
   security: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
   checkin: 'M22 10V6c0-1.11-.9-2-2-2H4c-1.1 0-2 .89-2 2v4c1.1 0 2 .9 2 2s-.89 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-9 7.5h-2v-2h2v2zm0-4.5h-2v-2h2v2zm0-4.5h-2v-2h2v2z',
   baggage: 'M17 6h-2V3c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v3H7c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2 0 .55.45 1 1 1s1-.45 1-1h6c0 .55.45 1 1 1s1-.45 1-1c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zM9.5 18H8V9h1.5v9zm3.25 0h-1.5V9h1.5v9zm.75-12h-3V3.5h3V6zM16 18h-1.5V9H16v9z',
-  transit: 'M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-6H6V6h5v5zm5.5 6c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6h-5V6h5v5z',
+  rail: 'M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-6H6V6h5v5zm5.5 6c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6h-5V6h5v5z',
   restroom: 'M5.5 22v-7.5H4V9c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v5.5H9.5V22h-4zM18 22v-6h3l-2.54-7.63C18.18 7.55 17.42 7 16.56 7h-.12c-.86 0-1.63.55-1.9 1.37L12 16h3v6h3zM7.5 6c1.11 0 2-.89 2-2s-.89-2-2-2-2 .89-2 2 .89 2 2 2zm9 0c1.11 0 2-.89 2-2s-.89-2-2-2-2 .89-2 2 .89 2 2 2z',
   lounge: 'M21 10c-1.1 0-2 .9-2 2v3H5v-3c0-1.1-.9-2-2-2s-2 .9-2 2v5c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2v-5c0-1.1-.9-2-2-2zm-3-5H6c-1.1 0-2 .9-2 2v2.15c1.16.41 2 1.51 2 2.82V14h12v-2.03c0-1.3.84-2.4 2-2.82V7c0-1.1-.9-2-2-2z',
   elevator: 'M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z',
   stairs: 'M3 20h5v-4h4v-4h4V8h5V5h-8v4H9v4H5v4H3v3z',
+  bus: 'M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z',
+  taxi: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5H15V3H9v2H6.5c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z',
+  info: 'M10.5 9.5h3V20h-3zM12 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  money: 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z',
+  parking: 'M13 3H6v18h4v-6h3c3.31 0 6-2.69 6-6s-2.69-6-6-6zm.2 8H10V7h3.2c1.1 0 2 .9 2 2s-.9 2-2 2z',
+  lodging: 'M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z',
+  medical: 'M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5z',
+  pets: 'M4.5 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM9 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM15 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19.5 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM17.34 14.86c-.87-1.02-1.6-1.89-2.48-2.91-.46-.54-1.05-1.08-1.75-1.32-.36-.13-.74-.13-1.11-.13s-.75 0-1.11.12c-.7.25-1.28.78-1.75 1.32-.87 1.02-1.6 1.89-2.48 2.91-1.31 1.31-2.92 2.76-2.62 4.79.29 1.02 1.02 2.03 2.33 2.32.73.15 3.06-.44 5.54-.44h.18c2.48 0 4.81.58 5.54.44 1.31-.29 2.04-1.31 2.33-2.32.31-2.04-1.3-3.49-2.62-4.78z',
   service: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+} satisfies Record<IndoorKind, string>
+const BADGE_COLOR: Record<IndoorKind, string> = {
+  food: DIRECTORY_COLOR.food, shop: DIRECTORY_COLOR.shops, lounge: DIRECTORY_COLOR.lounges, security: DIRECTORY_COLOR.security, checkin: DIRECTORY_COLOR.checkin, baggage: DIRECTORY_COLOR.baggage,
+  rail: DIRECTORY_COLOR.transit, bus: DIRECTORY_COLOR.transit, taxi: DIRECTORY_COLOR.ground, restroom: DIRECTORY_COLOR.restrooms, info: DIRECTORY_COLOR.info, parking: DIRECTORY_COLOR.parking,
+  elevator: '#8c8c8c', stairs: '#8c8c8c', money: '#8c8c8c', lodging: '#8c8c8c', medical: '#8c8c8c', pets: '#8c8c8c', service: '#8c8c8c',
 }
-type Badge = keyof typeof GLYPH
-const BADGE_COLOR: Record<Badge, string> = {
-  food: DIRECTORY_COLOR.food, shop: DIRECTORY_COLOR.shops, security: DIRECTORY_COLOR.security, checkin: DIRECTORY_COLOR.checkin, baggage: DIRECTORY_COLOR.baggage,
-  transit: DIRECTORY_COLOR.transit, restroom: DIRECTORY_COLOR.restrooms, lounge: DIRECTORY_COLOR.lounges, elevator: '#8c8c8c', stairs: '#8c8c8c', service: '#8c8c8c',
-}
-const badgeId = (b: Badge) => `kova-badge-${b}`
+const badgeId = (b: IndoorKind) => `kova-badge-${b}`
 const GATE_PLATE = 'kova-gate-plate'
-
-const badge: Exp = ['case',
-  isCarousel, badgeId('baggage'),
-  ['==', ['get', 'type'], 'restrooms'], badgeId('restroom'),
-  ['==', ['get', 'type'], 'elevator'], badgeId('elevator'),
-  ['match', ['get', 'class'],
-    'restaurants', badgeId('food'), 'retail', badgeId('shop'), 'security', badgeId('security'), 'ticketing', badgeId('checkin'),
-    ['travel', 'transportation'], badgeId('transit'), 'connector', badgeId('stairs'),
-    // An airline's lounge has no class of its own; its name says it.
-    ['case', ['in', 'Lounge', ['to-string', ['get', 'name']]], badgeId('lounge'), badgeId('service')]]]
+const KINDS = Object.keys(GLYPH) as IndoorKind[]
+const badge: Exp = perKind(Object.fromEntries(KINDS.filter((k) => k !== 'service').map((k) => [k, badgeId(k)])), badgeId('service'))
+const kindColor: Exp = perKind(Object.fromEntries(KINDS.filter((k) => BADGE_COLOR[k] !== BADGE_COLOR.service).map((k) => [k, BADGE_COLOR[k]])), BADGE_COLOR.service)
 
 const RATIO = 3
 function draw(width: number, height: number, paint: (c: CanvasRenderingContext2D) => void): ImageData | null {
@@ -120,7 +123,7 @@ function draw(width: number, height: number, paint: (c: CanvasRenderingContext2D
 let images: { id: string; data: ImageData }[] | null = null
 
 function addImages(map: MapboxMap) {
-  images ??= (Object.keys(GLYPH) as Badge[]).flatMap((b) => {
+  images ??= KINDS.flatMap((b) => {
     const data = draw(24, 24, (c) => {
       c.beginPath()
       c.arc(12, 12, 11, 0, 2 * Math.PI)
@@ -222,9 +225,7 @@ export class AirportLayers {
       addTop({
         id: dots(t.id), type: 'circle', minzoom: t.minzoom, filter: tierFilter(t.id, floorIds), layout: { visibility },
         paint: {
-          'circle-color': ['match', ['get', 'class'], 'restaurants', DIRECTORY_COLOR.food, 'retail', DIRECTORY_COLOR.shops, 'security', DIRECTORY_COLOR.security,
-            ['travel', 'transportation', 'ticketing'], DIRECTORY_COLOR.transit,
-            'venue_services', ['match', ['get', 'type'], 'restrooms', DIRECTORY_COLOR.restrooms, '#8c8c8c'], '#8c8c8c'],
+          'circle-color': kindColor,
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 15.6, 2, 18, 3.5], 'circle-opacity': fadeIn(t.minzoom),
           'circle-stroke-color': dark ? 'rgba(26, 26, 26, 0.6)' : '#ffffff', 'circle-stroke-width': 0.8, 'circle-stroke-opacity': fadeIn(t.minzoom), 'circle-emissive-strength': 1,
         },
@@ -235,6 +236,8 @@ export class AirportLayers {
         id: places(t.id), type: 'symbol', minzoom: t.minzoom, filter: tierFilter(t.id, floorIds),
         layout: {
           visibility, 'icon-image': badge, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.7, 18, 0.9, 20, 1], 'icon-padding': 1,
+          // The checkpoint and baggage claim before the desks and carousels in them.
+          'symbol-sort-key': perKind({ security: 0, rail: 0, checkin: 2 }, 1),
           ...(t.named ? {
             'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16, 10.5, 19, 13],
             // Beside the badge on whichever side has room; a name that doesn't fit leaves its badge.
@@ -244,7 +247,7 @@ export class AirportLayers {
         paint: {
           'icon-opacity': fadeIn(t.minzoom), 'icon-emissive-strength': 1,
           ...(t.named ? {
-            'text-color': ['match', ['get', 'class'], 'restaurants', label.restaurants, 'retail', label.retail, 'security', label.security, label.other],
+            'text-color': perKind({ food: label.food, shop: label.shop, security: label.security }, label.other),
             'text-opacity': fadeIn(t.minzoom), 'text-halo-color': p.halo, 'text-halo-width': 1.4, 'text-emissive-strength': 1,
           } : {}),
         },
@@ -352,7 +355,7 @@ export function indoorPlaceAt(map: MapboxMap, box: [[number, number], [number, n
       const title = f.geometry.type === 'Point' ? indoorName(f.properties) : null
       if (!title || f.geometry.type !== 'Point') continue
       const [longitude, latitude] = f.geometry.coordinates as [number, number]
-      return { title, subtitle: describers.get(map)?.(f.properties ?? {}, { latitude, longitude }) ?? '', latitude, longitude, indoor: true }
+      return { title, subtitle: describers.get(map)?.(f.properties ?? {}, { latitude, longitude }) ?? '', latitude, longitude, indoor: true, facility: isFacility(f.properties ?? {}) }
     }
   } catch { /* style mid-reload */ }
   return null

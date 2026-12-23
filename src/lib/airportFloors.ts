@@ -1,7 +1,7 @@
 // Which airport building is on screen, which of its floors shows, and what a tap in the directory
 // does to both. Plain state, no map and no React, so it can be tested. Mirrors the iPhone app's
 // MapboxIndoorViewModel and MapboxIndoorPhase.
-import { floorsOf, metresBetween, structureNear, visibleFloorIds, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
+import { floorsOf, metresBetween, pickOf, structureNear, visibleFloorIds, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 
 interface LatLon { latitude: number; longitude: number }
 
@@ -18,10 +18,13 @@ export function planShown(zoom: number, wasShown: boolean): boolean {
   return progress >= (wasShown ? 0.05 : 0.2)
 }
 
-/** The number a floor's button shows: its name when that's a number, otherwise its order. */
-export function floorNumber(f: IndoorFloor): number {
+/** The number a floor's button shows, or null when it shows something else: Newark's gates are on
+ *  "M", between 2 and 3, and LaGuardia has a "3A". Their place in the order (2, 3) is another
+ *  floor's number. A floor with no name shows its order. */
+export function floorNumber(f: IndoorFloor): number | null {
   const name = f.name.trim()
-  return name && Number.isFinite(Number(name)) ? Number(name) : f.zIndex
+  if (!name) return f.zIndex
+  return Number.isFinite(Number(name)) ? Number(name) : null
 }
 export const floorName = (f: IndoorFloor) => f.name.trim() || String(f.zIndex)
 
@@ -41,7 +44,14 @@ export interface FloorTarget extends LatLon {
   floors?: number[]
   /** Whether a building is the one the row is in. */
   belongs: (s: IndoorStructure) => boolean
+  /** The plan may have a label for the row, which says its floor better than the numbers do: most
+   *  of LaGuardia's and Newark's gates have none, and JFK Terminal 4's upstairs gates are Level 1 in
+   *  OpenStreetMap and floor 3 here. Asked for with `found` as tiles load. */
+  labelled?: boolean
 }
+
+/** A plan label with the row's name: its floor, and how far from the row it stands. */
+export interface LabelMatch { floorId: string; metres: number }
 
 const ANCHOR_REACH_M = 120
 const ARRIVAL_REACH_M = 50
@@ -53,7 +63,8 @@ const MARKER_REACH_M = 400
 export function mayBeOn(row: { floorId?: string; floors?: number[] }, floorId: string, floors: IndoorFloor[]): boolean {
   const number = (id: string) => { const f = floors.find((x) => x.id === id); return f && floorNumber(f) }
   const own = row.floorId ? [number(row.floorId)] : row.floors
-  return row.floorId === floorId || !own?.length || own.includes(number(floorId) as number)
+  const n = number(floorId)
+  return row.floorId === floorId || !own?.length || (n != null && own.includes(n))
 }
 
 /** What to do with a picked row's marker, `metres` from the camera's centre: it's on its way, at the
@@ -78,11 +89,15 @@ export class AirportFloors {
   private floors: IndoorFloor[] = []
   private structures: IndoorStructure[] = []
   private center: LatLon | null = null
-  /** Chosen floor per building, so panning to the next terminal and back keeps yours. */
-  private selection = new Map<string, string>()
+  /** Floors picked, newest first: each building keeps the last one that reached it. */
+  private picks: FloorPick[] = []
+  /** Where each building's walls are, from the plan. */
+  private inside: (p: LatLon) => string | null = () => null
   private structure: IndoorStructure | null = null
   /** A tapped row whose building hasn't loaded yet, or isn't settled until the camera is there. */
-  private pending: (FloorTarget & { expires: number }) | null = null
+  private pending: (FloorTarget & { expires: number; arrived?: boolean; numbered?: boolean }) | null = null
+  /** The floor the last tapped row turned out to be on. */
+  settled: string | null = null
   /** The tapped row's building holds the floor button while the camera is at the row, even when
    *  another building's centre is nearer: a gate at the end of a pier often is nearer the next
    *  terminal's. */
@@ -91,6 +106,12 @@ export class AirportFloors {
 
   get allFloors(): IndoorFloor[] { return this.floors }
   get allStructures(): IndoorStructure[] { return this.structures }
+
+  /** The tapped row, while the plan's label for it is still wanted. */
+  get wanted(): FloorTarget | null { return this.pending?.labelled ? this.pending : null }
+
+  /** The building whose walls a point is in, if any, over the one whose centre is nearest. */
+  setOutlines(inside: (p: LatLon) => string | null) { this.inside = inside }
 
   /** New tiles. */
   load(floors: IndoorFloor[], structures: IndoorStructure[], now = Date.now()): FloorView {
@@ -107,25 +128,58 @@ export class AirportFloors {
 
   /** A floor picked by hand, which also ends a tapped row's wait so it isn't switched back. */
   pick(floorId: string, now = Date.now()): FloorView {
-    const structure = this.structure
-    if (!structure || !floorsOf(structure, this.floors).some((f) => f.id === floorId)) return this.view
+    const floor = this.structure && floorsOf(this.structure, this.floors).find((f) => f.id === floorId)
+    if (!floor) return this.view
     this.pending = null
-    this.selection.set(structure.id, floorId)
+    this.show(floor)
     return this.refresh(now)
   }
 
-  /** A row tapped in the directory. A row with no known floor leaves the floors as they are. */
-  focus(target: FloorTarget, now = Date.now()): FloorView {
+  /** A row tapped in the directory, with the plan labels of its name loaded so far. A row whose
+   *  floor nobody knows leaves the floors as they are. */
+  focus(target: FloorTarget, now = Date.now(), labels: LabelMatch[] = []): FloorView {
     this.anchor = null
-    this.pending = target.floorId || target.floors?.length ? { ...target, expires: now + WAIT_MS } : null
+    this.settled = null
+    this.pending = target.floorId || target.floors?.length || target.labelled ? { ...target, expires: now + WAIT_MS } : null
+    return this.found(labels, now)
+  }
+
+  /** The plan labels with the tapped row's name, in the tiles loaded so far. */
+  found(labels: LabelMatch[], now = Date.now()): FloorView {
+    const t = this.pending
+    if (t?.labelled && now < t.expires) {
+      const near = [...labels].sort((a, b) => a.metres - b.metres)
+      const best = near[0]
+      const floor = best && this.floors.find((f) => f.id === best.floorId)
+      const building = floor && this.structures.find((s) => floor.structureIds.includes(s.id))
+      if (floor && building) {
+        // Restrooms stand one over another: with the name as near on another floor, the row's own
+        // number is the better witness, where it has one.
+        if (t.floors?.length && near.some((l) => l.floorId !== best.floorId && l.metres - best.metres < 15)) t.labelled = false
+        else this.settle(t, floor, building, now)
+      }
+    }
     return this.refresh(now)
+  }
+
+  private show(floor: IndoorFloor) {
+    this.picks = [pickOf(floor), ...this.picks.filter((p) => p[0] !== floor.id)]
+  }
+
+  private settle(t: FloorTarget, floor: IndoorFloor, building: IndoorStructure, now: number) {
+    this.show(floor)
+    this.settled = floor.id
+    this.pending = null
+    this.anchor = { latitude: t.latitude, longitude: t.longitude, structureId: building.id, arrived: false, expires: now + WAIT_MS }
   }
 
   private refresh(now: number): FloorView {
-    if (this.pending && (now >= this.pending.expires || this.choose(this.pending, now))) this.pending = null
-    this.structure = this.anchored(now) ?? (this.center ? structureNear(this.center, this.structures) : null)
+    this.wait(now)
+    const held = this.anchored(now)
+    const under = this.center && this.inside(this.center)
+    this.structure = held ?? this.structures.find((s) => s.id === under) ?? (this.center ? structureNear(this.center, this.structures) : null)
     const { structure } = this
-    const visible = visibleFloorIds(this.floors, structure ? this.selection.get(structure.id) : null)
+    const visible = visibleFloorIds(this.floors, this.picks)
     const seen = new Set<string>()
     const shownFirst = structure ? floorsOf(structure, this.floors).sort((a, b) => a.zIndex - b.zIndex || Number(visible.includes(b.id)) - Number(visible.includes(a.id))) : []
     const floors = shownFirst.filter((f) => !seen.has(floorName(f)) && seen.add(floorName(f)))
@@ -135,28 +189,37 @@ export class AirportFloors {
     return this.view
   }
 
-  /** Picks the row's building and floor; true once that's settled. */
-  private choose(t: FloorTarget & { expires: number }, now: number): boolean {
+  /** Moves a tapped row's wait along: over once it's settled, too old, or you came and went. */
+  private wait(now: number) {
+    const t = this.pending
+    if (!t) return
+    const metres = this.center ? metresBetween(this.center, t) : Infinity
+    if (metres <= ARRIVAL_REACH_M) t.arrived = true
+    if (now >= t.expires || (t.arrived && metres > ANCHOR_REACH_M)) { this.pending = null; return }
+    if (!t.numbered) this.choose(t, metres <= ANCHOR_REACH_M, now)
+  }
+
+  /** Picks the row's building and floor from what the row itself says. */
+  private choose(t: NonNullable<typeof this.pending>, there: boolean, now: number) {
     const loaded = this.structures.filter((s) => floorsOf(s, this.floors).length)
-    let floor = t.floorId ? this.floors.find((f) => f.id === t.floorId) : undefined
-    const own = nearest(t, loaded.filter((s) => (floor ? floor.structureIds.includes(s.id) : t.belongs(s))))
-    if (t.floorId && !floor) return false
-    if (!floor) {
-      if (!own) return false
-      // By number only: until the camera is there a nearer building of the same terminal may still
-      // load, so only the building already showing is switched at once.
-      const there = !!this.center && metresBetween(this.center, t) <= ANCHOR_REACH_M
-      if (!there && own.id !== this.structure?.id) return false
-      floor = t.floors?.flatMap((n) => floorsOf(own!, this.floors).filter((f) => floorNumber(f) === n))[0]
-      // Not among the floors loaded so far: more may come with the next tile. One Mapbox doesn't
-      // have leaves the building as it is, rather than guessing, until the wait is over.
-      if (!floor) return false
+    if (t.floorId) {
+      const floor = this.floors.find((f) => f.id === t.floorId)
+      // The floor can load before its building, which has to be known to hold the floor button.
+      const own = floor && nearest(t, loaded.filter((s) => floor.structureIds.includes(s.id)))
+      if (floor && own) this.settle(t, floor, own, now)
+      return
     }
-    // The floor can load before its building, which has to be known to hold the floor button.
-    if (!own) return false
-    for (const id of floor.structureIds) this.selection.set(id, floor.id)
-    this.anchor = { latitude: t.latitude, longitude: t.longitude, structureId: own.id, arrived: false, expires: now + WAIT_MS }
-    return true
+    const own = nearest(t, loaded.filter(t.belongs))
+    // By number only: until the camera is there a nearer building of the same terminal may still
+    // load, so only the building already showing is switched at once.
+    if (!own || (!there && own.id !== this.structure?.id)) return
+    const floor = t.floors?.flatMap((n) => floorsOf(own, this.floors).filter((f) => floorNumber(f) === n))[0]
+    // Not among the floors loaded so far: more may come with the next tile. One Mapbox doesn't
+    // have leaves the building as it is, rather than guessing, until the wait is over.
+    if (!floor) return
+    this.settle(t, floor, own, now)
+    // The plan's own label, once it loads, still has the last word.
+    if (t.labelled) { t.numbered = true; this.pending = t }
   }
 
   /** The tapped row's building while the camera is at the row; let go once it has been there and

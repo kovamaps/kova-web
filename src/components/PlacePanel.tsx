@@ -353,7 +353,7 @@ export function PlacePanel(p: Props) {
         </div>
       )}
 
-      {details === null && place.title !== 'Dropped pin' && <p className="muted small pad">Limited place details here. Directions, saving and coordinate sharing are still available.</p>}
+      {details === null && place.title !== 'Dropped pin' && !isIndoorAmenity(place) && <p className="muted small pad">Limited place details here. Directions, saving and coordinate sharing are still available.</p>}
       {details !== 'loading' && <a className="link-plain pad" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.latitude},${place.longitude}`)}`} target="_blank" rel="noreferrer">Open this location in Google Maps</a>}
       {d && <p className="muted tiny pad">Place details and photos from Google.</p>}
     </div>

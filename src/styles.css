@@ -291,6 +291,19 @@ p { margin: 0; }
 .mapboxgl-ctrl-bottom-left { left: 180px !important; bottom: 18px !important; transition: left 0.2s; }
 .app.panel-open .mapboxgl-ctrl-bottom-left { left: 590px !important; }
 @media (max-width: 759px) { .mapboxgl-ctrl-bottom-left { left: 80px !important; } .app.panel-open .mapboxgl-ctrl-bottom-left { left: 8px !important; } }
+/* The logo must stay readable (Mapbox's terms): it moves up over the Browse button, beside the open directory, and above a phone's sheet. */
+@media (min-width: 760px) {
+  .app:has(.indoor-browse) .mapboxgl-ctrl-bottom-left { left: 100px !important; bottom: 64px !important; }
+  .app:has(.indoor-directory) .mapboxgl-ctrl-bottom-left { left: 496px !important; }
+  .app.panel-open:has(.indoor-browse) .mapboxgl-ctrl-bottom-left { left: 518px !important; }
+  .app.panel-open:has(.indoor-directory) .mapboxgl-ctrl-bottom-left { left: 910px !important; }
+}
+@media (max-width: 759px) {
+  .app:has(.indoor-browse) .mapboxgl-ctrl-bottom-left { left: 72px !important; bottom: 64px !important; }
+  .app:has(.indoor-directory) .mapboxgl-ctrl-bottom-left { left: 8px !important; bottom: calc(min(62vh, 560px) + 8px) !important; }
+  .app.panel-open.panel-open .mapboxgl-ctrl-bottom-left { left: 8px !important; bottom: calc(58% + 2px) !important; }
+  .app.panel-open.directions-mode .mapboxgl-ctrl-bottom-left { bottom: calc(70% + 2px) !important; }
+}
 .mapboxgl-ctrl-scale { background: transparent; border-color: var(--muted); color: var(--text); }
 
 /* ---------- layers ---------- */
@@ -343,7 +356,7 @@ p { margin: 0; }
 .floor-banner span { margin-top: 1px; color: var(--muted); font-size: 12px; }
 @media (prefers-color-scheme: dark) { .floor-list button.on { color: #06262d; } }
 /* Below the category chips. */
-@media (max-width: 759px) { .floor-picker { right: 8px; top: 152px; } .floor-list { max-height: min(284px, calc(100vh - 470px)); } }
+@media (max-width: 759px) { .floor-picker { right: 8px; top: 152px; } .floor-list { max-height: min(284px, calc(100vh - 380px)); } }
 @keyframes floor-in { from { opacity: 0; transform: scale(0.8); } }
 @keyframes floor-roll-up { from { opacity: 0; transform: translateY(70%); } }
 @keyframes floor-roll-down { from { opacity: 0; transform: translateY(-70%); } }

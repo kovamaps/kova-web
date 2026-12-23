@@ -41,9 +41,11 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 ## How it behaves
 
 - **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.8), services (17.2) and lifts, escalators and stairs (17.5).
-- **Floors:** changing a building's floor crossfades in 0.22 s, once the new floor's shapes are ready and at most 0.25 s after the tap. Terminals arriving with their tiles don't fade. Each terminal keeps the floor you chose. With reduced motion there is no fade.
-- **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load.
-- **Taps:** unnamed restrooms, lifts, escalators and stairs open too. They and gates are never looked up at Google, which bills each search.
+- **Floors:** changing a building's floor crossfades in 0.22 s, once the new floor's shapes are ready and at most 0.25 s after the tap. Terminals arriving with their tiles don't fade. Choosing one also moves the terminals it connects to (Mapbox's `connected_floor_ids`), and each keeps the last floor that reached it, so panning never changes a floor. With reduced motion there is no fade.
+- **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load. The floor is the one the plan's label of that name is on, once it has loaded; OpenStreetMap's number stands in until then, and decides when the name is as near on two floors. A row in the list can still show OpenStreetMap's number until you have been near it (JFK Terminal 4's B31 is Level 2 there and floor 3 on the plan).
+- **Kinds:** a label's badge, zoom, directory group and whether Google is asked all come from `KIND_RULES` in `mapboxIndoor.ts`. The tiles' `class` alone doesn't say: check-in, lounges and baggage offices are all "travel".
+- **The base map** hides its 3D buildings and its own place names while a plan is on screen; they are every floor's at once.
+- **Taps:** unnamed restrooms, lifts, escalators and stairs open too. They, gates, checkpoints, check-in, carousels and ATMs are never looked up at Google, which bills each search. The map moves only if the card would cover the place, and keeps its zoom.
 
 Code: `src/components/IndoorLayer.tsx` ties together `airportFloors.ts` (which building and floor), `indoorLayers.ts` (map layers), `airportDirectory.ts` (rows and search), `IndoorFloorPicker.tsx` and `IndoorDirectory.tsx`.
 

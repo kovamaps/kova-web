@@ -54,20 +54,30 @@ export function parseStructure(p: Props, names: Map<string, string> = new Map())
   return { id: p.id, name: typeof p.name === 'string' && p.name ? p.name : names.get(p.id) ?? '', latitude, longitude }
 }
 
+/** A floor picked, with the neighbours' floors it connects to, as they were known then. */
+export type FloorPick = string[]
+export const pickOf = (f: IndoorFloor): FloorPick => [f.id, ...f.connectedFloorIds]
+
 /**
- * Floors to draw: every building's default floor, except where the chosen floor (and the floors
- * it connects to) take a building's place.
+ * Floors to draw: each building on the floor last picked for it, by hand there or by way of a
+ * terminal it connects to, else on its default. `picks` is newest first. The building under the
+ * camera makes no difference, so panning to the next terminal never changes a floor on screen.
  */
-export function visibleFloorIds(floors: IndoorFloor[], selected: string | null | undefined): string[] {
-  const defaults = floors.filter((f) => f.isDefault)
-  const chosen = selected ? floors.find((f) => f.id === selected) : undefined
-  if (!chosen) return defaults.map((f) => f.id).sort()
+export function visibleFloorIds(floors: IndoorFloor[], picks: FloorPick[]): string[] {
   const byId = new Map(floors.map((f) => [f.id, f]))
-  const shown = [chosen, ...chosen.connectedFloorIds.map((id) => byId.get(id)).filter((f): f is IndoorFloor => !!f)]
-  const covered = new Set(shown.flatMap((f) => f.structureIds))
-  const replaced = new Set(shown.flatMap((f) => f.conflictedFloorIds))
-  const others = defaults.filter((f) => !replaced.has(f.id) && !f.structureIds.some((id) => covered.has(id)))
-  return [...new Set([...shown, ...others].map((f) => f.id))].sort()
+  const shown: IndoorFloor[] = []
+  const covered = new Set<string>(), replaced = new Set<string>()
+  const add = (group: (IndoorFloor | undefined)[]) => {
+    const fits = group.filter((f): f is IndoorFloor => !!f && !replaced.has(f.id) && !f.structureIds.some((id) => covered.has(id)))
+    for (const f of fits) {
+      shown.push(f)
+      f.structureIds.forEach((id) => covered.add(id))
+      f.conflictedFloorIds.forEach((id) => replaced.add(id))
+    }
+  }
+  for (const pick of picks) add(pick.map((id) => byId.get(id)))
+  add(floors.filter((f) => f.isDefault))
+  return [...new Set(shown.map((f) => f.id))].sort()
 }
 
 export function metresBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
@@ -119,35 +129,81 @@ export const DIRECTORY_ICON: Record<DirectoryCategory, string> = {
   baggage: 'luggage', restrooms: 'wc', info: 'info', transit: 'directions_transit', ground: 'local_taxi', parking: 'local_parking', travel: 'luggage', services: 'category', other: 'location_on',
 }
 
-/** Groups a label the way the iPhone directory does. */
-export function directoryCategory(p: { class?: unknown; shape_type?: unknown; type?: unknown; name?: unknown }): DirectoryCategory {
-  if (p.shape_type === 'gate') return 'gates'
-  if (p.shape_type === 'carousel') return 'baggage'
-  if (p.type === 'restrooms') return 'restrooms'
-  switch (p.class) {
-    case 'restaurants': return 'food'
-    case 'retail': return 'shops'
-    case 'ticketing': return 'checkin'
-    case 'travel': case 'transportation': return /baggage claim|bag claim/i.test(String(p.name ?? '')) ? 'baggage' : 'transit'
-    case 'security': return 'security'
+// ---------- what a label is
+type Test = { key: 'class' | 'type' | 'shape_type'; is: string[] } | { named: string[] }
+/** What a place is, read from the tiles' `class`, `type` and name; the first rule that fits wins. The
+ *  class alone doesn't say: check-in desks, lounges, baggage offices and hotels are all "travel". The
+ *  badge, the zoom it appears at, its directory group and whether Google is asked all come from this,
+ *  so they can't disagree. Checked against every JFK, LaGuardia and Newark label (December 23, 2026);
+ *  mirrors MapboxIndoorLayers.Kind in the iPhone app. */
+export const KIND_RULES = [
+  ['restroom', [{ key: 'type', is: ['restrooms'] }]],
+  ['elevator', [{ key: 'type', is: ['elevator'] }]],
+  ['stairs', [{ key: 'class', is: ['connector'] }]],
+  ['food', [{ key: 'class', is: ['restaurants'] }]],
+  ['shop', [{ key: 'class', is: ['retail'] }]],
+  ['security', [{ key: 'class', is: ['security'] }, { key: 'type', is: ['security_checkpoint'] }]],
+  // "ticketing)" is a slip in the tiles.
+  ['checkin', [{ key: 'class', is: ['ticketing', 'check-in', 'self_check-in'] }, { key: 'type', is: ['ticketing', 'ticketing)'] }]],
+  // An airline's lounge may have no type of its own; its name says it.
+  ['lounge', [{ key: 'type', is: ['airport_lounges'] }, { named: ['Lounge', 'Sky Club', 'Admirals Club', 'United Club', 'Centurion', 'Clubhouse', 'Polaris'] }]],
+  ['baggage', [{ key: 'shape_type', is: ['carousel'] }, { key: 'class', is: ['baggage_claim_area', 'baggage_services'] }, { key: 'type', is: ['baggage_claim', 'baggage_carousels'] }, { named: ['Baggage', 'Bag Claim'] }]],
+  ['rail', [{ key: 'class', is: ['train_station'] }, { key: 'type', is: ['rail_services', 'transports'] }]],
+  ['bus', [{ key: 'class', is: ['shuttle'] }, { key: 'type', is: ['shuttle_bus'] }]],
+  ['taxi', [{ key: 'class', is: ['transportation'] }]],
+  ['parking', [{ key: 'class', is: ['parking'] }]],
+  ['lodging', [{ key: 'type', is: ['lodging'] }]],
+  ['info', [{ key: 'class', is: ['information', 'customer_services', 'travel'] }, { key: 'type', is: ['customer_service_desks'] }, { named: ['Information'] }]],
+  ['money', [{ key: 'type', is: ['atm', 'money_exchanges', 'banking_and_financial', 'credit_unions'] }]],
+  ['medical', [{ key: 'class', is: ['healthcare'] }]],
+  ['pets', [{ key: 'class', is: ['animal_relief_area'] }, { key: 'type', is: ['pet_area'] }]],
+] as const satisfies readonly (readonly [string, readonly Test[]])[]
+export type IndoorKind = (typeof KIND_RULES)[number][0] | 'service'
+
+export function indoorKind(p: Record<string, unknown>): IndoorKind {
+  const name = String(p.name ?? '')
+  for (const [kind, tests] of KIND_RULES) {
+    if ((tests as readonly Test[]).some((t) => ('named' in t ? t.named.some((n) => name.includes(n)) : t.is.includes(String(p[t.key] ?? ''))))) return kind
   }
-  // An airline's lounge has no class of its own; its name says it.
-  if (/lounge|sky club|admirals club|united club|centurion|clubhouse|polaris/i.test(String(p.name ?? ''))) return 'lounges'
-  return p.class === 'venue_services' || p.class === 'services' ? 'services' : 'other'
+  return 'service'
 }
 
-/** Labels that are real places: not the floor and building captions, corridors or blank rooms. */
+const KIND_CATEGORY: Record<IndoorKind, DirectoryCategory> = {
+  food: 'food', shop: 'shops', lounge: 'lounges', security: 'security', checkin: 'checkin', baggage: 'baggage', rail: 'transit', bus: 'transit', taxi: 'ground',
+  restroom: 'restrooms', info: 'info', parking: 'parking', elevator: 'services', stairs: 'services', money: 'services', lodging: 'services', medical: 'services', pets: 'services', service: 'services',
+}
+/** Groups a label the way the iPhone directory does. */
+export const directoryCategory = (p: Record<string, unknown>): DirectoryCategory => (p.shape_type === 'gate' ? 'gates' : KIND_CATEGORY[indoorKind(p)])
+
+/** Whether a label is part of the building, not a business someone would look up: everything but
+ *  shops, eateries, lounges, hotels and services with a counter. */
+export function isFacility(p: Record<string, unknown>): boolean {
+  if (p.shape_type === 'gate' || p.type === 'atm') return true
+  if (['food', 'shop', 'lounge', 'lodging'].includes(indoorKind(p))) return false
+  return p.type === 'restrooms' || !['services', 'experiences', 'uncategorized'].includes(String(p.class))
+}
+
+/** Shapes that can be a place. An "area" is a checkpoint, a baggage claim hall or a play area. */
+export const PLACE_SHAPES = ['poi', 'occupant', 'room', 'carousel', 'area']
+/** Classes that never are: floor space, blank rooms and the signs between them. */
+export const NOT_PLACES = ['corridor', 'vacant', 'inaccessible', 'pre_security', 'post_security', 'navigation']
+
+/** Labels that are real places: not the floor and building captions, corridors or blank rooms, nor
+ *  a way out through security, which isn't a checkpoint. */
 export function isDirectoryPlace(p: Record<string, unknown>): boolean {
   const name = typeof p.name === 'string' ? p.name.trim() : ''
   if (!name) return false
   if (p.shape_type === 'gate') return true
-  if (!['poi', 'occupant', 'room', 'carousel'].includes(String(p.shape_type))) return false
-  if (['corridor', 'vacant', 'inaccessible', 'pre_security', 'post_security', 'connector'].includes(String(p.class))) return false
-  return !['elevator', 'stairs', 'escalator', 'inaccessible'].includes(String(p.type))
+  if (!PLACE_SHAPES.includes(String(p.shape_type)) || NOT_PLACES.includes(String(p.class)) || p.type === 'inaccessible') return false
+  if (p.class === 'security' && name.includes('Exit')) return false
+  // Lifts and stairs are on the map; a garage's floors are all called "Parking".
+  return p.class !== 'connector' && !['elevator', 'stairs', 'escalator'].includes(String(p.type)) && name !== 'Parking'
 }
 
 /** A label's name, else what its badge shows: an unnamed restroom or lift opens too. */
 export function indoorName(p: Record<string, unknown> | null | undefined): string | null {
+  // The tiles spell this one as a single word.
+  if (p?.type === 'wheelchairlift') return 'Wheelchair Lift'
   const name = String(p?.name ?? '').trim()
   if (name) return p?.shape_type === 'gate' && !/^gate /i.test(name) ? `Gate ${name}` : name
   switch (p?.type) {

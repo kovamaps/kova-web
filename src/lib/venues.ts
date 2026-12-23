@@ -112,12 +112,19 @@ export function mergeVenues(remote: Venue[]): Venue[] {
   return [...by.values()]
 }
 
-const AMENITY = /^(restrooms?|elevator|escalator|stairs|gate [a-z]?\d{1,3}[a-z]?(?:[ ,/-][a-z]?\d{0,3}[a-z]?)*)$/i
+const AMENITY = new RegExp(`^(${[
+  "((men'?s|women'?s|family|all[- ]gender) )?restrooms?", 'elevator', 'escalator', 'stairs', 'ramp', 'wheelchair ?lift',
+  'gate [a-z]?\\d{1,3}[a-z]?(?:[ ,/-][a-z]?\\d{0,3}[a-z]?)*', 'atm', 'aed', 'charging station', '(\\w+ )?vending machine', 'nursing station', 'animal relief area', 'smoking area',
+  'security( checkpoint)?', 'information', '(oversize )?baggage( claim( area)?| services?| carts| recheck)?', '(oversize baggage( claim)? )?carousel( \\d{1,2})?',
+  'ticketing', '(.+ )?check-in( [a-z]| aisle [a-z]| kiosks)?', '.+ baggage services?( office)?',
+].join('|')})$`, 'i')
 
-/** An airport's gate, restroom, lift, escalator or stair: there is no business to look up, so its
- *  card says only where it is. A shared link keeps just the name and the spot, so those tell too; a
- *  bar called "Elevator" in town is still looked up. */
-export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean }, venues = storedVenues()): boolean {
+/** An airport's gate, restroom, lift, checkpoint or the like: there is no business to look up, so its
+ *  card says only where it is. The plan says which its labels are (`facility`). A shared link or a
+ *  favourite keeps just the name and the spot, so there the usual names tell; a bar called
+ *  "Elevator" in town is still looked up. */
+export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean; facility?: boolean }, venues = storedVenues()): boolean {
+  if (place.facility !== undefined) return place.facility
   if (!AMENITY.test(place.title.trim())) return false
   return !!place.indoor || venues.some((v) => v.kind === 'airport' && metresBetween(place, v) <= v.radius * 1.3)
 }

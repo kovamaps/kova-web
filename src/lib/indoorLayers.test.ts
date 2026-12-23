@@ -1,10 +1,10 @@
 // @ts-expect-error Mapbox ships the validator without types
-import { validate } from 'mapbox-gl/dist/style-spec/index.cjs'
+import { expression, validate } from 'mapbox-gl/dist/style-spec/index.cjs'
 import type { Map as MapboxMap } from 'mapbox-gl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AIRPORT_LAYERS, AirportLayers, INDOOR_TAP_LAYERS, TIERS, describeIndoorPlaces, indoorPlaceAt } from './indoorLayers'
+import { AIRPORT_LAYERS, AirportLayers, INDOOR_TAP_LAYERS, TIERS, describeIndoorPlaces, indoorPlaceAt, tierFilter } from './indoorLayers'
 import { FLOOR_FADE_MS } from './airportFloors'
-import type { IndoorFloor } from './mapboxIndoor'
+import { indoorKind, type IndoorFloor } from './mapboxIndoor'
 
 /** Just enough of a map to hold layers and hand out frames. */
 function fakeMap(imports = true) {
@@ -66,6 +66,34 @@ describe('the airport\'s layers', () => {
   })
 })
 
+describe('a label\'s tier and badge', () => {
+  const run = (e: unknown, properties: object, type: string) => {
+    const made = expression.createExpression(e, { type, 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } })
+    if (made.result !== 'success') throw new Error(JSON.stringify(made.value))
+    return made.value.evaluate({ zoom: 18 }, { type: 1, properties })
+  }
+  const base = { floor_id: 't1' }
+  it.each([
+    [{ shape_type: 'area', class: 'security', type: 'security', name: 'Security' }, 'wayfinding'],
+    [{ shape_type: 'area', class: 'security', type: 'security', name: 'SecurityZoneExit' }, null],
+    [{ shape_type: 'occupant', class: 'travel', type: 'airport_lounges', name: 'Delta Sky Club' }, 'shops'],
+    [{ shape_type: 'room', class: 'venue_services', type: 'restrooms' }, 'restrooms'],
+    [{ shape_type: 'poi', class: 'connector', type: 'elevator', name: 'Elevator' }, 'connectors'],
+    [{ shape_type: 'occupant', class: 'services', type: 'services', name: 'Smarte Carte' }, 'services'],
+    [{ shape_type: 'area', class: 'pre_security', type: 'pre_security', name: 'x' }, null],
+    [{ shape_type: 'floor', name: 'Level 1' }, null],
+  ])('draws %j in %s', (p, tier) => {
+    expect(TIERS.filter((t) => run(tierFilter(t.id, ['t1']), { ...base, ...p }, 'boolean')).map((t) => t.id)).toEqual(tier ? [tier] : [])
+  })
+  it('gives each label the badge of the kind the directory files it under', () => {
+    const { map } = setup()
+    const image = map.layers.get('kova-indoor-places-wayfinding').layout['icon-image']
+    for (const p of [{ class: 'travel', type: 'ticketing', name: 'x' }, { class: 'travel', type: 'airport_lounges' }, { class: 'transportation', type: 'taxi_services' }, { shape_type: 'carousel', class: 'travel' }, { class: 'odd' }]) {
+      expect(String(run(image, p, 'string'))).toBe(`kova-badge-${indoorKind(p)}`)
+    }
+  })
+})
+
 describe('changing floors', () => {
   it('crossfades: the new floor is cut while the old one still shows, then they trade', () => {
     const { map, l } = setup()
@@ -121,7 +149,7 @@ describe('taps', () => {
     const { map } = setup()
     const m = map as unknown as MapboxMap
     map.hits = [hit({ type: 'restrooms', floor_id: 't2' })]
-    expect(indoorPlaceAt(m, box)).toEqual({ title: 'Restroom', subtitle: '', latitude: 40.64, longitude: -73.78, indoor: true })
+    expect(indoorPlaceAt(m, box)).toEqual({ title: 'Restroom', subtitle: '', latitude: 40.64, longitude: -73.78, indoor: true, facility: true })
     describeIndoorPlaces(m, (p) => `Level ${String(p.floor_id).slice(1)}`)
     expect(indoorPlaceAt(m, box)?.subtitle).toBe('Level 2')
     map.hits = [hit({ class: 'other' }), hit({ shape_type: 'gate', name: 'B22' })]

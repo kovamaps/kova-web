@@ -18,21 +18,24 @@ export function standardConfig(dark: boolean, satellite = false): Record<string,
   }
 }
 
-const flattened = new WeakSet<GLMap>()
+const planOver = new WeakSet<GLMap>()
 
-/** The Standard style's settings for this map, with its 3D objects flat while a floor plan shows
- *  (they would stand over it). */
+/** The Standard style's settings for this map. While a floor plan shows, its 3D objects lie flat (they
+ *  would stand over it) and its place names go: they are every floor's at once, over the plan's own. */
 export function configFor(map: GLMap, dark: boolean, satellite = false): Record<string, unknown> {
   const config = standardConfig(dark, satellite)
-  return flattened.has(map) && !satellite ? { ...config, show3dObjects: false } : config
+  if (!planOver.has(map)) return config
+  return { ...config, showPointOfInterestLabels: false, ...(satellite ? {} : { show3dObjects: false }) }
 }
 
-/** Lays the map's 3D objects flat, or stands them up again. Remembered for the next style load. */
-export function setFlattened(map: GLMap, on: boolean) {
-  if (flattened.has(map) === on) return
-  if (on) flattened.add(map)
-  else flattened.delete(map)
-  try { if (isStandard(map) && map.getConfigProperty('basemap', 'show3dObjects') != null) map.setConfigProperty('basemap', 'show3dObjects', !on) } catch { /* style loading; style.load applies it */ }
+/** Clears the base map for a floor plan, or puts it back. Remembered for the next style load. */
+export function setPlanOver(map: GLMap, on: boolean) {
+  if (planOver.has(map) === on) return
+  if (on) planOver.add(map)
+  else planOver.delete(map)
+  for (const key of ['show3dObjects', 'showPointOfInterestLabels']) {
+    try { if (isStandard(map) && map.getConfigProperty('basemap', key) != null) map.setConfigProperty('basemap', key, !on) } catch { /* style loading; style.load applies it */ }
+  }
 }
 
 /** True when the loaded style imports Mapbox Standard (its layers live inside the import). */

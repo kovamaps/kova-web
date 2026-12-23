@@ -80,8 +80,12 @@ describe('places with no business to look up', () => {
   const JFK = BUNDLED_VENUES.find((v) => v.shortName === 'JFK')!
   const amenity = (title: string, more = {}) => isIndoorAmenity({ title, latitude: JFK.latitude, longitude: JFK.longitude, ...more }, BUNDLED_VENUES)
   it('are an airport\'s gates, restrooms, lifts and stairs', () => {
-    for (const title of ['Restroom', 'Stairs', 'Gate 7', 'Gate B22', 'Gate B18A', 'Gate A1/A2', 'Gate 31 A,B,C,D']) expect(amenity(title), title).toBe(true)
-    for (const title of ['Gate City Bank', 'Elevator Bar', 'Hudson']) expect(amenity(title, { indoor: true }), title).toBe(false)
+    for (const title of ['Restroom', 'Stairs', 'Gate 7', 'Gate B22', 'Gate B18A', 'Gate A1/A2', 'Gate 31 A,B,C,D', 'ATM', 'AED', 'Carousel 12', 'Oversize Baggage', 'Baggage Claim Area', 'Security', "Women's Restroom", 'Delta Air Lines Check-In', 'Check-In Aisle H', 'JetBlue Airways Baggage Service Office', 'Wheelchair Lift', 'PPE Vending Machine']) expect(amenity(title), title).toBe(true)
+    for (const title of ['Gate City Bank', 'Elevator Bar', 'Hudson', 'Security Bank', 'Information Desk Café', 'Carousel Toys']) expect(amenity(title, { indoor: true }), title).toBe(false)
+  })
+  it('are what the plan says they are, whatever the name', () => {
+    expect(amenity('Observation Deck', { facility: true })).toBe(true)
+    expect(amenity('Security', { facility: false })).toBe(false)
   })
   it('do not include one of the same name in town, unless the plan opened it', () => {
     expect(amenity('Elevator', { latitude: 40.75, longitude: -73.99 })).toBe(false)

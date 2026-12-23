@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addPlanLabels, airportRows, categoriesIn, directoryGroups, floorsLabel, loadAirport, matchesQuery, nameKey, ownerOf, subtitleOf, terminalDesignation, terminalsIn, type AirportData, type AirportPlace, type DirectoryItem, type PlanLabel } from './airportDirectory'
+import { addPlanLabels, airportRows, categoriesIn, directoryGroups, floorsLabel, isFacilityRow, labelsFor, loadAirport, matchesQuery, nameKey, ownerOf, subtitleOf, terminalDesignation, terminalsIn, type AirportData, type AirportPlace, type DirectoryItem, type PlanLabel } from './airportDirectory'
 
 const m = 1 / 111_320
 const at = (x: number, y = 0) => ({ latitude: y * m, longitude: x * m })
@@ -58,6 +58,23 @@ describe('joining the plan\'s labels to the mapped places', () => {
     expect(addPlanLabels(known, [label('Hudson', 'shops', 4, '1')])).toBe(known)
     expect(addPlanLabels(known, [label('Hudson', 'shops', 90, '1')])).toHaveLength(2)
     expect(addPlanLabels(known, [label('Hudson', 'shops', 0, '2')])).toHaveLength(2)
+  })
+})
+
+describe('a row\'s labels on the plan', () => {
+  const row = (p: AirportPlace) => airportRows(data(p), [])[0]
+  it('are those of its name within reach, on any floor', () => {
+    const labels = [label('Hudson', 'shops', 10, '1'), label('Hudson', 'shops', 30, '3'), label('Hudson', 'shops', 200, '2'), label('Dunkin', 'food', 0, '1')]
+    expect(labelsFor(row(place('a', 'Hudson', 'shops', 0)), labels).map((l) => l.label.floorId)).toEqual(['f1', 'f3'])
+  })
+  it('match a shared stand by either gate, farther off, and never a stop outside', () => {
+    expect(labelsFor(row(place('g', 'A1/A2', 'gates', 0)), [label('A2', 'gates', 100, '2'), label('A2', 'shops', 0, '1')])).toHaveLength(1)
+    expect(labelsFor(row(place('t', 'Terminal 4', 'transit', 0)), [label('Terminal 4', 'shops', 0, '1')])).toEqual([])
+  })
+  it('say what has a business to look up', () => {
+    expect(['gates', 'restrooms', 'food', 'lounges'].map((c) => isFacilityRow(row(place('x', 'X', c as AirportPlace['category'], 0))))).toEqual([true, true, false, false])
+    expect(isFacilityRow(row(place('x', 'ATM', 'services', 0, { kind: 'atm' })))).toBe(true)
+    expect(isFacilityRow({ ...row(place('x', 'X', 'services', 0)), facility: true })).toBe(true)
   })
 })
 

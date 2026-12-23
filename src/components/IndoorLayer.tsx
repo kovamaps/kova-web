@@ -1,16 +1,16 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
-import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
+import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, canHaveLabel, inRing, isFacilityRow, labelsFor, loadAirport, ownerOf, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
+import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView, type LabelMatch } from '../lib/airportFloors'
 import { INDOOR_MIN_ZOOM, cellsIn, levelLabel, loadCell, mergeCells } from '../lib/indoor'
 import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
-  DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILE_MIN_ZOOM, directoryCategory, isDirectoryPlace, metresBetween, parseFloor, parseStructure, uniqueById,
+  DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILE_MIN_ZOOM, directoryCategory, isDirectoryPlace, isFacility, metresBetween, parseFloor, parseStructure, uniqueById,
   type DirectoryCategory, type IndoorFloor, type IndoorStructure,
 } from '../lib/mapboxIndoor'
-import { ensureStreetsProbe, isStandard, setFlattened } from '../lib/mapStyle'
+import { ensureStreetsProbe, isStandard, setPlanOver } from '../lib/mapStyle'
 import type { Place } from '../lib/types'
-import { samePlaces, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
+import { samePlaces, syncStreetPlaceLabels, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
 import { airportFromStructureName, browseName, loadVenues, storedVenues, venueKeeping, type Venue } from '../lib/venues'
 import { IndoorDirectory } from './IndoorDirectory'
 import { IndoorFloorPicker, type FloorChoice } from './IndoorFloorPicker'
@@ -24,6 +24,8 @@ interface Props {
   left: number
   /** Tower's place_labels switch: name a plan-less venue's places on the map. */
   placeLabels?: boolean
+  /** The base map is satellite: streets carry no place names of ours. */
+  satellite?: boolean
   /** A place, search or route is open: the directory's marker gives way to it. */
   busy?: boolean
   /** Opens the place card, for the directory's marker. */
@@ -82,10 +84,37 @@ function planLabels(map: MapboxMap, floors: IndoorFloor[]): PlanLabel[] {
     if (f.geometry.type !== 'Point' || !isDirectoryPlace(p)) continue
     const floor = byId.get(String(p.floor_id))
     const [longitude, latitude] = f.geometry.coordinates as [number, number]
-    out.push({ name: String(p.name).trim(), category: directoryCategory(p), latitude, longitude, floorId: typeof p.floor_id === 'string' && p.floor_id ? p.floor_id : undefined, floorName: floor && floorName(floor) })
+    out.push({ name: String(p.name).trim(), category: directoryCategory(p), latitude, longitude, floorId: typeof p.floor_id === 'string' && p.floor_id ? p.floor_id : undefined, floorName: floor && floorName(floor), facility: isFacility(p) })
   }
   return out
 }
+
+/** A building's walls in the loaded tiles, cut at tile edges. */
+interface Walls { id: string; ring: [number, number][]; west: number; south: number; east: number; north: number }
+function wallsIn(map: MapboxMap): Walls[] {
+  const out: Walls[] = []
+  for (const f of map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure' })) {
+    const id = f.properties?.id
+    const parts = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : []
+    if (typeof id !== 'string') continue
+    for (const [outer] of parts) {
+      const ring = outer as [number, number][]
+      const xs = ring.map((c) => c[0]), ys = ring.map((c) => c[1])
+      out.push({ id, ring, west: Math.min(...xs), east: Math.max(...xs), south: Math.min(...ys), north: Math.max(...ys) })
+    }
+  }
+  return out
+}
+/** Whether any building is on screen: a plan loads with the tiles for a mile around, and the streets
+ *  next to an airport keep their own names and buildings. */
+function anyInView(map: MapboxMap, walls: Walls[]): boolean {
+  const b = map.getBounds()
+  return !!b && walls.some((w) => w.west < b.getEast() && w.east > b.getWest() && w.south < b.getNorth() && w.north > b.getSouth())
+}
+
+/** The plan's labels for a row, as the floors model takes them. */
+const labelMatches = (map: MapboxMap, item: DirectoryItem, floors: IndoorFloor[]): LabelMatch[] =>
+  labelsFor(item, planLabels(map, floors)).flatMap(({ label, metres }) => (label.floorId ? [{ floorId: label.floorId, metres }] : []))
 
 /** The picked row, marked where the camera lands: its name over a pin, so a place with no mapped
  *  floor (and so no label on the plan) is still found. */
@@ -108,7 +137,7 @@ function pickMarker(item: DirectoryItem, onClick: () => void): HTMLElement {
  * OpenStreetMap plans inside stations and malls, a floor button for the building under the
  * camera, and a Browse button that opens the venue's directory.
  */
-export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy = false, onOpenPlace }: Props) {
+export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, satellite = false, busy = false, onOpenPlace }: Props) {
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([])
   const [level, setLevel] = useState(0)
   const [venues, setVenues] = useState<Venue[]>(storedVenues)
@@ -116,15 +145,20 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
   /** Zoomed in far enough for indoor tiles to exist, and far enough for the plan to be seen. */
   const [near, setNear] = useState(false)
   const [planOn, setPlanOn] = useState(false)
+  /** A building with a plan is on screen. */
+  const [inView, setInView] = useState(false)
   const [view, setView] = useState<FloorView>(NO_FLOORS)
   const [hasFloors, setHasFloors] = useState(false)
   const [center, setCenter] = useState<Center | null>(null)
   const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState<{ item: DirectoryItem; subtitle: string } | null>(null)
+  const [picked, setPicked] = useState<DirectoryItem | null>(null)
 
   const model = useRef<AirportFloors>(null!)
   model.current ??= new AirportFloors()
   const layers = useRef<AirportLayers | null>(null)
+  const walls = useRef<Walls[]>([])
+  /** The row last picked, while the plan's label for it may still load. */
+  const sought = useRef<DirectoryItem | null>(null)
   const live = useRef({ enabled, dark, venues })
   live.current = { enabled, dark, venues }
 
@@ -148,6 +182,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
       const at = { latitude: c.lat, longitude: c.lng }
       setNear((was) => zoom >= (was ? INDOOR_TILE_MIN_ZOOM - 0.2 : INDOOR_TILE_MIN_ZOOM))
       setPlanOn((was) => planShown(zoom, was))
+      setInView(anyInView(map, walls.current))
       setView(model.current.move(at))
       // The venue under the camera, or, zoomed in, the nearest one on screen: opening a place shifts
       // the camera to clear the side panel, which can leave a small venue off-centre.
@@ -190,7 +225,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     const read = () => {
       clearTimeout(timer)
       timer = undefined
-      if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) return take([], [])
+      if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) { walls.current = []; setInView(false); return take([], []) }
       // A tapped row waits up to 15 s for its building: let the clock run even when nothing loads.
       setView(model.current.move({ latitude: map.getCenter().lat, longitude: map.getCenter().lng }))
       try {
@@ -199,9 +234,15 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
           const p = f.properties
           if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name) names.set(p.id, p.name)
         }
+        walls.current = wallsIn(map)
+        setInView(anyInView(map, walls.current))
         const floors = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_floor_metadata' }).map((f) => parseFloor(f.properties)).filter((f): f is IndoorFloor => !!f))
         const structures = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure_metadata' }).map((f) => parseStructure(f.properties, names)).filter((s): s is IndoorStructure => !!s))
+        const terminals = new Set(structures.filter((s) => !/parking/i.test(s.name)).map((s) => s.id))
+        // A car park counts only when nothing else is near (structureNear), even from inside it.
+        model.current.setOutlines((p) => walls.current.find((w) => terminals.has(w.id) && inRing(p, w.ring))?.id ?? null)
         take(floors.sort((a, b) => a.id.localeCompare(b.id)), structures.sort((a, b) => a.id.localeCompare(b.id)))
+        if (model.current.wanted && sought.current) setView(model.current.found(labelMatches(map, sought.current, floors)))
       } catch { /* style mid-reload; the next event reads again */ }
     }
     // Tiles arrive one by one. Mid-load a terminal's tile can be missing for a moment, so once
@@ -310,13 +351,17 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     } catch { /* style reloading; setup applies the current floors */ }
   }, [map, view.visible, enabled])
 
-  // 3D buildings stand over the plan and hide it, so they lie flat while it shows.
-  const flat = airportShowing && planOn
+  // Over the plan, the map's 3D buildings would hide it, and its own place names (every floor's at
+  // once) would double the plan's. Both give way while it shows.
+  const planVisible = airportShowing && planOn && inView
   useEffect(() => {
     if (!map) return
-    setFlattened(map, flat)
-    return () => setFlattened(map, false)
-  }, [map, flat])
+    const names = (on: boolean) => { try { syncStreetPlaceLabels(map, on && placeLabels && !satellite, dark) } catch { /* style mid-reload; MapView puts them back, then this runs again */ } }
+    const apply = () => { setPlanOver(map, planVisible); names(!planVisible) }
+    apply()
+    map.on('style.load', apply)
+    return () => { map.off('style.load', apply); if (planVisible) { setPlanOver(map, false); names(true) } }
+  }, [map, planVisible, placeLabels, satellite, dark])
 
   // Push the OpenStreetMap features for the active floor (footprints always shown).
   useEffect(() => {
@@ -451,32 +496,40 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
   const pick = useCallback((item: DirectoryItem) => {
     if (!map) return
     if (item.level !== undefined) setLevel(item.level)
+    sought.current = item
+    let labels: LabelMatch[] = []
+    try { if (sourceIn(map, INDOOR_SOURCE)) labels = labelMatches(map, item, model.current.allFloors) } catch { /* style mid-reload; asked again as tiles load */ }
     setView(model.current.focus({
-      latitude: item.latitude, longitude: item.longitude, floorId: item.floorId, floors: item.floors,
+      latitude: item.latitude, longitude: item.longitude, floorId: item.floorId, floors: item.floors, labelled: isAirport && canHaveLabel(item.category),
       belongs: (s) => (item.terminal ? terminalOf(s, data) === item.terminal : metresBetween(s, item) <= 700),
-    }))
+    }, undefined, labels))
     setOpen(false)
-    setPicked({ item, subtitle: where(item.terminal, item.floorLabel) })
+    setPicked(item)
     const c = map.getCenter()
     const far = metresBetween({ latitude: c.lat, longitude: c.lng }, item) > 500
     // Across the airport the camera rises and lands; next door it glides.
     map[far ? 'flyTo' : 'easeTo']({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), item.category === 'parking' ? 17 : 18), duration: far ? 1200 : 600 })
-  }, [map, data, where])
+  }, [map, data, isAirport])
 
   // ---------- the picked row's marker
   const openPlace = useRef(onOpenPlace)
   openPlace.current = onOpenPlace
+  const whereNow = useRef(where)
+  whereNow.current = where
   useEffect(() => {
     if (!map || !picked) return
-    const { item, subtitle } = picked
+    const item = picked
     // Only this pick: with reduced motion the next one's camera move arrives before its marker does.
     const clear = () => setPicked((cur) => (cur === picked ? null : cur))
     const el = pickMarker(item, () => {
       clear()
       const title = item.category === 'gates' && !/^gate /i.test(item.name) ? `Gate ${item.name}` : item.name
-      openPlace.current?.({ title, subtitle, latitude: item.latitude, longitude: item.longitude, indoor: true })
+      // The floor the plan turned out to have it on, over the directory's own number for it.
+      const floor = model.current.allFloors.find((f) => f.id === model.current.settled)
+      openPlace.current?.({ title, subtitle: whereNow.current(item.terminal, floor ? `Level ${floorName(floor)}` : item.floorLabel), latitude: item.latitude, longitude: item.longitude, indoor: true, facility: isFacilityRow(item) })
     })
     const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([item.longitude, item.latitude]).addTo(map)
+    el.setAttribute('role', 'button') // Mapbox's marker calls every element an image
     let state: 'coming' | 'there' = 'coming'
     const follow = (moving: boolean) => {
       const c = map.getCenter()
@@ -512,13 +565,14 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
     ? view.floors.map((f) => ({ id: f.id, label: floorName(f), purpose: f.description.trim() || undefined }))
     : [...levels].reverse().map((l) => ({ id: String(l), label: levelLabel(l) })), [airportShowing, view.floors, levels])
   const chosen = airportShowing ? view.floors.find((f) => view.shown && floorName(f) === floorName(view.shown))?.id : String(active)
-  const showPicker = choices.length >= 2 && (airportShowing ? planOn && !!view.structure : true)
+  const showPicker = choices.length >= 2 && (airportShowing ? planVisible && !!view.structure : true)
   const pickFloor = useCallback((id: string) => {
+    const { settled } = model.current
     if (airportShowing) setView(model.current.pick(id))
     else setLevel(Number(id))
     // A picked place's marker doesn't stand on another floor.
     const floors = model.current.allFloors
-    setPicked((cur) => (cur && !(airportShowing ? mayBeOn(cur.item, id, floors) : (cur.item.level ?? Number(id)) === Number(id)) ? null : cur))
+    setPicked((cur) => (cur && !(airportShowing ? mayBeOn(settled ? { floorId: settled } : cur, id, floors) : (cur.level ?? Number(id)) === Number(id)) ? null : cur))
   }, [airportShowing])
   const close = useCallback(() => {
     setOpen(false)
@@ -528,7 +582,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, busy
 
   if (!enabled) return null
   const { shown } = view
-  const line = airportShowing && planOn && structureName && shown
+  const line = planVisible && structureName && shown
     ? [currentTerminal ?? browseName(structureName), `Level ${floorName(shown)}`, shown.description.trim()].filter(Boolean).join(' · ') : undefined
   const osmDate = data ? new Date(data.osmBase).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }) : ''
   const footer = isAirport

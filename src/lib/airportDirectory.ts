@@ -149,6 +149,8 @@ export interface DirectoryItem {
   floors?: number[]
   /** OpenStreetMap level to switch to, for stations and malls. */
   level?: number
+  /** From a plan label: part of the building, not a business (isFacility). */
+  facility?: boolean
 }
 
 /** A named label on Mapbox's floor plan. */
@@ -160,10 +162,33 @@ export interface PlanLabel {
   floorId?: string
   /** The floor button's text for that floor; absent until the floor has loaded. */
   floorName?: string
+  facility?: boolean
 }
 
 export function floorsLabel(floors: number[] | undefined): string {
   return floors?.length ? 'Level ' + floors.map((f) => (f < 0 ? `B${-f}` : String(f))).join(', ') : ''
+}
+
+/** Rows that are part of the building, with no business to look up. */
+const FACILITIES = new Set<DirectoryCategory>(['gates', 'checkin', 'security', 'baggage', 'restrooms', 'info'])
+export const isFacilityRow = (i: DirectoryItem): boolean => i.facility ?? (FACILITIES.has(i.category) || ['atm', 'dog_toilet'].includes(i.kind ?? ''))
+
+/** The names a row's label can have: "A1/A2" is one stand with two gates, and answers to either. */
+const labelNames = (r: { name: string; category: DirectoryCategory }) => new Set((r.category === 'gates' ? r.name.split('/') : [r.name]).map(nameKey))
+/** Gates are labelled at the door by one and at the stand by the other. */
+const labelReach = (c: DirectoryCategory) => (c === 'gates' ? 150 : 60)
+/** A stop or curb outside isn't the shop or gate of its name inside. */
+export const canHaveLabel = (c: DirectoryCategory) => c !== 'transit' && c !== 'ground' && c !== 'parking'
+
+/** The plan's labels that can stand for a row, on whatever floor. */
+export function labelsFor(row: DirectoryItem, labels: PlanLabel[]): { label: PlanLabel; metres: number }[] {
+  if (!canHaveLabel(row.category)) return []
+  const names = labelNames(row)
+  return labels.flatMap((label) => {
+    if ((label.category === 'gates') !== (row.category === 'gates') || !names.has(nameKey(label.name))) return []
+    const metres = metresBetween(row, label)
+    return metres < labelReach(row.category) ? [{ label, metres }] : []
+  })
 }
 
 /** Adds labels just read to the ones already known. Labels load with the tiles, so a list built from
@@ -201,19 +226,15 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
   }))
   const byName = new Map<string, DirectoryItem[]>()
   for (const r of rows) {
-    // A stop or curb outside isn't the shop or gate of its name inside.
-    if (r.category === 'transit' || r.category === 'ground' || r.category === 'parking') continue
-    // "A1/A2" is one stand with two gates: it answers to either.
-    const names = r.category === 'gates' ? r.name.split('/') : [r.name]
-    for (const k of new Set(names.map(nameKey))) byName.set(k, [...(byName.get(k) ?? []), r])
+    if (!canHaveLabel(r.category)) continue
+    for (const k of labelNames(r)) byName.set(k, [...(byName.get(k) ?? []), r])
   }
   const pairs: { label: PlanLabel; row: DirectoryItem; metres: number }[] = []
   for (const label of labels) {
     for (const row of byName.get(nameKey(label.name)) ?? []) {
       if ((row.category === 'gates') !== (label.category === 'gates')) continue
       const metres = metresBetween(row, label)
-      // Gates are labelled at the door by one and at the stand by the other.
-      if (metres < (label.category === 'gates' ? 150 : 60)) pairs.push({ label, row, metres })
+      if (metres < labelReach(label.category)) pairs.push({ label, row, metres })
     }
   }
   pairs.sort((a, b) => a.metres - b.metres)
@@ -235,7 +256,7 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
       key: `plan:${label.name}|${label.floorId ?? ''}|${label.latitude.toFixed(5)},${label.longitude.toFixed(5)}`,
       name: label.category === 'gates' && /^\d+$/.test(label.name) ? `Gate ${label.name}` : label.name,
       category: label.category, floorLabel: label.floorName ? `Level ${label.floorName}` : '',
-      latitude: label.latitude, longitude: label.longitude, floorId: label.floorId,
+      latitude: label.latitude, longitude: label.longitude, floorId: label.floorId, facility: label.facility,
       terminal: (data && ownerOf(label, data.outlines)) || undefined,
     }
     rows.push(row)

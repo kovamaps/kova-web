@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directoryCategory, floorsOf, indoorName, isDirectoryPlace, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
+import { KIND_RULES, directoryCategory, floorsOf, indoorKind, indoorName, isDirectoryPlace, isFacility, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
 import { BUNDLED_VENUES, airportFromStructureName, browseName, mergeVenues, parseVenueRows, venueAt } from './venues'
 
 const floor = (id: string, structure: string, z: number, isDefault = false, extra: Partial<IndoorFloor> = {}): IndoorFloor => ({
@@ -16,12 +16,18 @@ describe('Mapbox indoor floors', () => {
   ]
 
   it('shows every default floor when nothing is chosen', () => {
-    expect(visibleFloorIds(floors, null)).toEqual(['b-1', 't4-1', 't5-1'])
-    expect(visibleFloorIds(floors, 'missing')).toEqual(['b-1', 't4-1', 't5-1'])
+    expect(visibleFloorIds(floors, [])).toEqual(['b-1', 't4-1', 't5-1'])
+    expect(visibleFloorIds(floors, [['missing']])).toEqual(['b-1', 't4-1', 't5-1'])
   })
 
   it('a chosen floor brings its connected floors and replaces those buildings only', () => {
-    expect(visibleFloorIds(floors, 't4-2')).toEqual(['b-2', 't4-2', 't5-1'])
+    expect(visibleFloorIds(floors, [['t4-2', 'b-2']])).toEqual(['b-2', 't4-2', 't5-1'])
+  })
+
+  it('leaves each building on the last pick that reached it, loaded or not', () => {
+    expect(visibleFloorIds(floors, [['b-1'], ['t4-2', 'b-2']])).toEqual(['b-1', 't4-2', 't5-1'])
+    // Terminal 4's tiles have gone: the floor it brought B to stays.
+    expect(visibleFloorIds(floors.slice(2), [['t4-2', 'b-2']])).toEqual(['b-2', 't5-1'])
   })
 
   it('parses tile properties, splitting id lists on semicolons', () => {
@@ -105,4 +111,33 @@ describe('unnamed amenities and airport kinds', () => {
     expect(directoryCategory({ class: 'services', name: 'Delta Sky Club' })).toBe('lounges')
     expect(directoryCategory({ class: 'venue_services', type: 'restrooms' })).toBe('restrooms')
   })
+  // As the tiles have them (JFK, LGA and EWR, December 2026).
+  it.each([
+    ['checkin', { shape_type: 'occupant', class: 'travel', type: 'ticketing', name: 'Delta Air Lines Check-In' }],
+    ['checkin', { shape_type: 'occupant', class: 'travel', type: 'ticketing', name: 'United Airlines Polaris/Premier 1K Check-In' }],
+    ['lounge', { shape_type: 'occupant', class: 'travel', type: 'airport_lounges', name: 'Art & Lounge' }],
+    ['baggage', { shape_type: 'occupant', class: 'travel', type: 'airline_services', name: 'Iberia Baggage Services' }],
+    ['baggage', { shape_type: 'area', class: 'baggage_claim_area', type: 'baggage_claim_area', name: 'Baggage Claim Area' }],
+    ['security', { shape_type: 'area', class: 'security', type: 'security', name: 'Security' }],
+    ['taxi', { shape_type: 'occupant', class: 'transportation', type: 'taxi_services', name: 'Taxi' }],
+    ['bus', { shape_type: 'poi', class: 'shuttle', type: 'shuttle', name: 'Shuttle' }],
+    ['rail', { shape_type: 'room', class: 'train_station', type: 'train_station', name: 'AirTrain' }],
+    ['lodging', { shape_type: 'occupant', class: 'travel', type: 'lodging', name: 'TWA Hotel' }],
+    ['money', { shape_type: 'poi', class: 'venue_services', type: 'atm', name: 'ATM' }],
+    ['service', { shape_type: 'occupant', class: 'services', type: 'services', name: 'Smarte Carte' }],
+  ])('knows %s from the class, type and name together', (kind, p) => expect(indoorKind(p)).toBe(kind))
+  it('lists checkpoints and claim halls, but not the way out or the lifts', () => {
+    const security = { shape_type: 'area', class: 'security', type: 'security' }
+    expect(isDirectoryPlace({ ...security, name: 'Security' })).toBe(true)
+    expect(isDirectoryPlace({ ...security, name: 'SecurityZoneExit' })).toBe(false)
+    expect(isDirectoryPlace({ shape_type: 'poi', class: 'connector', type: 'wheelchairlift', name: 'Wheelchairlift' })).toBe(false)
+    expect(indoorName({ type: 'wheelchairlift', name: 'Wheelchairlift' })).toBe('Wheelchair Lift')
+  })
+  it('looks up businesses only', () => {
+    const is = (cls: string, type: string, more = {}) => isFacility({ class: cls, type, ...more })
+    for (const [c, t] of [['venue_services', 'restrooms'], ['connector', 'elevator'], ['security', 'security'], ['travel', 'baggage_carousels'], ['travel', 'ticketing'], ['venue_services', 'atm'], ['healthcare', 'healthcare']]) expect(is(c, t), t).toBe(true)
+    expect(is('travel', 'gates', { shape_type: 'gate' })).toBe(true)
+    for (const [c, t] of [['restaurants', 'bar'], ['retail', 'retail'], ['travel', 'airport_lounges'], ['travel', 'lodging'], ['services', 'salons_and_spas']]) expect(is(c, t), t).toBe(false)
+  })
+  it('has one rule per kind', () => expect(new Set(KIND_RULES.map((r) => r[0])).size).toBe(KIND_RULES.length))
 })

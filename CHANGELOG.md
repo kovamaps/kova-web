@@ -7,6 +7,13 @@
   - **Smoother floors:** plans fade in as you zoom, floors crossfade, and the floor button opens into a column that names each floor ("Level 2 · Gates Level"). It shows only while a plan can be seen, and each terminal keeps the floor you chose.
   - **Clearer plans:** yellow gate signs, icons for food, shops, security and restrooms that appear as you zoom, and 3D buildings no longer cover the plan. Unnamed restrooms, lifts, escalators and stairs can be tapped; they and gates are never looked up at Google.
   - LaGuardia and Newark reach far enough to include every terminal, and Browse no longer switches off at an airport's edge.
+  - **Fixed after running it on real Mapbox tiles:**
+    - A gate or shop picked in Browse opens the floor Mapbox draws it on, found by the plan's own label. Newark's "M" and LaGuardia's "3A" no longer count as floors 2 and 3, and gates OpenStreetMap has no floor for (all of LaGuardia's) open on theirs.
+    - A floor you pick stays as you pan: the terminals it connects to keep it too, instead of dropping to their first floor when you reach them.
+    - Checkpoints and baggage claim halls are on the plan and in Browse. Lounges, check-in, taxis, shuttles, baggage offices, ATMs and first aid have their own badges and groups; they were all trains or grey dots.
+    - The map's own place names, which are every floor's at once, go while a plan shows, and come back in the streets beside an airport, as do 3D buildings.
+    - A place tapped under its card, or at the edge, glides clear of it with the zoom kept. Checkpoints, ATMs, carousels and check-in desks join gates and restrooms in opening a plain card with no Google lookup.
+    - All of a terminal's floors fit the open list on a phone, and the Mapbox logo is no longer covered by Browse or a card.
   - Sources, rebuild steps and known gaps: `docs/INDOOR.md`.
 - **Cameras, traffic and venue places collect more:**
   - Speed cameras whose `enforcement` holds several values (`maxspeed;traffic_signals`) were dropped; the first known value now decides the kind. Toll gantries drawn as ways are fetched and shown at their centre.

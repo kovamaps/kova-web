@@ -74,6 +74,9 @@ function usePrefersDark() {
   return dark
 }
 
+/** Close enough to see a place; inside an airport, close enough for its floor plan. */
+const placeZoom = (place: Place) => (place.indoor || isIndoorAmenity(place) ? 18 : 16)
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [snapshot, setSnapshot] = useState<Snapshot>(() => loadLocal())
@@ -102,8 +105,9 @@ export default function App() {
   const [camera, setCamera] = useState<{ bounds: Bounds; center: { latitude: number; longitude: number }; zoom: number } | null>(null)
   const [flyTo, setFlyTo] = useState<{ latitude: number; longitude: number; zoom?: number } | null>(() => {
     const v = viewFromURL()
-    return v.kind === 'place' ? { latitude: v.place.latitude, longitude: v.place.longitude, zoom: 16 } : null
+    return v.kind === 'place' ? { latitude: v.place.latitude, longitude: v.place.longitude, zoom: placeZoom(v.place) } : null
   })
+  const [reveal, setReveal] = useState<Place | null>(null)
   const [fitTo, setFitTo] = useState<Bounds | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [mapInstance, setMapInstance] = useState<MapboxMap | null>(null)
@@ -236,7 +240,9 @@ export default function App() {
     setCollapsed(false)
     setView({ kind: 'place', place, back: opts.back })
     setQuery(place.title)
-    if (opts.fly !== false) setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 })
+    // A place tapped on the map stays where it is, moved only from under its card.
+    if (opts.fly === false) setReveal(place)
+    else setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: placeZoom(place) })
     // A restroom or a gate isn't somewhere to search for again.
     if (!isIndoorAmenity(place)) addRecent(place)
   }, [addRecent])
@@ -433,6 +439,7 @@ export default function App() {
         reports={showReports ? reports : []}
         currentUserID={user?.id ?? null}
         flyTo={flyTo}
+        reveal={reveal}
         fitTo={fitTo}
         leftInset={leftInset}
         onSelectRoute={setSelectedRoute}
@@ -451,7 +458,7 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} busy={view.kind !== 'home'} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} busy={view.kind !== 'home'} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
       </MapBoundary>
 
