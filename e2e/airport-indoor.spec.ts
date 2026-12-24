@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// Newark's gates are on a floor the tiles call "M" (L2M on the button), which OpenStreetMap doesn't know: only the plan's own
+// Newark's gates are on a floor the tiles call "M" (the mezzanine), which OpenStreetMap doesn't know: only the plan's own
 // label for the gate says so. Needs live Mapbox tiles, as the other airport tests do.
 test('a gate picked in Browse opens on the floor the plan has it on', async ({ page }) => {
   const lookups: string[] = []
@@ -14,11 +14,11 @@ test('a gate picked in Browse opens on the floor the plan has it on', async ({ p
   const directory = page.getByRole('region', { name: /Newark Liberty/ })
   await directory.getByRole('searchbox').fill('gate b45')
   await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
-  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor L2M, .*Terminal B/, { timeout: 30_000 })
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
   // The card for it says the plan's floor and asks Google nothing.
   await page.getByRole('button', { name: 'B45, show details' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gate B45')
-  await expect(page.getByText('EWR Terminal B, Level 2M')).toBeVisible()
+  await expect(page.getByText('EWR Terminal B, Mezzanine')).toBeVisible()
   expect(lookups).toEqual([])
   // A phone's card takes the bottom of the screen, Browse's place with it.
   if (page.viewportSize()!.width < 760) await expect(page.locator('.indoor-browse')).toBeHidden()
@@ -50,7 +50,7 @@ test('a place picked beside an open card lands clear of it', async ({ page }) =>
   await directory.getByRole('button', { name: /^\S*\s*B45/ }).click()
   // The pin's foot stands in the exact middle of the map beside the card, once the plan has its spot.
   const marker = page.getByRole('button', { name: 'B45, show details' })
-  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor L2M, .*Terminal B/, { timeout: 30_000 })
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
   await expect.poll(async () => {
     const [pin, card] = await Promise.all([marker.boundingBox(), page.locator('.side-panel').boundingBox()])
     if (!pin || !card) return null
@@ -58,7 +58,7 @@ test('a place picked beside an open card lands clear of it', async ({ page }) =>
     return Math.max(Math.abs(pin.x + pin.width / 2 - (cardEnd + 1000) / 2), Math.abs(pin.y + pin.height - 400))
   }, { timeout: 10_000 }).toBeLessThanOrEqual(1)
   await marker.click()
-  await expect(page.getByText('EWR Terminal B, Level 2M')).toBeVisible()
+  await expect(page.getByText('EWR Terminal B, Mezzanine')).toBeVisible()
 })
 
 test('on a short landscape phone a tapped place moves out from under its card', async ({ page }) => {
@@ -72,7 +72,7 @@ test('on a short landscape phone a tapped place moves out from under its card', 
   await directory.getByRole('searchbox').fill('gate b45')
   // The list has hardly any height here, so the row is chosen from the keyboard.
   await directory.getByRole('button', { name: /^\S*\s*B45/ }).press('Enter')
-  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor L2M, .*Terminal B/, { timeout: 30_000 })
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /^Floor M, .*Terminal B/, { timeout: 30_000 })
   const footAt = (marker: Locator, x: number, y: number) => expect.poll(async () => {
     const pin = await marker.boundingBox()
     return pin && Math.max(Math.abs(pin.x + pin.width / 2 - x), Math.abs(pin.y + pin.height - y))
@@ -138,7 +138,7 @@ test('every floor of Newark Terminal C is named one way', async ({ page }) => {
   test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
   await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /EWR Terminal C/, { timeout: 30_000 })
   await page.locator('.floor-button').click()
-  await expect(page.locator('.floor-list button')).toHaveText(['L4', 'L3', 'L2M', 'L2', 'L1'])
-  await page.getByRole('radio', { name: /^Floor L2M/ }).click()
-  await expect(page.locator('.floor-button')).toHaveText('L2M')
+  await expect(page.locator('.floor-list button')).toHaveText(['L4', 'L3', 'M', 'L2', 'L1'])
+  await page.getByRole('radio', { name: /^Floor M\b/ }).click()
+  await expect(page.locator('.floor-button')).toHaveText('M')
 })

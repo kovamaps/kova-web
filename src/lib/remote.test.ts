@@ -116,6 +116,18 @@ describe('reportClient', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('reads the camera switches: off only when told, from either place', async () => {
+    const { parseConfig, allows, CONFIG_KEYS } = await import('./remote')
+    const on = (rows: unknown[]) => { const c = parseConfig(rows)!; return [allows(c, 'mapCameras'), c.features.tollTrafficCameras] }
+    expect(on([])).toEqual([true, true])
+    expect(on([{ key: 'features', value: { map_cameras: 'no' } }])).toEqual([true, true])
+    expect(on([{ key: 'features', value: { map_cameras: false } }])).toEqual([false, true])
+    expect(on([{ key: 'platform_overrides', value: { web: { features: { toll_traffic_cameras: false } } } }])).toEqual([true, false])
+    // The live cameras ask no Kova server, so maintenance doesn't turn them off here.
+    expect(on([{ key: 'maintenance', value: { enabled: true } }])).toEqual([false, true])
+    expect(CONFIG_KEYS).toEqual(expect.arrayContaining(['features.map_cameras', 'features.toll_traffic_cameras']))
+  })
+
   it('sends the report_client body plus the UTC offset, and nothing else', async () => {
     const { reportClient, CONFIG_KEYS, utcOffsetMinutes } = await import('./remote')
     serve()

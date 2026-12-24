@@ -6,11 +6,11 @@ import { ROW, STOPS, STOP_ICON } from './transitIcons'
 import type { CityEntry } from './transitCities'
 
 type Exp = ExpressionSpecification
-export const CITY_LINES = 'kova-city-lines', CITY_STATIONS = 'kova-city-stations'
+export const CITY_LINES = 'kova-city-lines', CITY_STATIONS = 'kova-city-stations', BUS_ROUTES = 'kova-bus-routes'
 export const STATION_TAP = ['kova-city-beads', 'kova-city-names', 'kova-city-badges', 'kova-city-kinds']
-/** Zooms: lines across a region, station beads across a city, names and bullets in a borough, then
- *  entrances and bus stops on a street. */
-export const TRANSIT_ZOOM = { lines: 8, beads: 11, badges: 12.6, names: 13, trams: 13.5, entrances: 15.7, buses: 16.2, busNames: 17.2 }
+/** Zooms: lines across a region, station beads across a city, names and bullets in a borough, bus
+ *  routes in a neighbourhood, then entrances and bus stops on a street. */
+export const TRANSIT_ZOOM = { lines: 8, beads: 11, badges: 12.6, names: 13, trams: 13.5, busRoutes: 13, busNumbers: 14.2, entrances: 15.7, buses: 16.2, busNames: 17.2 }
 
 /** Florida's agencies are in Kova's own tables (transitNetwork.ts), drawn by TransitLayer. */
 const FLORIDA: CityEntry['box'] = [24.4, -87.7, 31.01, -79.8]
@@ -40,11 +40,20 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   const width = (metro: number[], rail: number[]): Exp => zoomed(...[TRANSIT_ZOOM.lines, 12, 15, 18].flatMap((z, i) => [z, ['match', ['get', 'mode'], ['metro'], metro[i], rail[i]]] as unknown as number[]))
   const lineWidth = width([1.4, 2.6, 4, 6], [0.9, 1.4, 2.4, 4])
   const offset = zoomed(...[[TRANSIT_ZOOM.lines, 0.9, 0.6], [12, 2.6, 1.4], [15, 4.4, 2.7], [18, 6.6, 4.4]].flatMap(([z, metro, rail]) => [z, ['*', ['get', 'side'], ['match', ['get', 'mode'], ['metro'], metro, rail]]] as unknown as number[]))
+  const bus = dark ? '#6fb0ff' : '#1f6fd6'
   const out: TransitLayerSpec[] = []
   const middle = (layer: object) => out.push({ layer: layer as LayerSpecification, slot: 'middle' })
   const top = (layer: object) => out.push({ layer: layer as LayerSpecification, slot: 'top' })
   const round = { 'line-join': 'round', 'line-cap': 'round' }
 
+  // Under every rail line, thin and quiet: a bus is on most avenues, and the subway is what you look for.
+  middle({
+    id: 'kova-bus-routes', type: 'line', source: BUS_ROUTES, minzoom: TRANSIT_ZOOM.busRoutes, layout: round,
+    paint: {
+      'line-color': bus, 'line-width': zoomed(13, 0.8, 15, 1.7, 18, 3), 'line-emissive-strength': 1,
+      'line-opacity': zoomed(TRANSIT_ZOOM.busRoutes, 0, TRANSIT_ZOOM.busRoutes + 0.4, 0.75, 16, 0.85),
+    },
+  })
   if (streets) {
     middle({
       id: 'kova-rails', type: 'line', source: streets, 'source-layer': 'road', minzoom: TRANSIT_ZOOM.lines + 1, layout: round,
@@ -65,6 +74,12 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   middle({ id: 'kova-city-casing', type: 'line', source: CITY_LINES, filter: notFerry, minzoom: TRANSIT_ZOOM.lines + 2, layout: round, paint: { 'line-color': dark ? ['case', ['get', 'dim'], '#aab3c5', '#10141d'] : '#ffffff', 'line-width': width([2.4, 4.2, 6, 8.6], [1.6, 2.2, 3.6, 5.6]), 'line-offset': offset, 'line-opacity': dark ? 0.7 : 0.9, 'line-emissive-strength': 1 } })
   middle({ id: 'kova-city-lines', type: 'line', source: CITY_LINES, filter: notFerry, minzoom: TRANSIT_ZOOM.lines, layout: { ...round, 'line-sort-key': ['match', ['get', 'mode'], ['metro'], 2, ['rail'], 1, 0] }, paint: { 'line-color': ['get', 'colour'], 'line-width': lineWidth, 'line-offset': offset, 'line-emissive-strength': 1 } })
 
+  top({
+    // Which buses run here, along the street. Placed last, so a station or a rail line's name wins.
+    id: 'kova-bus-numbers', type: 'symbol', source: BUS_ROUTES, filter: ['!=', ['get', 'label'], ''], minzoom: TRANSIT_ZOOM.busNumbers,
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'label'], 'text-font': BOLD, 'text-size': zoomed(14, 9.5, 17, 12), 'text-padding': 14, 'text-max-angle': 30, 'symbol-sort-key': 9 },
+    paint: { ...label, 'text-color': bus },
+  })
   if (streets) {
     const stop = (extra: Exp) => ['all', ['==', ['coalesce', ['get', 'stop_type'], 'station'], 'stop'], extra]
     top({

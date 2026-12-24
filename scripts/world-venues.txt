@@ -1,3 +1,5 @@
+penn-station|Penn Station|Penn Station|40.7506|-73.9935|220|station
+moynihan|Moynihan Train Hall|Moynihan|40.7518|-73.9966|120|station
 berlin-hbf|Berlin Hauptbahnhof|Berlin Hbf|52.5251|13.3694|260|station
 munich-hbf|München Hauptbahnhof|München Hbf|48.1405|11.5580|320|station
 frankfurt-hbf|Frankfurt (Main) Hauptbahnhof|Frankfurt Hbf|50.1070|8.6630|330|station
@@ -40,3 +42,9 @@ metlife-stadium|MetLife Stadium|MetLife Stadium|40.8135|-74.0745|210|other
 barclays-center|Barclays Center|Barclays Center|40.6826|-73.9754|130|other
 sofi-stadium|SoFi Stadium|SoFi Stadium|33.9535|-118.3392|230|other
 camp-nou|Camp Nou|Camp Nou|41.3809|2.1228|200|other
+the-o2|The O2|The O2|51.50300|0.00320|210|other
+yum-center|KFC Yum! Center|KFC Yum! Center|38.2573|-85.7537|130|other
+state-farm-center|State Farm Center|State Farm Center|40.0963|-88.2359|110|other
+gies-memorial-stadium|Gies Memorial Stadium|Memorial Stadium|40.0993|-88.2360|190|other
+mapei-stadium|MAPEI Stadium – Città del Tricolore|MAPEI Stadium|44.7146|10.6497|170|other
+nagoya-arena|IG Arena|IG Arena|35.1899|136.9023|170|other

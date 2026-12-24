@@ -37,7 +37,7 @@ interface Element {
   members?: { role?: string; geometry?: (Point | null)[] }[]
 }
 
-export type IndoorKind = 'room' | 'corridor' | 'area' | 'shop' | 'amenity' | 'gate' | 'stairs' | 'wall' | 'footprint'
+export type IndoorKind = 'room' | 'corridor' | 'area' | 'shop' | 'amenity' | 'gate' | 'stairs' | 'wall' | 'footprint' | 'platform' | 'track' | 'entrance'
 
 export function parseLevels(raw: string | undefined): number[] {
   if (!raw) return []
@@ -104,12 +104,14 @@ export function floorNames(refs: Record<number, string>[], floors: number[]): Ma
 }
 
 function kindFor(tags: Record<string, string>, closed: boolean): IndoorKind | null {
-  if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation') return closed ? 'footprint' : null
+  if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation' || tags['kova:footprint']) return closed ? 'footprint' : null
   if (tags.aeroway === 'gate') return 'gate'
   if (tags.highway === 'steps') return 'stairs'
   if (tags.highway === 'elevator') return closed ? 'amenity' : null
   if (tags.shop) return closed ? 'shop' : null
   if (tags.amenity) return closed ? 'amenity' : null
+  if (tags.railway === 'platform') return closed ? 'platform' : null
+  if ((tags.railway === 'rail' || tags.railway === 'subway') && tags.level) return 'track'
   switch (tags.indoor) {
     case 'room': case 'yes': return closed ? 'room' : null
     case 'corridor': return closed ? 'corridor' : null
@@ -140,13 +142,25 @@ const AMENITY_BADGE: Record<string, string> = {
 }
 const SHOP_BADGE: Record<string, string> = { coffee: 'coffee', bakery: 'coffee', pastry: 'coffee', confectionery: 'food', deli: 'food', alcohol: 'bar', wine: 'bar', books: 'books', newsagent: 'books', stationery: 'books', gift: 'books', ticket: 'checkin' }
 export function badgeOf(tags: Record<string, string>): string | undefined {
+  if (isEntrance(tags)) return 'rail'
+  if (tags.tourism === 'information') return 'info'
+  if (tags.room === 'toilet' || tags.room === 'toilets') return 'restroom'
   if (tags.highway === 'elevator') return 'elevator'
   if (tags.shop) return tags.shop === 'vacant' ? undefined : Object.hasOwn(SHOP_BADGE, tags.shop) ? SHOP_BADGE[tags.shop] : 'shop'
   return tags.amenity && Object.hasOwn(AMENITY_BADGE, tags.amenity) ? AMENITY_BADGE[tags.amenity] : undefined
 }
 
+const isEntrance = (tags: Record<string, string>) => tags.railway === 'subway_entrance' || tags.railway === 'train_station_entrance'
 /** A platform's `ref=32;33` is tracks 32 and 33. */
 const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter(Boolean).join(' · ')
+/** "Platform 7", or where a subway's goes ("Uptown & Queens"): its name is only the station's again. */
+function nameOf(tags: Record<string, string>, kind: IndoorKind): string {
+  // The yard's "10C" and "M" are nobody's train.
+  if (kind === 'track') return /^\d+$/.test(tags['railway:track_ref'] ?? '') ? `Track ${tags['railway:track_ref']}` : ''
+  const ref = nameFromRef(tags.ref)
+  if (kind === 'platform') return ref ? `Platform ${ref}` : tags.destination ?? tags.name ?? ''
+  return tags.name ?? ref
+}
 
 function ring(points: Point[]): [number, number][] {
   return points.map((p) => [p.lon, p.lat])
@@ -478,12 +492,15 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
     const tags = el.tags
     if (!tags) continue
     if (el.type === 'node' && Number.isFinite(el.lat) && Number.isFinite(el.lon)) {
-      const kind: IndoorKind | null = tags.aeroway === 'gate' ? 'gate' : tags.shop ? 'shop' : tags.amenity ? 'amenity' : null
+      const kind: IndoorKind | null = tags.aeroway === 'gate' ? 'gate' : tags.shop ? 'shop' : tags.amenity || tags.highway === 'elevator' || tags.tourism === 'information' ? 'amenity' : isEntrance(tags) ? 'entrance' : null
       if (!kind) continue
+      // An entrance is on the street unless it says otherwise.
+      const levels = parseLevels(tags.level)
+      if (kind === 'entrance' && !levels.length) levels.push(0)
       push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [el.lon!, el.lat!] },
-        properties: { kind, name: tags.name ?? nameFromRef(tags.ref), icon: icon(tags, kind), badge: badgeOf(tags), levels: parseLevels(tags.level), signs: floorRefs(tags), point: true },
+        properties: { kind, name: nameOf(tags, kind), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags), point: true },
       })
       continue
     }
@@ -494,12 +511,11 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       const kind = kindFor(tags, closed)
       if (!kind) continue
       const levels = kind === 'footprint' ? [] : parseLevels(tags.level)
-      const props = { kind, name: tags.name ?? nameFromRef(tags.ref), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags) }
-      if (closed && kind !== 'wall' && kind !== 'stairs') {
+      const props = { kind, name: nameOf(tags, kind), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags) }
+      if (closed && kind !== 'wall' && kind !== 'stairs' && kind !== 'track') {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(pts)] }, properties: props })
         if (props.name || props.badge) {
-          const c = pts.reduce((a, p) => [a[0] + p.lon / pts.length, a[1] + p.lat / pts.length], [0, 0])
-          push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { ...props, point: true, label: true } })
+          push({ type: 'Feature', geometry: { type: 'Point', coordinates: labelPoint(pts) }, properties: { ...props, point: true, label: true } })
         }
       } else {
         push({ type: 'Feature', geometry: { type: 'LineString', coordinates: ring(pts) }, properties: props })
@@ -524,7 +540,7 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
         })
         if (at >= 0) holes[at].push(inner)
       }
-      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), badge: badgeOf(tags), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
+      const props = { kind, name: kind === 'platform' ? nameOf(tags, kind) : tags.name ?? '', icon: icon(tags, kind), badge: badgeOf(tags), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
       outers.forEach((r, i) => {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(r), ...holes[i].map(ring)] }, properties: props })
       })

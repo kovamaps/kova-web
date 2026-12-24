@@ -134,6 +134,9 @@ export default function App() {
   const placeLabelsOn = can('placeLabels')
   const ruralOn = can('ruralDetail')
   const treesOn = can('mapTrees')
+  const camerasOn = can('mapCameras')
+  // Tower's switch for toll points and New York's live cameras; these ask no Kova server, so maintenance leaves it alone.
+  const tollsOn = remote.config.features.tollTrafficCameras
   useEffect(() => {
     if (!voiceOn) window.speechSynthesis?.cancel()
   }, [voiceOn])
@@ -320,7 +323,7 @@ export default function App() {
   // ---- directions
   const needsFix = view.kind === 'directions' && view.stops.some((s) => s.kind === 'me')
   // Cameras, tolls, lights and stop signs along the driving route shown, as on iPhone's drive.
-  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired)
+  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired, tollsOn)
   const closeWebcam = useCallback(() => setWebcam(null), [])
   useEffect(() => {
     if (needsFix && !geo.fix && !geo.busy && !geo.error) geo.locate()
@@ -468,7 +471,7 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenPlace={(p) => openPlace(p, { fly: false })} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {/* A drive marks its own cameras, and only those. */}
-      {mapInstance && <CameraMapLayer map={mapInstance} enabled={cameraMap && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenWebcam={setWebcam} />}
+      {mapInstance && <CameraMapLayer map={mapInstance} webcams={tollsOn} enabled={cameraMap && camerasOn && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <IndoorLayer map={mapInstance} rail={rail} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
@@ -608,7 +611,7 @@ export default function App() {
 
       {base !== 'satellite' && !isNarrow && camera && camera.zoom >= 14 && !!mapInstance?.getLayer('kova-unpaved-roads') && <div className="surface-key" title="Only roads explicitly tagged unpaved by the map provider are marked. Other surfaces may be unknown."><i />Mapped unpaved roads</div>}
       <div className="layers-wrap" style={{ left: (isNarrow ? 8 : leftInset + 16) }}>
-        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
+        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} camerasAvailable={camerasOn} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
       </div>
 
       <div className="banners" style={{ left: isNarrow ? 8 : leftInset + 16 }}>

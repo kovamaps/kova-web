@@ -8,9 +8,11 @@ Off by default, remembered once turned on. Three sources, each where it is best:
 | Florida | Kova's own tables (`transitNetwork.ts`) | Supabase |
 | Everywhere else | Rails, ferries and stations by kind, without line colours | Mapbox Streets tiles |
 
-Station entrances (zoom 15.7) and bus stops (16.2) come from Mapbox's tiles everywhere. Bus routes aren't drawn. The base map's own station names go while the layer is on. A tap on a station lists its lines and operators.
+Station entrances (zoom 15.7) and bus stops (16.2) come from Mapbox's tiles everywhere. The base map's own station names go while the layer is on. A tap on a station lists its lines and operators.
 
-**Colours:** the route's `colour` tag, over which `OFFICIAL` in `transitBuild.ts` puts what the operator publishes (MTA: data.ny.gov `3uhz-sej2`). A line nobody has coloured gets a plain one by kind.
+**Bus routes** (`public/buses/<id>.json`, OpenStreetMap) are drawn in the cities above from zoom 13: one thin blue line per street, under every rail line, with the numbers that run there along it from 14.2 ("M1 · M2 · M3 +5"). `busBuild.ts` joins the routes into streets. Coaches, school runs and night-only routes are left out. A city's file is downloaded only at that zoom.
+
+**Colours:** the route's `colour` tag, over which `OFFICIAL` in `transitBuild.ts` puts what the operator publishes (MTA: data.ny.gov `3uhz-sej2`; Houston, NJ Transit, VRE and Toronto's streetcars: their GTFS). Then the company's (`COMPANY`: Seattle's streetcars, British operators). A line nobody has coloured gets a plain one by kind: Milan's and Amsterdam's trams, whose operators publish none, Dubai's tram, airport people movers and some regional trains.
 
 **New York's stations** are the MTA's list (data.ny.gov `39hk-dx4f`) with its daytime routes. OpenStreetMap's routes include the night's, when the 4 stops at every local station.
 
@@ -20,16 +22,4 @@ Station entrances (zoom 15.7) and bus stops (16.2) come from Mapbox's tiles ever
 
 ## Rebuild
 
-1. For each city in `scripts/transit-cities.json`, ask Overpass and save as `tr-<id>.json`:
-
-```
-[out:json][timeout:120][bbox:SOUTH,WEST,NORTH,EAST];
-relation["type"="route"]["route"~"^(subway|light_rail|tram|monorail|ferry)$"]->.a;
-relation["type"="route"]["route"="train"]["service"!~"long_distance|high_speed|night|international|regional|tourism|car"]->.b;
-(.a;.b;)->.r; .r out body; node(r.r); out body qt;
-way(r.r)["public_transport"!="platform"]["railway"!="platform"]; out body geom qt;
-```
-
-2. For New York, save `https://data.ny.gov/resource/39hk-dx4f.json?$limit=600` as `mta-stations.json`.
-3. `npx vite-node scripts/build-transit.ts <folder>`. A city with no answer keeps the file it has.
-4. `npx vitest run src/lib/transit`
+`npm run data:rebuild -- transit buses` fetches the cities in `scripts/transit-cities.json` (`scripts/fetch-map-data.mjs` has the queries), builds the files and checks them. Run it again if a server was too busy: it goes on from there. A city with no answer keeps the file it has. `--only=houston` on the fetcher takes one city.

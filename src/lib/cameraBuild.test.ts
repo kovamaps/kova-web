@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, withoutBanned, type Countries } from './cameraBuild'
+import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, ticketCorner, withoutBanned, type Countries } from './cameraBuild'
 import type { MapCamera } from './cameraTiles'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node' as const, id, lat, lon, tags })
@@ -19,12 +19,32 @@ describe('building the camera files', () => {
     const city = cam(41.8, -87.6, { source: 'City of Chicago' })
     expect(mergeCameras([city], [cam(41.8003, -87.6), cam(41.81, -87.6)]).map((c) => c.source)).toEqual(['City of Chicago', 'OpenStreetMap'])
   })
+  it('a camera mapped at its pole wins over a corner from the tickets', () => {
+    const corner = (lat: number) => cam(lat, -73.9, { source: 'NYC Open Data' })
+    expect(mergeCameras([], [cam(40.7006, -73.9)], [corner(40.7), corner(40.71)]).map((c) => [c.source, c.lat])).toEqual([['OpenStreetMap', 40.7006], ['NYC Open Data', 40.71]])
+  })
   it('a camera checking eastbound traffic faces west', () => {
     expect([facingTraffic('EB'), facingTraffic('NB'), facingTraffic(undefined)]).toEqual([[270], [180], []])
   })
   it('reads the cities\' files', () => {
     expect(parseChicago([{ latitude: '41.9', longitude: '-87.7', address: '4909 N Cicero Ave', first_approach: 'NB' }, { address: 'nowhere' }], 'fixedRadar')).toMatchObject([{ lat: 41.9, name: '4909 N Cicero Ave', headings: [180] }])
     expect(parseDC({ features: [{ properties: { CAMERA_LATITUDE: 38.9, CAMERA_LONGITUDE: -77, ENFORCEMENT_TYPE: 'Speed', ACTIVE_STATUS: 'Inactive' } }] })).toEqual([])
+  })
+  it('places New York\'s cameras at the corner its tickets name', () => {
+    const street = (full_street_name: string, coordinates: [number, number][], posted_speed = '') => ({ full_street_name, boroughcode: '2', posted_speed, the_geom: { coordinates: [coordinates] } })
+    const streets = [street('E  149 ST', [[-73.92, 40.816], [-73.915, 40.816], [-73.91, 40.816]], '25'), street('MORRIS AVE', [[-73.915, 40.81], [-73.915, 40.816], [-73.915, 40.82]])]
+    const ticket = (street_name: string, n = '900', last = '2026-11-30') => ({ street_name, intersecting_street: '', violation_county: 'BX', n, last })
+    const { cameras, unplaced } = parseNYC([ticket('EB E 149TH ST @ MORRIS AVE'), ticket('EB E 149TH ST @ MORRIS AVE', '3'), ticket('EB E 149TH ST @ MORRIS AVE', '900', '2026-07-01'), ticket('EB MOON ST @ MARS AVE')], streets, 'fixedRadar')
+    expect(cameras).toHaveLength(1)
+    expect(cameras[0]).toMatchObject({ kind: 'fixedRadar', headings: [270], maxSpeedKph: 40, mph: true, source: 'NYC Open Data' })
+    expect([cameras[0].lon, cameras[0].lat]).toEqual([expect.closeTo(-73.915, 2), 40.816])
+    expect(unplaced).toHaveLength(1)
+  })
+  it('reads the tickets\' spellings and cut-off lines', () => {
+    expect(streetKey('E 149TH ST')).toBe(streetKey('E  149 ST'))
+    expect(streetKey('GRAND CONCOURSE')).toBe(streetKey('Grand Conc'))
+    expect(ticketCorner('NB OCEAN PKWY @ AVEN', 'UE J')?.ways).toContainEqual(['OCEAN PKWY', 'AVENUE J'])
+    expect(ticketCorner('no corner')).toBeNull()
   })
   it('leaves out countries that forbid marking them, and 2 km over their border', () => {
     const others = BANNED.filter((c) => c !== 'FR').map((c, i) => ({ properties: { ISO_A2_EH: c }, geometry: square(100 + i, -60, 0.5) }))

@@ -6,7 +6,7 @@ What a venue shows, by where its plan comes from:
 | --- | --- | --- |
 | JFK, LaGuardia, Newark | Mapbox indoor tiles (`mapbox.indoor-v3`) | The whole airport, from `public/indoor/<code>.json`, joined by the plan's labels |
 | Other airports | Mapbox indoor tiles | The plan's labels, gathered as their tiles load |
-| Big stations, malls and stadiums abroad (`public/venues/index.json`) | A snapshot of OpenStreetMap in `public/venues/<id>.json` | The snapshot's places |
+| Big stations and malls abroad, a few stadiums, Penn Station and Moynihan (`public/venues/index.json`) | A snapshot of OpenStreetMap in `public/venues/<id>.json`, merged with the cells below where there are any | The snapshot's places |
 | Stations and malls in Tower's `venues` | Cells at `https://kovamaps.com/indoor/` (see [SUPABASE.md](SUPABASE.md)) | The cells' places |
 | Everywhere else in `venues` | None | Places in the map's own tiles |
 
@@ -50,10 +50,10 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 
 `src/lib/airportSigns.ts` reads a whole building's floors together, so one building never mixes two styles:
 
-- A bare "M" is the mezzanine over the floor below it: "2M".
+- A bare "M" is the mezzanine over the floor below it: "2M", unless the airport calls it only that.
 - Where some floors say "L2" and others "3", all say L.
 - "-1" is "B1", except where the building has a floor 0 (Heathrow, Paris, Dubai), which sign their basements "-1".
-- Newark goes by L in every terminal: A is L1, L2, L3; B and C are L1, L2, L2M (gates), L3, L4. The M floor is one of its own between 2 and 3, so it can't be "L2" as well, as it was until December 24, 2026. "L2M" is our reading of the tiles, not a sign seen in the terminal.
+- Newark goes by L in every terminal: A is L1, L2, L3; B and C are L1, L2, M (gates), L3, L4. The airport's own map (newarkairport.com, read December 24, 2026) lists Terminal C as Level 1 (Baggage Claim), Level 2 (Economy Check-In), Mezzanine (Departures), Level 3 (Premier Check-In) and AirTrain, so M is "Mezzanine" in words. It gives the AirTrain's floor no number; L4 is the tiles', with "AirTrain Level" beside it in the list. For Terminal B it says "Departures Level" where the tiles say M.
 - LaGuardia Terminal B's 2 is "AL", seen in Apple Maps. A `level:ref` in OpenStreetMap still wins.
 - Two floors that would end up with one name keep the tiles' names. Denver's Jeppesen Terminal has a numbering slip in the tiles (5, 6, 5) that can't be told right from here.
 
@@ -64,16 +64,14 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - **Whose floors:** only what is within the venue's radius counts, so Penn Station doesn't offer the 34th floor of an office tower. At a station whose outline is mapped, places more than 30 m outside it are left out. A smaller venue inside or beside a bigger one (Moynihan at Penn Station) keeps its own places.
 - **Which floors:** at least three things mapped on it, or lying between two that have. Ramps and landings on half floors join the floor nearest the street, unless a `level:ref` names them.
 - **Names:** `level:ref` as before; words ("EG", "3. UG") only when every floor has one, else G, 1, B1.
-- **It opens** on the street's floor, or the nearest one with at least fifteen rooms or twelve named places.
+- **It opens** on the street's floor, or the nearest one with at least fifteen rooms, twelve named places or four platforms.
+- **Railways:** platforms by number, or by where the subway goes ("Uptown & Queens"), tracks with their numbers, lifts and street entrances. Only the snapshots have these; the nightly cells don't, which is why Penn Station has one. A platform is on the plan of every station it runs under.
+- **A stadium's outline** is its walls only in its own snapshot (`kova:footprint`): Madison Square Garden's would cover Penn Station.
 - **The base map** lies flat and hides its place names under such a plan, as at airports.
 
-**Rebuild the snapshot:** `scripts/world-venues.txt` lists the venues (`id|name|short name|lat|lon|radius|kind`). For each one's box, ask Overpass for this, save the answers as `hub0.json`, `hub1.json`… in one folder, then run `npx vite-node scripts/build-venue-plans.ts <folder> scripts/world-venues.txt`:
+**Rebuild the snapshot:** `npm run data:rebuild -- venues`. `scripts/world-venues.txt` lists the venues (`id|name|short name|lat|lon|radius|kind`); the script prints each one's floors and leaves out any whose opening floor isn't mapped well enough.
 
-```
-[out:json][timeout:120];(way[indoor](BOX);way[level][~"^(shop|amenity)$"~"."](BOX);way[highway=steps][level](BOX);node[level][~"^(shop|amenity)$"~"."](BOX);way[building~"^(train_station|transportation)$"](BOX);rel[building~"^(train_station|transportation)$"](BOX);rel[indoor](BOX);way[leisure=stadium](BOX);rel[leisure=stadium](BOX););out tags geom qt;
-```
-
-It prints each venue's floors and leaves out any whose opening floor isn't mapped well enough: the list has several stadiums, and none is yet.
+**Stadiums:** on December 24, 2026 OpenStreetMap was asked for every stadium and arena in the world with rooms mapped by floor. Those with a plan: The O2, KFC Yum! Center, State Farm Center, Gies Memorial Stadium, MAPEI Stadium and Nagoya's IG Arena. Allianz Arena, Wembley, Yankee Stadium, MetLife, Barclays Center, SoFi and Camp Nou have next to nothing inside; they stay on the list and will appear once mapped. Madison Square Garden has nothing inside either.
 
 ## How it behaves
 

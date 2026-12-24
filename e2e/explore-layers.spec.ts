@@ -39,7 +39,7 @@ async function tap(page: Page, layer: string, text = '') {
 
 test('a speed camera on the map says what it is, and the layer turns off', async ({ page }) => {
   await openAt(page, [-73.8526, 40.7368], 15)
-  await tap(page, 'kova-map-camera-pins', 'fixedRadar')
+  await tap(page, 'kova-map-camera-pins', '"limit":"35"')
   const card = page.getByRole('group', { name: /radar|speed/i })
   await expect(card).toContainText('Speed Camera')
   await expect(card).toContainText('35')
@@ -70,4 +70,51 @@ test('Grand Central has its floors, and a station abroad has too', async ({ page
   await page.evaluate(() => window.testMap!.jumpTo({ center: [13.3694, 52.5251], zoom: 17 }))
   await expect(page.getByRole('button', { name: 'Browse Berlin Hbf' })).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => spot(page, 'indoor-poi-labels'), { timeout: 30_000 }).not.toBeNull()
+})
+
+const CORS = { 'Access-Control-Allow-Origin': '*' }
+/** Tower's answer with one switch off. */
+const tower = (page: Page, features: object) => page.route('**/rest/v1/app_config*', (r) => r.fulfill({ json: [{ key: 'features', value: features }], headers: CORS }))
+const liveCamera = (page: Page) => page.route('**/functions/v1/google/nyc/cameras', (r) => r.fulfill({ json: [{ id: 'test-1', name: 'Broadway @ 23 St', latitude: 40.7415, longitude: -73.9893, area: 'Manhattan', isOnline: 'true', imageUrl: 'https://webcams.nyctmc.org/api/cameras/test-1/image' }], headers: CORS }))
+
+test('New York\'s live and speed cameras are there at city zoom', async ({ page }) => {
+  await liveCamera(page)
+  await openAt(page, [-73.985, 40.74], 12.6)
+  await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
+  await expect.poll(() => spot(page, 'kova-map-camera-dots', 'trafficCamera'), { timeout: 30_000 }).not.toBeNull()
+})
+
+test('Tower turns the live cameras off and leaves the rest', async ({ page }) => {
+  await liveCamera(page)
+  await tower(page, { toll_traffic_cameras: false })
+  await openAt(page, [-73.985, 40.74], 12.6)
+  await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
+  expect(await spot(page, 'kova-map-camera-dots', 'trafficCamera')).toBeNull()
+})
+
+test('Tower turns the whole camera layer off, button and all', async ({ page }) => {
+  await tower(page, { map_cameras: false })
+  await openAt(page, [-73.985, 40.74], 12.6)
+  await page.getByRole('button', { name: /layers/i }).first().hover()
+  await expect(page.getByRole('button', { name: 'Transit', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cameras' })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
+})
+
+test('bus routes run under the rail lines, with their numbers', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('kova.layer.transit', '1'))
+  await openAt(page, [-73.985, 40.745], 14.6)
+  const drawn = (layer: string) => page.evaluate((l) => (window.testMap!.getLayer(l) ? window.testMap!.queryRenderedFeatures({ layers: [l] }).map((f) => String(f.properties.label)) : []), layer)
+  await expect.poll(async () => (await drawn('kova-bus-numbers')).some((l) => /\bM\d+/.test(l)), { timeout: 30_000 }).toBe(true)
+  expect((await drawn('kova-bus-routes')).length).toBeGreaterThan(10)
+  await page.evaluate(() => window.testMap!.jumpTo({ center: [-73.985, 40.745], zoom: 12 }))
+  await expect.poll(async () => (await drawn('kova-bus-routes')).length).toBe(0)
+})
+
+test('Penn Station goes down to its platforms', async ({ page }) => {
+  await openAt(page, [-73.9935, 40.7506], 17)
+  await expect(page.getByRole('button', { name: 'Browse Penn Station' })).toBeVisible({ timeout: 30_000 })
+  await page.locator('.floor-button').click({ timeout: 30_000 })
+  await page.getByRole('radio', { name: /^Floor B3/ }).click()
+  await expect.poll(() => spot(page, 'indoor-poi-labels', 'Platform'), { timeout: 30_000 }).not.toBeNull()
 })

@@ -52,6 +52,7 @@ const FOOD = new Set(['🍽️', '☕', '🍔', '🍸', '🥤'])
  * airport, never a restroom.
  */
 export function osmCategory(p: { kind?: unknown; icon?: unknown }, airport: boolean): DirectoryCategory {
+  if (p.kind === 'platform' || p.kind === 'entrance') return 'travel'
   if (p.kind === 'gate') return 'gates'
   if (p.kind === 'shop') return 'shops'
   if (FOOD.has(p.icon as string)) return 'food'
@@ -323,10 +324,9 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
       const b = map.getBounds()!
       const cells = cellsIn({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() })
       const own = venueNow.current
-      const [plan, loaded] = await Promise.all([worldPlan(own), Promise.all(cells.map(loadCell))])
+      const [snapshot, loaded] = await Promise.all([worldPlan(own), Promise.all(cells.map(loadCell))])
       if (my !== gen) return
-      // A venue with a snapshot of its own needs no cells.
-      const next = plan ?? mergeCells(loaded)
+      const next = mergeCells([snapshot, ...loaded])
       setFeatures((cur) => (cur.length || next.length ? next : cur))
     }
     map.on('moveend', refresh)
@@ -610,11 +610,11 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
     if (!map || !enabled) return
     const offs = STATION_TAP_LAYERS.map((id) => onOwnTap(map, id, ([f]) => {
       const p = f.properties ?? {}
-      const title = String(p.name || (p.badge === 'restroom' ? 'Restroom' : p.badge === 'elevator' ? 'Elevator' : ''))
+      const title = String(p.name || (p.badge === 'restroom' ? 'Restroom' : p.badge === 'elevator' ? 'Elevator' : p.kind === 'entrance' ? 'Entrance' : ''))
       if (!title || f.geometry.type !== 'Point' || !openPlace.current) return false
       const [longitude, latitude] = f.geometry.coordinates
       const own = venueNow.current?.shortName
-      openPlace.current({ title: p.kind === 'gate' ? `Gate ${title}` : title, subtitle: [own, floorNow.current].filter(Boolean).join(', '), latitude, longitude, indoor: true, facility: p.kind === 'gate' || ['restroom', 'elevator', 'parking'].includes(p.badge) || undefined })
+      openPlace.current({ title: p.kind === 'gate' ? `Gate ${title}` : title, subtitle: [own, floorNow.current].filter(Boolean).join(', '), latitude, longitude, indoor: true, facility: p.kind === 'gate' || ['platform', 'entrance'].includes(p.kind) || ['restroom', 'elevator', 'parking'].includes(p.badge) || undefined })
       return true
     }))
     return () => offs.forEach((off) => off())

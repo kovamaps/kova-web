@@ -7,7 +7,7 @@ import { addBelowLabels } from './mapStyle'
 
 type Exp = ExpressionSpecification
 export const STATION_SRC = 'indoor'
-export const STATION_LAYERS = ['indoor-fill', 'indoor-outline', 'indoor-stairs', 'indoor-dots', 'indoor-poi-labels', 'indoor-gates']
+export const STATION_LAYERS = ['indoor-fill', 'indoor-tracks', 'indoor-outline', 'indoor-stairs', 'indoor-track-names', 'indoor-dots', 'indoor-poi-labels', 'indoor-gates']
 /** Layers a tap opens a place from. */
 export const STATION_TAP_LAYERS = ['indoor-dots', 'indoor-poi-labels', 'indoor-gates']
 
@@ -33,17 +33,23 @@ export function installStation(map: MapboxMap, dark: boolean) {
   }
   add({
     id: 'indoor-fill', type: 'fill', filter: ['all', ['==', ['geometry-type'], 'Polygon'], ['!=', ['get', 'kind'], 'wall']],
-    layout: { 'fill-sort-key': ['match', ['get', 'kind'], 'footprint', 0, 'area', 1, 'corridor', 2, 3] },
+    layout: { 'fill-sort-key': ['match', ['get', 'kind'], 'footprint', 0, 'area', 1, 'corridor', 2, 'platform', 3, 4] },
     paint: {
-      'fill-color': ['case', kind('footprint'), p.structure, ['any', kind('corridor'), kind('area')], p.corridor, ['==', badge, 'restroom'], p.restroom, ['==', badge, 'security'], p.security, p.room],
+      'fill-color': ['case', kind('footprint'), p.structure, kind('platform'), dark ? '#7f93bd' : '#c6d2ec', ['any', kind('corridor'), kind('area')], p.corridor, ['==', badge, 'restroom'], p.restroom, ['==', badge, 'security'], p.security, p.room],
       'fill-emissive-strength': 1,
     },
   })
+  add({ id: 'indoor-tracks', type: 'line', filter: kind('track'), minzoom: 16, paint: { 'line-color': dark ? '#5f6b84' : '#a3a9b5', 'line-width': zoomed(16, 0.8, 19, 2.6), 'line-emissive-strength': 1 } })
   add({
     id: 'indoor-outline', type: 'line', filter: ['any', ['==', ['geometry-type'], 'Polygon'], kind('wall')], layout: { 'line-join': 'round' },
     paint: { 'line-color': ['case', kind('footprint'), p.outline, p.gap], 'line-width': zoomed(16, ['case', kind('footprint'), 1.5, 0.6], 19, ['case', kind('footprint'), 3, 1.5]), 'line-emissive-strength': 1 },
   })
   add({ id: 'indoor-stairs', type: 'line', filter: kind('stairs'), minzoom: 16.5, paint: { 'line-color': dark ? '#dfe6f5' : '#8b8f99', 'line-width': zoomed(16.5, 2, 19, 7), 'line-dasharray': [0.25, 0.25], 'line-emissive-strength': 1 } })
+  add({
+    id: 'indoor-track-names', type: 'symbol', filter: ['all', kind('track'), ['!=', ['get', 'name'], '']], minzoom: 17,
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': 10.5, 'text-padding': 4 },
+    paint: { 'text-color': dark ? '#b9c4da' : '#5b6270', 'text-halo-color': p.halo, 'text-halo-width': 1.25, 'text-emissive-strength': 1 },
+  }, 'top')
   add({
     id: 'indoor-dots', type: 'circle', filter: ['all', isPoint, ['!=', badge, '']], minzoom: 16,
     paint: { 'circle-color': colour, 'circle-radius': zoomed(16, 2, 18, 3.5), 'circle-stroke-color': dark ? 'rgba(26, 26, 26, 0.6)' : '#ffffff', 'circle-stroke-width': 0.8, 'circle-emissive-strength': 1 },

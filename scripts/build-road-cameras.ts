@@ -1,35 +1,57 @@
 // Builds public/cameras/: the world's speed, red-light and other enforcement cameras, in files of 5
-// degrees. Needs a folder of answers fetched beforehand (docs/CAMERAS.md has the queries and links):
+// degrees. Needs a folder of answers that scripts/fetch-map-data.mjs fetches (docs/CAMERAS.md):
 //
 //   npx vite-node scripts/build-road-cameras.ts <folder>
 //
 //   cam*.json      Overpass: highway=speed_camera and type=enforcement, one file per part of the world
 //   countries.json Natural Earth 1:10m countries (public domain), to leave out those that forbid this
 //   chicago-speed.json, chicago-red.json, dc.json, edmonton.json   the cities' own lists
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+//   nyc-speed.json, nyc-red.json, nyc-streets.json   New York's camera tickets by corner, and its streets
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mergeCameras, osmMapCameras, parseChicago, parseDC, parseEdmonton, withoutBanned, type Countries } from '../src/lib/cameraBuild'
-import { encodeCamera, tileKey, type CameraIndex, type CameraRow } from '../src/lib/cameraTiles'
+import { mergeCameras, osmMapCameras, parseChicago, parseDC, parseEdmonton, parseNYC, withoutBanned, type Countries } from '../src/lib/cameraBuild'
+import { decodeCameras, encodeCamera, tileKey, type CameraIndex, type CameraRow, type MapCamera } from '../src/lib/cameraTiles'
 
+/** How many parts the fetcher asks for the world in. */
+const WORLD_PARTS = 20
 const source = process.argv[2] && resolve(process.argv[2])
 if (!source) { console.error('Usage: npx vite-node scripts/build-road-cameras.ts <folder of answers>'); process.exit(1) }
+const out = join(fileURLToPath(new URL('..', import.meta.url)), 'public/cameras')
+const has = (name: string) => existsSync(join(source, name))
 const read = (name: string) => JSON.parse(readFileSync(join(source, name), 'utf8'))
+/** What is published now, for a source that could not be had this time. */
+const before: MapCamera[] = existsSync(out) ? readdirSync(out).filter((f) => f !== 'index.json').flatMap((f) => decodeCameras(JSON.parse(readFileSync(join(out, f), 'utf8')))) : []
+const kept = (from: MapCamera['source']) => { console.log(`${from}: not fetched, kept as published`); return before.filter((c) => c.source === from) }
 
 const answers = readdirSync(source).filter((f) => /^cam\d+\.json$/.test(f)).map(read)
-if (!answers.length) throw new Error('no cam*.json')
 for (const a of answers) if (a.remark) throw new Error(`a partial answer: ${a.remark}`)
-const osmBase = answers.map((a) => a.osm3s.timestamp_osm_base as string).sort()[0]
-const osm = osmMapCameras(answers.flatMap((a) => a.elements))
-const cities = [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight'), ...parseDC(read('dc.json')), ...parseEdmonton(read('edmonton.json'))]
-const all = withoutBanned(mergeCameras(cities, osm), read('countries.json') as Countries)
+// Part of the world isn't the world: all of it, or what there was.
+const whole = answers.length >= WORLD_PARTS
+if (!whole && !before.length) throw new Error(`${answers.length} of ${WORLD_PARTS} cam*.json, and nothing published to keep`)
+const osmBase: string = whole ? answers.map((a) => a.osm3s.timestamp_osm_base as string).sort()[0] : JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')).osmBase
+const osm = whole ? osmMapCameras(answers.flatMap((a) => a.elements)) : kept('OpenStreetMap')
+const nyc = () => {
+  const streets = read('nyc-streets.json')
+  return ([['nyc-speed.json', 'fixedRadar'], ['nyc-red.json', 'redLight']] as const).flatMap(([file, kind]) => {
+    const { cameras, unplaced } = parseNYC(read(file), streets, kind)
+    console.log(`New York ${kind}: ${cameras.length} corners, ${unplaced.length} not found`)
+    return cameras
+  })
+}
+const cities = [
+  ...(has('chicago-speed.json') && has('chicago-red.json') ? [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight')] : kept('City of Chicago')),
+  ...(has('dc.json') ? parseDC(read('dc.json')) : kept('DC Open Data')),
+  ...(has('edmonton.json') ? parseEdmonton(read('edmonton.json')) : kept('City of Edmonton')),
+]
+const corners = has('nyc-speed.json') && has('nyc-red.json') && has('nyc-streets.json') ? nyc() : kept('NYC Open Data')
+const all = withoutBanned(mergeCameras(cities, osm, corners), read('countries.json') as Countries)
 
 const tiles = new Map<string, CameraRow[]>()
 for (const c of all) {
   const key = tileKey(c.lat, c.lon)
   tiles.set(key, [...(tiles.get(key) ?? []), encodeCamera(c)])
 }
-const out = join(fileURLToPath(new URL('..', import.meta.url)), 'public/cameras')
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 const index: CameraIndex = { osmBase, tiles: {} }
@@ -39,4 +61,4 @@ for (const [key, rows] of [...tiles].sort(([a], [b]) => (a < b ? -1 : 1))) {
   writeFileSync(join(out, `${key}.json`), JSON.stringify({ cameras: rows }) + '\n')
 }
 writeFileSync(join(out, 'index.json'), JSON.stringify(index) + '\n')
-console.log(`${osm.length} in OpenStreetMap, ${cities.length} from cities, ${all.length} kept in ${tiles.size} files, as of ${osmBase}`)
+console.log(`${osm.length} in OpenStreetMap, ${cities.length + corners.length} from cities, ${all.length} kept in ${tiles.size} files, as of ${osmBase}`)

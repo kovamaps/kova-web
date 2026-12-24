@@ -52,6 +52,25 @@ describe('what is drawn', () => {
     expect(onLevel(plan, 0).some((f) => f.properties?.kind === 'footprint')).toBe(true)
     expect([isPlan(onLevel(plan, 0)), isPlan(onLevel(plan, -1))]).toEqual([false, true])
   })
+  it('gives a railway its platforms, tracks and ways in', () => {
+    const el = (tags: Record<string, string>) => toFeatures([rect(0.0001, tags)])[0]?.properties
+    expect(el({ railway: 'platform', ref: '7', level: '-3' })).toMatchObject({ kind: 'platform', name: 'Platform 7', levels: [-3] })
+    expect(el({ railway: 'platform', name: '34th Street - Penn Station', destination: 'Uptown & Queens', level: '-1' })!.name).toBe('Uptown & Queens')
+    const track = toFeatures([{ type: 'way', id: 9, tags: { railway: 'rail', level: '-3', 'railway:track_ref': '14' }, geometry: [{ lat: 40, lon: -74 }, { lat: 40.001, lon: -74 }] }])
+    expect(track.map((f) => [f.geometry.type, f.properties!.name])).toEqual([['LineString', 'Track 14']])
+    const [way, lift] = toFeatures([{ type: 'node', id: 7, lat: 40, lon: -74, tags: { railway: 'subway_entrance' } }, { type: 'node', id: 8, lat: 40, lon: -74, tags: { highway: 'elevator', level: '-1;0' } }]).map((f) => f.properties!)
+    expect([way.kind, way.badge, way.levels, lift.badge, lift.levels]).toEqual(['entrance', 'rail', [0], 'elevator', [-1, 0]])
+  })
+  it('a platform that runs under the hall next door is on both plans, and platforms are a plan', () => {
+    const hall: Venue = { ...venue, shortName: 'Annex', latitude: 40.0012, radius: 60 }
+    const platform = (n: number): El => ({ type: 'way', id: id++, tags: { railway: 'platform', ref: String(n), level: '-3' }, geometry: [[0.0012, 0], [0, 0], [0, 0.0001], [0.0012, 0.0001], [0.0012, 0]].map(([y, x]) => ({ lat: 40 + y, lon: -74 + x })) })
+    const all = toFeatures([1, 2, 3, 4].map(platform))
+    for (const v of [venue, hall]) { const p = planOf(all, v, [venue, hall]); expect([p.levels, isPlan(onLevel(p, -3))]).toEqual([[-3], true]) }
+  })
+  it('takes a stadium\'s outline only where the snapshot marks it', () => {
+    expect(toFeatures([rect(0.001, { leisure: 'stadium', building: 'yes' })])).toEqual([])
+    expect(toFeatures([rect(0.001, { 'kova:footprint': 'yes' })])[0].properties!.kind).toBe('footprint')
+  })
   it('reads a platform\'s tracks', () => {
     expect(toFeatures([rect(0.0001, { indoor: 'area', ref: '32;33', level: '0' })])[0].properties!.name).toBe('32 · 33')
   })
@@ -74,9 +93,9 @@ describe('the published venues', () => {
     expect(isPlan(onLevel(plan, openingLevel(plan)))).toBe(true)
     expect(new Set(plan.levels.map(plan.nameOf)).size).toBe(plan.levels.length)
   })
-  it('give way to Tower\'s own', () => {
+  it('give way to Tower\'s own, which gets their plan', () => {
     const w = { ...venue, id: 'hall', shortName: 'World Hall' }
-    expect(withWorld([venue], [w])).toEqual([venue])
+    expect(withWorld([venue], [w])).toEqual([{ ...venue, id: 'hall' }])
     expect(withWorld([], [w])).toEqual([w])
   })
 })

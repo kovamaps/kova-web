@@ -22,16 +22,37 @@ export const OFFICIAL: Record<string, Record<string, string>> = {
   LIRR: { Babylon: '#00985F', 'Belmont Park': '#60269E', 'City Terminal Zone': '#4D5357', 'Far Rockaway': '#6E3219', Hempstead: '#CE8E00', 'Long Beach': '#FF6319', Montauk: '#00B2A9', 'Oyster Bay': '#00AF3F', 'Port Jefferson': '#006EC7', 'Port Washington': '#C60C30', Ronkonkoma: '#A626AA', 'West Hempstead': '#00A1DE' },
   'Metro-North Railroad': { Harlem: '#0039A6', Hudson: '#009B3A', 'New Haven': '#E00034' },
   PATH: { 'JSQ–33 via HOB': '#fdb827' },
+  // METRO's GTFS (routes.txt, December 2026).
+  Metro: { Red: '#EF0000', Green: '#3E7E00', Purple: '#40007E' },
+  // NJ Transit's, Virginia Railway Express's and the TTC's GTFS; GO Transit's own LW badge.
+  'NJ Transit': { Meadowlands: '#C1AA72' },
+  'Virginia Railway Express': { Manassas: '#6496FF', Fredericksburg: '#FF0000' },
+  TTC: Object.fromEntries([...['501', '503', '504', '504A', '504B', '505', '506', '507', '508', '509', '510', '510A', '510B', '510C', '511', '512'].map((r) => [r, '#ED1C24']), ...['301', '304', '305', '306', '310', '312'].map((r) => [r, '#0054A6'])]),
+  'GO Transit': { LW: '#98002E' },
+  // The timetable's grey, darkened to be seen on a map.
+  Caltrain: { '1XX': '#8E9296' },
   'Newark Light Rail': { 7: '#3096C2', NLR: '#3096C2' },
   'Hudson–Bergen Light Rail': { HBLR: '#00AEEF' },
 }
+/** For a line OpenStreetMap has no colour for, its company's: by network, or by operator on Britain's
+ *  National Rail. Seattle's is King County Metro's GTFS; the British ones are those of Wikipedia's line
+ *  diagrams. Companies that publish none (Milan's and Amsterdam's trams) keep the plain colour. */
+const COMPANY: Record<string, string> = {
+  'Seattle Streetcar': '#F47836', Southeastern: '#389CFF', 'South Eastern': '#389CFF', 'South Western Railway': '#24398C', 'Greater Anglia': '#D70428', Southern: '#8CC63E', GWR: '#0A493E', 'Great Western Railway': '#0A493E', 'Chiltern Railways': '#00BFFF',
+}
+/** Heathrow Express has no network or operator, only this. */
+const BY_REF: Record<string, string> = { HX: '#532E63' }
+/** Mapped as routes, but not open: Singapore's Jurong Region Line. */
+const NOT_OPEN = new Set(['JRL'])
 /** Express services wear their local's letter. */
 const SHOWN_AS: Record<string, string> = { '6X': '6', '7X': '7', FX: 'F', SF: 'S', SR: 'S' }
 /** Trains that call once or twice in a city and leave: not its transit. */
-const INTERCITY = /amtrak|acela|\bice\b|intercity|\btgv\b|thalys|eurostar|flixtrain|nightjet|shinkansen|lner|avanti|crosscountry|via rail|\bave\b/i
+const INTERCITY = /amtrak|acela|\bice\b|intercity|\btgv\b|thalys|eurostar|flixtrain|nightjet|shinkansen|lner|avanti|crosscountry|via rail|\bave\b|alvia|media distancia|rajdhani|shatabdi|duronto|gatimaan|superfast|frecciarossa|railjet|サンダーバード|はまかぜ|のぞみ|\bHSR\b|\bKTX\b/i
+/** Indian and Italian long-distance trains go by a five-digit number. */
+const TRAIN_NUMBER = /^\d{5}\b/
 
 // CSS names mappers use.
-const NAMED: Record<string, string> = { red: '#e0342c', blue: '#0a5fc4', green: '#1f9a4c', yellow: '#f2c21a', orange: '#f08a1c', purple: '#8a3fb0', brown: '#8a5a33', pink: '#e55a9b', gray: '#7a858f', grey: '#7a858f', silver: '#a5acb0', gold: '#c8a02c', black: '#2b2b2b', magenta: '#c4268a', cyan: '#1fa8c9', violet: '#7a3fb0', navy: '#1c3f8c', teal: '#178a8a', maroon: '#7d2230', lime: '#7ac143' }
+const NAMED: Record<string, string> = { red: '#e0342c', blue: '#0a5fc4', green: '#1f9a4c', yellow: '#f2c21a', orange: '#f08a1c', purple: '#8a3fb0', brown: '#8a5a33', pink: '#e55a9b', gray: '#7a858f', grey: '#7a858f', silver: '#a5acb0', gold: '#c8a02c', black: '#2b2b2b', magenta: '#c4268a', cyan: '#1fa8c9', violet: '#7a3fb0', navy: '#1c3f8c', teal: '#178a8a', maroon: '#7d2230', lime: '#7ac143', aqua: '#14b1c4', skyblue: '#5db7de', deepskyblue: '#00a5e5', mediumblue: '#0a2fc4', darkblue: '#14287d', darkviolet: '#8a1fc4', orangered: '#f0501e', chocolate: '#c8641e', darkgreen: '#14642d', darkred: '#96141e', crimson: '#d2143c', lightblue: '#7dbedc', turquoise: '#28b9b4', olive: '#787d1e', indigo: '#4b1e8c' }
 export function colourOf(raw: string | undefined): string | null {
   const t = raw?.split(';')[0].trim().toLowerCase()
   if (!t) return null
@@ -180,10 +201,12 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     const mode = r.type === 'relation' ? MODES[r.tags?.route ?? ''] : undefined
     if (!mode || !r.tags) continue
     const t = r.tags, network = (t['network:en'] ?? t.network ?? t['operator:en'] ?? t.operator ?? '').split(';')[0].trim()
-    if (mode === 'rail' && INTERCITY.test(`${network} ${t.operator ?? ''} ${t.name ?? ''} ${t.service ?? ''} ${t.ref ?? ''}`)) continue
+    if (mode === 'rail' && INTERCITY.test(`${network} ${t.operator ?? ''} ${t.name ?? ''} ${t.service ?? ''} ${t.ref ?? ''}`) || (mode === 'rail' && TRAIN_NUMBER.test(t.ref ?? ''))) continue
     if (/^(proposed|construction|abandoned|disused)$/.test(t.state ?? '')) continue
     const ref = refOf(t)
-    const colour = (OFFICIAL[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? tagged.get(`${t.route}|${ref}`) ?? PLAIN[mode]).toLowerCase()
+    if (NOT_OPEN.has(ref)) continue
+    const company = COMPANY[network] ?? COMPANY[t.operator ?? '']
+    const colour = (OFFICIAL[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined) ?? BY_REF[ref] ?? company ?? PLAIN[mode]).toLowerCase()
     const track = (r.members ?? []).filter((m) => m.type === 'way' && !m.role.includes('platform') && !m.role.includes('stop')).flatMap((m) => ways.get(m.ref) ? [ways.get(m.ref)!] : [])
     // Clipped to the city: a commuter line runs on for a hundred miles.
     const chains = chainsOf(track).flatMap((c) => {

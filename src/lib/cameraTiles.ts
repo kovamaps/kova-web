@@ -9,7 +9,7 @@ export const TILE_DEG = 5
 /** Kinds in the files, by position: append only. */
 export const TILE_KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcement'] as const satisfies readonly CameraKind[]
 /** Who else than OpenStreetMap a camera can come from, by position: append only. */
-export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data', 'City of Edmonton'] as const
+export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data', 'City of Edmonton', 'NYC Open Data'] as const
 
 /** lat and lon in 1e-5 degrees, kind, limit (km/h; mph when negative; 0 unknown), heading (-1 unknown),
  *  then a name (a street) and a source where there is one. */

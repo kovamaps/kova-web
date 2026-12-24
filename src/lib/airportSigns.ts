@@ -5,9 +5,13 @@
 const SIGNS: Record<string, Record<string, string>> = {
   'LGA Terminal B': { 2: 'AL' }, // arrivals and gates
 }
-/** Airports whose every terminal goes by "L1, L2". Newark's gates in B and C are on a mezzanine over
- *  level 2, a floor of its own: "L2M", as Singapore signs one. */
+/** Airports whose every terminal goes by "L1, L2". */
 const PREFIX: Record<string, string> = { EWR: 'L' }
+
+/** Airports whose own map calls the tiles' "M" just that. Newark's lists Terminal C as Level 1, Level 2,
+ *  Mezzanine (Departures), Level 3 and the AirTrain (December 2026). */
+const MEZZANINE = new Set(['EWR'])
+const namedMezzanine = (building: string | undefined) => MEZZANINE.has(building?.split(' ')[0] ?? '')
 
 const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined)
 
@@ -22,7 +26,7 @@ export function signedFloor(building: string | undefined, name: string): string 
 }
 
 /** Every floor of a building by the name its button gets, from the tiles' names, lowest first:
- *  - a bare "M" is the mezzanine over the floor below it: "2M";
+ *  - a bare "M" is the mezzanine over the floor below it: "2M", unless the airport calls it only that;
  *  - where some floors say "L2" and others "3", all say L;
  *  - "-1" is "B1", except where the building has a floor 0, whose basements are signed "-1".
  *  Names that would clash keep the tiles'. */
@@ -33,15 +37,16 @@ export function floorLabels(building: string | undefined, names: string[]): Map<
   names.forEach((name, i) => {
     const plain = (n: string) => signedFloor(building, n) ?? (lettered && /^\d+$/.test(n) ? `L${n}` : n)
     const below = names[i - 1], basement = /^L?-(\d+)$/.exec(name)
-    if (name === 'M' && below && /^L?\d+$/.test(below)) out.set(name, `${/^L/.test(plain(below)) ? 'L' : ''}${below.replace(/^L/, '')}M`)
+    if (name === 'M' && namedMezzanine(building)) out.set(name, 'M')
+    else if (name === 'M' && below && /^L?\d+$/.test(below)) out.set(name, `${/^L/.test(plain(below)) ? 'L' : ''}${below.replace(/^L/, '')}M`)
     else if (basement && !zero) out.set(name, `B${basement[1]}`)
     else out.set(name, plain(name))
   })
   return new Set(out.values()).size === out.size ? out : new Map(names.map((n) => [n, n]))
 }
 
-/** "Level 2M" for the button's "L2M": the L is the word. */
-export const levelText = (label: string) => `Level ${label.replace(/^L(?=\d)/, '')}`
+/** "Level 2M" for the button's "L2M": the L is the word. "M" alone is "Mezzanine". */
+export const levelText = (label: string) => label === 'M' ? 'Mezzanine' : `Level ${label.replace(/^L(?=\d)/, '')}`
 
 /** A mapped place's signs with ours for its terminal: what `level:ref` says stands, unless that too
  *  is only the tiles' name for the floor. */
@@ -49,7 +54,7 @@ export function withSigns(building: string, floors: number[] | undefined, signs:
   const ours = (floors ?? []).flatMap((f) => {
     const said = signs?.[f] ?? String(f), below = String(Math.floor(f))
     // "M" on 2.5 is the mezzanine over 2, by the name floorLabels gives it.
-    const sign = said === 'M' && f > 1 && !Number.isInteger(f) ? `${signedFloor(building, below) ?? below}M` : signedFloor(building, said)
+    const sign = said === 'M' && !namedMezzanine(building) && f > 1 && !Number.isInteger(f) ? `${signedFloor(building, below) ?? below}M` : signedFloor(building, said)
     return sign ? [[f, sign] as const] : []
   })
   return ours.length ? { ...signs, ...Object.fromEntries(ours) } : signs

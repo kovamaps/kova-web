@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Fetches the map's published data again and rebuilds public/cameras, transit, buses and venues.
+#
+#   npm run data:rebuild                      everything
+#   npm run data:rebuild -- transit buses     only those parts
+#   MAP_DATA=~/answers npm run data:rebuild   keep the answers there
+#
+# The answers go to a folder named for the day, and what is there isn't asked for again: run it again
+# after a busy server cut it short. What still couldn't be fetched keeps the file it has, and the
+# script ends with 2. Nothing is committed: review the diff.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+all=(cameras transit buses venues)
+parts=("$@")
+[ ${#parts[@]} -gt 0 ] || parts=("${all[@]}")
+for p in "${parts[@]}"; do
+  case " ${all[*]} " in *" $p "*) ;; *) echo "Unknown part: $p (${all[*]})" >&2; exit 1 ;; esac
+done
+tmp="${TMPDIR:-/tmp}"
+folder="${MAP_DATA:-${tmp%/}/kova-map-data-$(date +%F)}"
+mkdir -p "$folder"
+echo "Answers: $folder"
+
+short=0
+node scripts/fetch-map-data.mjs "$folder" "${parts[@]}" || { [ $? -eq 2 ] && short=2 || exit 1; }
+
+tests=()
+for p in "${parts[@]}"; do
+  echo "== build $p"
+  case $p in
+    cameras) npx vite-node scripts/build-road-cameras.ts "$folder"; tests+=(src/lib/camera) ;;
+    transit) npx vite-node scripts/build-transit.ts "$folder"; tests+=(src/lib/transit) ;;
+    buses) npx vite-node scripts/build-buses.ts "$folder"; tests+=(src/lib/buses) ;;
+    venues) npx vite-node scripts/build-venue-plans.ts "$folder"; tests+=(src/lib/venuePlan) ;;
+  esac
+done
+npx vitest run "${tests[@]}"
+[ $short -eq 0 ] || echo "Not everything was fetched (listed above). Run this again to go on from here." >&2
+exit $short

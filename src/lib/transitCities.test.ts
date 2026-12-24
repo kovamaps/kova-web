@@ -3,7 +3,7 @@ import { validate } from 'mapbox-gl/dist/style-spec/index.cjs'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { badgeRow, inkOn, lineFeatures, lineName, overlaps, stationFeatures, type CityEntry, type TransitCity } from './transitCities'
-import { CITY_LINES, CITY_STATIONS, coveredArea, transitLayers } from './transitLayers'
+import { BUS_ROUTES, CITY_LINES, CITY_STATIONS, coveredArea, transitLayers } from './transitLayers'
 
 const read = <T,>(f: string) => JSON.parse(readFileSync(`public/transit/${f}.json`, 'utf8')) as T
 const { cities } = read<{ cities: CityEntry[] }>('index')
@@ -47,7 +47,7 @@ describe('the layers', () => {
   it.each([[true, 'streets'], [false, 'streets'], [true, null]] as const)('are valid Mapbox style layers (dark %s, street tiles %s)', (dark, streets) => {
     const data = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
     const layers = transitLayers(dark, streets, cities).map((l) => l.layer)
-    expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [CITY_LINES]: data, [CITY_STATIONS]: data, streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } }, layers }).map((e: { message: string }) => e.message)).toEqual([])
+    expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [CITY_LINES]: data, [CITY_STATIONS]: data, [BUS_ROUTES]: data, streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } }, layers }).map((e: { message: string }) => e.message)).toEqual([])
     expect(new Set(layers.map((l) => l.id)).size).toBe(layers.length)
   })
   it('the tiles\' own rails stop where a city or Florida is drawn', () => { expect(coveredArea(cities).coordinates).toHaveLength(cities.length + 1) })

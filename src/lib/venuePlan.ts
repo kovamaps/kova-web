@@ -23,6 +23,12 @@ function cornerOf(f: GeoJSON.Feature): { latitude: number; longitude: number } |
   return Array.isArray(c) ? { latitude: c[1] as number, longitude: c[0] as number } : null
 }
 
+const isLong = (f: GeoJSON.Feature) => props(f).kind === 'platform' || props(f).kind === 'track'
+function cornersOf(f: GeoJSON.Feature): { latitude: number; longitude: number }[] {
+  const at = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.type === 'Point' ? [f.geometry.coordinates] : []
+  return at.map(([longitude, latitude]) => ({ latitude, longitude }))
+}
+
 /** Half floors (a ramp, a landing on -0.5) join the floor nearest the street; one with a sign of its
  *  own ("3A" on 3.5) stays a floor. */
 const settle = (level: number, signed: Set<number>) => {
@@ -32,7 +38,7 @@ const settle = (level: number, signed: Set<number>) => {
 }
 
 /** Metres from a point to a ring, 0 inside it. */
-function metresTo(lat: number, lon: number, ring: GeoJSON.Position[]): number {
+export function metresTo(lat: number, lon: number, ring: GeoJSON.Position[]): number {
   if (inside({ lat, lon }, ring.map(([x, y]) => ({ lon: x, lat: y })))) return 0
   const kx = 111_320 * Math.cos((lat * Math.PI) / 180), ky = 111_320
   let best = Infinity
@@ -65,6 +71,8 @@ const FLOOR_MIN = 3
 export function planOf(all: GeoJSON.Feature[], venue: Venue | null, others: Venue[] = []): VenuePlan {
   const smaller = venue ? others.filter((o) => o.radius < venue.radius && metresBetween(o, venue) < o.radius + venue.radius) : []
   const cut = venue ? all.filter((f) => {
+    // A platform runs a block or two, under the hall next door as well: it is each one's.
+    if (isLong(f)) return cornersOf(f).some((c) => metresBetween(c, venue) <= venue.radius)
     const c = cornerOf(f)
     return !!c && metresBetween(c, venue) <= venue.radius * 1.15 && (props(f).kind === 'footprint' || !smaller.some((o) => metresBetween(c, o) <= o.radius))
   }) : all
@@ -78,7 +86,7 @@ export function planOf(all: GeoJSON.Feature[], venue: Venue | null, others: Venu
     const raw = props(f).levels ?? []
     const levels = [...new Set(raw.map((l) => settle(l, signed)))]
     // A shape's label is the same thing again, and a lift through forty floors says nothing of them.
-    if (!(props(f) as { label?: boolean }).label && raw.length <= 6) for (const l of levels) counts.set(l, (counts.get(l) ?? 0) + 1)
+    if (!(props(f) as { label?: boolean }).label && props(f).kind !== 'track' && raw.length <= 6) for (const l of levels) counts.set(l, (counts.get(l) ?? 0) + 1)
     return raw.length ? { ...f, properties: { ...f.properties, levels } } : f
   })
   const enough = [...counts].filter(([, n]) => n >= FLOOR_MIN).map(([l]) => l)
@@ -99,15 +107,15 @@ export const onLevel = (plan: VenuePlan, level: number): GeoJSON.Feature[] => pl
 })
 
 /** Whether a floor is mapped well enough to stand in for the base map there: rooms, or places by the
- *  dozen. Three shops tagged with a level aren't a plan. */
+ *  dozen, or a station's platforms. Three shops tagged with a level aren't a plan. */
 export function isPlan(features: GeoJSON.Feature[]): boolean {
-  let rooms = 0, places = 0
+  let rooms = 0, places = 0, platforms = 0
   for (const f of features) {
     const p = props(f)
-    if (p.point) places += p.name ? 1 : 0
-    else if (f.geometry.type === 'Polygon' && p.kind !== 'footprint') rooms++
+    if (p.point) places += p.name && p.kind !== 'entrance' ? 1 : 0
+    else if (f.geometry.type === 'Polygon' && p.kind !== 'footprint') { rooms++; if (p.kind === 'platform') platforms++ }
   }
-  return rooms >= 15 || places >= 12
+  return rooms >= 15 || places >= 12 || platforms >= 4
 }
 
 /** The floor a venue opens on: the street's, or the one nearest to it that is mapped as a plan (the

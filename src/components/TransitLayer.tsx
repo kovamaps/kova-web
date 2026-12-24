@@ -3,8 +3,9 @@ import { useEffect, useRef } from 'react'
 import { addBelowLabels, setOwnStations, streetsSource } from '../lib/mapStyle'
 import { onOwnTap } from '../lib/ownTaps'
 import { cityIndex, inkOn, isBullet, lineFeatures, loadCity, overlaps, stationFeatures, type CityEntry, type CityStation, type TransitCity } from '../lib/transitCities'
+import { busFeatures, loadBuses } from '../lib/busRoutes'
 import { TRANSIT_RATIO, transitImage } from '../lib/transitIcons'
-import { CITY_LINES, CITY_STATIONS, STATION_TAP, TRANSIT_ZOOM, transitLayers } from '../lib/transitLayers'
+import { BUS_ROUTES, CITY_LINES, CITY_STATIONS, STATION_TAP, TRANSIT_ZOOM, transitLayers } from '../lib/transitLayers'
 import { BUS_CELL, BUS_MIN_ZOOM, LINE_MIN_ZOOM, MODE_COLOR, RAIL_CELL, STATION_MIN_ZOOM, cellsIn, linesIn, stopsIn, type TransitLine, type TransitStop } from '../lib/transitNetwork'
 import type { Place } from '../lib/types'
 
@@ -106,20 +107,23 @@ export function TransitLayer({ map, enabled, dark, onOpenPlace }: { map: MapboxM
     let retry: ReturnType<typeof setTimeout> | undefined
     let ids: string[] = []
     const loaded = new globalThis.Map<string, TransitCity>()
-    let shown = ''
+    let shown = '', busesShown = ''
+    const buses = new globalThis.Map<string, GeoJSON.Feature[]>()
     const popup = new mapboxgl.Popup({ offset: 14, maxWidth: '280px', className: 'camera-popup' })
     const push = () => {
       const on = [...loaded.values()]
       ;(map.getSource(CITY_LINES) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on.flatMap(lineFeatures) })
       ;(map.getSource(CITY_STATIONS) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on.flatMap(stationFeatures) })
     }
+    const pushBuses = () => (map.getSource(BUS_ROUTES) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [...buses.values()].flat() })
     const ensure = () => {
       if (!live) return
       try {
         if (!map.getStyle()) return
-        for (const id of [CITY_LINES, CITY_STATIONS]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty })
+        for (const id of [CITY_LINES, CITY_STATIONS, BUS_ROUTES]) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty })
         for (const { layer, slot } of transitLayers(dark, streetsSource(map), cities)) if (!map.getLayer(layer.id)) { addBelowLabels(map, layer, slot === 'middle' ? 'alt-casing' : undefined, slot); ids.push(layer.id) }
         push()
+        pushBuses()
       } catch { /* style loading; style.load runs it again */ }
     }
     const clear = () => { try { for (const id of [...ids].reverse()) if (map.getLayer(id)) map.removeLayer(id) } catch { /* map gone */ } ids = [] }
@@ -137,6 +141,15 @@ export function TransitLayer({ map, enabled, dark, onOpenPlace }: { map: MapboxM
       while (loaded.size > 6) loaded.delete(loaded.keys().next().value!)
       const key = [...loaded.keys()].sort().join()
       if (key !== shown) { shown = key; ensure() }
+      // Bus routes are a bigger file each, so only once the map is close enough for them.
+      if (map.getZoom() < TRANSIT_ZOOM.busRoutes - 0.5) return
+      const running = await Promise.all(wanted.map((c) => loadBuses(c.id)))
+      if (!live) return
+      if (running.includes(null)) { clearTimeout(retry); retry = setTimeout(run, 31_000) }
+      for (const c of running) if (c && !buses.has(c.id)) buses.set(c.id, busFeatures(c))
+      while (buses.size > 3) buses.delete([...buses.keys()].find((id) => !wanted.some((c) => c.id === id)) ?? buses.keys().next().value!)
+      const drawn = [...buses.keys()].sort().join()
+      if (drawn !== busesShown) { busesShown = drawn; pushBuses() }
     }
     const run = () => void refresh()
     const missing = (e: { id: string }) => {
@@ -177,7 +190,7 @@ export function TransitLayer({ map, enabled, dark, onOpenPlace }: { map: MapboxM
       map.off('moveend', run)
       setOwnStations(map, false)
       clear()
-      try { for (const id of [CITY_LINES, CITY_STATIONS]) if (map.getSource(id)) map.removeSource(id) } catch { /* map gone */ }
+      try { for (const id of [CITY_LINES, CITY_STATIONS, BUS_ROUTES]) if (map.getSource(id)) map.removeSource(id) } catch { /* map gone */ }
     }
   }, [map, enabled, dark])
   return null

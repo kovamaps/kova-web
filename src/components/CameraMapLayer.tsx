@@ -9,9 +9,9 @@ import { TITLES, loadNYCCameras, nearNYC, type RoadCamera } from '../lib/roadCam
 const SOURCE = 'kova-map-cameras'
 const DOTS = 'kova-map-camera-dots'
 export const PINS = 'kova-map-camera-pins'
-/** Dots across a city, pins across a neighbourhood, limits on a street, and live pictures last: New
- *  York has nearly a thousand of those. */
-export const CAMERA_ZOOM = { dots: 10.5, pins: 12.5, webcams: 14, limits: 14.5 }
+/** Dots across a city, pins across a neighbourhood and limits on a street. New York's live cameras
+ *  come with the rest: where pins crowd, the ones without room stay dots. */
+export const CAMERA_ZOOM = { dots: 10.5, live: 11, pins: 12.3, limits: 14.5 }
 const KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcement', 'trafficCamera'] as const
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
@@ -82,14 +82,16 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
   el.append(head)
   const facts = [c.headings.length ? facing(c.headings[0]) : null, c.name && street && !c.name.toLowerCase().includes(street.toLowerCase()) ? street : null].filter(Boolean)
   if (facts.length) el.append(line('camera-card-sub', facts.join(' · ')))
+  // New York publishes its tickets, not its cameras: the corner is as near as they say.
+  if (c.source === 'NYC Open Data') el.append(line('camera-card-sub', 'Placed at the corner its tickets name'))
   el.append(line('camera-card-source', `© ${c.source === 'OpenStreetMap' ? 'OpenStreetMap contributors' : c.source}${asOf ? `, as of ${asOf}` : ''}`))
   return el
 }
 
 /** Speed, red-light, average-speed and other enforcement cameras wherever they are mapped, and New
- *  York's live traffic cameras, on the map while you look around. A drive has its own
+ *  York's live traffic cameras (`webcams`), on the map while you look around. A drive has its own
  *  (RoadCamerasLayer). */
-export function CameraMapLayer({ map, enabled, dark, onOpenWebcam }: { map: MapboxMap; enabled: boolean; dark: boolean; onOpenWebcam: (camera: RoadCamera) => void }) {
+export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebcam }: { map: MapboxMap; enabled: boolean; webcams: boolean; dark: boolean; onOpenWebcam: (camera: RoadCamera) => void }) {
   const open = useRef(onOpenWebcam)
   open.current = onOpenWebcam
 
@@ -110,9 +112,8 @@ export function CameraMapLayer({ map, enabled, dark, onOpenWebcam }: { map: Mapb
         for (const k of KINDS) if (!map.hasImage(cameraPinId(k))) map.addImage(cameraPinId(k), drawCameraPin(k), { pixelRatio: PIN_PIXEL_RATIO })
         if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: toFeatures([...shown.values()]) })
         const slot = isStandard(map) ? { slot: 'top' } : {}
-        const webcam = ['==', ['get', 'kind'], 'trafficCamera']
         if (!map.getLayer(DOTS)) map.addLayer({
-          id: DOTS, type: 'circle', source: SOURCE, minzoom: CAMERA_ZOOM.dots, maxzoom: 15, filter: ['!', webcam], ...slot,
+          id: DOTS, type: 'circle', source: SOURCE, minzoom: CAMERA_ZOOM.dots, maxzoom: 15, ...slot,
           paint: {
             'circle-color': ['match', ['get', 'kind'], ...KINDS.flatMap((k) => [k, PIN_COLOR[k]!]), '#0a7aff'],
             'circle-radius': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.dots, 1.8, 13, 3.2], 'circle-stroke-color': dark ? '#1a1c26' : '#ffffff', 'circle-stroke-width': 1,
@@ -121,7 +122,6 @@ export function CameraMapLayer({ map, enabled, dark, onOpenWebcam }: { map: Mapb
         } as unknown as LayerSpecification)
         if (!map.getLayer(PINS)) map.addLayer({
           id: PINS, type: 'symbol', source: SOURCE, minzoom: CAMERA_ZOOM.pins, ...slot,
-          filter: ['any', ['!', webcam], ['>=', ['zoom'], CAMERA_ZOOM.webcams]],
           layout: {
             'icon-image': ['concat', 'kova-campin-', ['get', 'kind']], 'icon-size': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0.72, 16, 1], 'icon-padding': 1,
             // Where pins crowd, a camera that fines comes before a live picture.
@@ -146,7 +146,7 @@ export function CameraMapLayer({ map, enabled, dark, onOpenWebcam }: { map: Mapb
       const dy = (b.getNorth() - b.getSouth()) / 4, dx = (b.getEast() - b.getWest()) / 4
       const box = { south: b.getSouth() - dy, west: b.getWest() - dx, north: b.getNorth() + dy, east: b.getEast() + dx }
       const c = map.getCenter()
-      const [fixed, webcams] = await Promise.all([camerasIn(box), zoom >= CAMERA_ZOOM.webcams - 0.3 && nearNYC(c.lat, c.lng) ? loadNYCCameras() : []])
+      const [fixed, webcams] = await Promise.all([camerasIn(box), liveOn && zoom >= CAMERA_ZOOM.live && nearNYC(c.lat, c.lng) ? loadNYCCameras() : []])
       if (!live || mine !== generation) return
       // A file that failed is asked for again; until then what is drawn stays.
       if (!fixed) { retry = setTimeout(() => void refresh(), 31_000); return }
@@ -183,6 +183,6 @@ export function CameraMapLayer({ map, enabled, dark, onOpenWebcam }: { map: Mapb
       map.off('style.load', styled)
       try { for (const id of [PINS, DOTS]) if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(SOURCE)) map.removeSource(SOURCE) } catch { /* map gone */ }
     }
-  }, [map, enabled, dark])
+  }, [map, enabled, liveOn, dark])
   return null
 }

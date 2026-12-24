@@ -89,7 +89,10 @@ export function osmMapCameras(elements: OverpassElement[]): MapCamera[] {
 
 /** A city's own list says a camera there best; OpenStreetMap's copies of it go. */
 export const SAME_CAMERA_M = 60
-export function mergeCameras(cities: MapCamera[], osm: MapCamera[]): MapCamera[] {
+/** A ticket names a corner, and the pole is up to half a block from it. */
+const SAME_CORNER_M = 80
+/** `corners` are New York's: known only to the corner, so a camera somebody mapped there wins. */
+export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: MapCamera[] = []): MapCamera[] {
   const cell = (lat: number, lon: number) => `${Math.floor(lat * 1000)},${Math.floor(lon * 1000)}`
   const near = new Map<string, MapCamera[]>()
   const put = (c: MapCamera) => { const k = cell(c.lat, c.lon); near.set(k, [...(near.get(k) ?? []), c]) }
@@ -106,7 +109,7 @@ export function mergeCameras(cities: MapCamera[], osm: MapCamera[]): MapCamera[]
     put(c)
     out.push(c)
   }
-  return out
+  return [...out, ...corners.filter((c) => !around(c).some((o) => o.kind === c.kind && distanceMeters(o, c) < SAME_CORNER_M))]
 }
 
 /** The way a camera faces that checks traffic going this way: towards it. */
@@ -152,4 +155,91 @@ export function parseEdmonton(rows: unknown): MapCamera[] {
     const limit = parseMaxspeed(text(r.posted_speed))
     return [{ id: '', ...p, kind: 'redLight' as const, headings: facingTraffic(text(r.travel_direction)), ...(limit ? { maxSpeedKph: limit } : {}), name: [text(r.approach), text(r.cross_street)].filter(Boolean).join(' '), source: 'City of Edmonton' as const }]
   })
+}
+
+// ---------- New York
+
+/** New York publishes no list of its cameras, but every ticket one of them writes: "WB ATLANTIC AVE @
+ *  CLI" and "NTON ST" (the line is cut at twenty letters). So a corner with tickets lately has one. */
+export interface NYCTickets { street_name?: string; intersecting_street?: string; violation_county?: string; n: string; last: string }
+/** The city's street centerlines (data.cityofnewyork.us inkn-q76z). */
+export interface NYCStreet { full_street_name?: string; boroughcode: string; posted_speed?: string; the_geom?: { coordinates: [number, number][][] } }
+
+const WORDS: Record<string, string> = {
+  AVENUE: 'AVE', AV: 'AVE', STREET: 'ST', BOULEVARD: 'BLVD', BL: 'BLVD', BV: 'BLVD', PARKWAY: 'PKWY', PKW: 'PKWY', PKY: 'PKWY', PY: 'PKWY', EXPRESSWAY: 'EXPWY', EXPY: 'EXPWY', EXPW: 'EXPWY', EXP: 'EXPWY', EP: 'EXPWY',
+  PLACE: 'PL', ROAD: 'RD', DRIVE: 'DR', LANE: 'LN', CONCOURSE: 'CONC', TURNPIKE: 'TPKE', TNPK: 'TPKE', TPK: 'TPKE', TRPK: 'TPKE', TERR: 'TER', THIRD: '3', SIXTH: '6', SO: 'S', NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', FT: 'FORT', SAINT: 'ST', B: 'BCH', BEACH: 'BCH', TERRACE: 'TER', COURT: 'CT', SQUARE: 'SQ', HIGHWAY: 'HWY',
+}
+/** One spelling for a street however either file writes it: "E 149TH ST" and "E  149 ST". */
+export function streetKey(raw: string): string {
+  const words = raw.toUpperCase().replace(/\(.*?\)|\(.*$/g, ' ').replace(/[.,'’]/g, '').replace(/-/g, ' ').replace(/\b(\d+)(ST|ND|RD|TH)\b/g, '$1').split(/\s+/).filter(Boolean)
+  // "B 116 ST" is a beach's; "AVE B" is a letter. "EASTERN" stays itself.
+  return words.map((w, i) => (w === 'B' && !/^\d/.test(words[i + 1] ?? '') ? w : WORDS[w] ?? w)).join('')
+}
+const BOROUGH: Record<string, string> = { MN: '1', NY: '1', BX: '2', BK: '3', K: '3', QN: '4', Q: '4', ST: '5', R: '5' }
+
+/** The street, the one it crosses, and the traffic's way, from a ticket's two cut-off lines. */
+export function ticketCorner(a: string, b = ''): { ways: [string, string][]; bound?: string } | null {
+  // Twenty letters: cut there, perhaps in a word. Fewer: a space was.
+  const joined = a.length >= 20 ? [`${a}${b}`, `${a} ${b}`] : [`${a} ${b}`]
+  const bound = /^([NSEW])\/?B\s/.exec(a)?.[1] ?? /\(([NSEW])\/B\)?/.exec(joined[0])?.[1]
+  const ways = joined.flatMap((x): [string, string][] => { const [on, at] = x.replace(/^[NSEW]\/?B\s+/, '').split('@'); return on?.trim() && at?.trim() ? [[on.trim(), at.trim()]] : [] })
+  return ways.length ? { ways, bound } : null
+}
+
+/** Tickets fewer than this are a camera on trial, or a slip. */
+export const NYC_MIN_TICKETS = 20
+const NYC_QUIET_DAYS = 45
+
+export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: CameraKind): { cameras: MapCamera[]; unplaced: string[] } {
+  interface Line { points: [number, number][]; mph: number }
+  const named = new Map<string, Line[]>()
+  for (const s of streets) {
+    if (!s.full_street_name || !s.the_geom) continue
+    const k = `${s.boroughcode}|${streetKey(s.full_street_name)}`
+    const list = named.get(k) ?? []
+    for (const points of s.the_geom.coordinates) list.push({ points, mph: Number(s.posted_speed) || 0 })
+    named.set(k, list)
+  }
+  const KX = 111_320 * Math.cos((40.7 * Math.PI) / 180), KY = 111_320
+  /** Where two streets meet, or come within 40 m: [lon, lat, posted mph on the first]. */
+  const meet = (a: Line[], b: Line[]): [number, number, number] | null => {
+    let best = 40, at: [number, number, number] | null = null
+    for (const l of a) for (const [x, y] of l.points) for (const m of b) for (let i = 1; i < m.points.length; i++) {
+      const [p, q] = [m.points[i - 1], m.points[i]], ax = (p[0] - x) * KX, ay = (p[1] - y) * KY
+      if (Math.abs(ax) > 2000 || Math.abs(ay) > 2000) continue
+      const dx = (q[0] - p[0]) * KX, dy = (q[1] - p[1]) * KY, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
+      const d = Math.hypot(ax + t * dx, ay + t * dy)
+      if (d < best - 0.01 || (d <= best && at && !at[2] && l.mph)) { best = Math.min(best, d); at = [x, y, l.mph] }
+    }
+    return at
+  }
+  const latest = Math.max(...tickets.map((t) => Date.parse(t.last)))
+  const spots = new Map<string, { at: [number, number, number]; name: string; bounds: Set<string> }>()
+  const unplaced: string[] = []
+  for (const t of tickets) {
+    if (Number(t.n) < NYC_MIN_TICKETS || latest - Date.parse(t.last) > NYC_QUIET_DAYS * 86_400_000) continue
+    const corner = ticketCorner(t.street_name ?? '', t.intersecting_street), own = BOROUGH[t.violation_county ?? '']
+    let hit: [number, number, number] | null = null, names: [string, string] | null = null
+    // The county is missing or wrong on some: then any borough that has both streets, if they meet.
+    for (const boro of own ? [own, ...'12345'.replace(own, '')] : '12345') {
+      for (const [on, by] of corner?.ways ?? []) {
+        const a = named.get(`${boro}|${streetKey(on)}`), b = named.get(`${boro}|${streetKey(by)}`)
+        hit = a && b ? meet(a, b) : null
+        if (hit) { names = [on, by]; break }
+      }
+      if (hit) break
+    }
+    if (!hit || !names) { unplaced.push(`${t.street_name}|${t.intersecting_street ?? ''} ${t.n}`); continue }
+    const key = `${hit[0].toFixed(4)},${hit[1].toFixed(4)}`
+    const spot = spots.get(key) ?? { at: hit, name: names.map((n) => plain(n.replace(/\s*\(.*$/, '')).replace(/\b(\d+)(St|Nd|Rd|Th)\b/g, (x) => x.toLowerCase())).join(' at '), bounds: new Set<string>() }
+    if (corner?.bound) spot.bounds.add(corner.bound)
+    spots.set(key, spot)
+  }
+  return {
+    cameras: [...spots.values()].map(({ at: [lon, lat, mph], name, bounds }) => ({
+      id: '', lat, lon, kind, headings: bounds.size === 1 ? facingTraffic([...bounds][0]) : [], name, source: 'NYC Open Data' as const,
+      ...(kind === 'fixedRadar' && mph ? { maxSpeedKph: parseMaxspeed(`${mph} mph`), mph: true } : {}),
+    })),
+    unplaced,
+  }
 }
