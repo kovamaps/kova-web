@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Map gaps** (#66):
+  - **Bus routes stand out from the subway:** teal dashes on a pale band with square route plates, under solid rail lines and their round bullets, by day and night.
+  - **Penn Station's B1** has the NJ Transit concourse, its shops and food, ticket office and machines, and the lifts to Tracks 1 to 10. Floors for 20 of them are our reading (`scripts/venue-floors.json`); the shops are pins, as nobody has mapped their walls.
+  - **Tram and ferry colours:** Milan's, Amsterdam's, Dubai's and Atlanta's trams, and ferries in New York, San Francisco Bay, Seattle, Vancouver, Toronto and Sydney. Very dark lines get a pale edge at night.
+  - **New York's ticket cameras:** 2,029 speed and 608 red-light corners, from 1,954 and 574. 20 corners in the tickets are still not found, from 153. Tickets that name a block stand mid-block, and say so.
+  - **Fresh data:** Paris's and Chicago's transit and every camera in the world, by `npm run data:rebuild`, which now passes over map servers with an old copy.
+
 - **Map follow-ups** (#61, #62, #63):
   - **New York's cameras at city zoom:** 1,954 speed and 574 red-light camera corners, read from the city's tickets, where there were 82 cameras mapped by hand. The live traffic cameras show from the same zoom as the rest, in teal, instead of only on a street.
   - **Bus routes** in all 41 transit cities, a thin line under the rail lines with the route numbers along it.

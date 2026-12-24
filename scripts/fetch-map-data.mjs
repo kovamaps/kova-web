@@ -49,6 +49,9 @@ async function tries(n, wait, run) {
   for (let i = 1; ; i++) try { return await run(i) } catch (e) { if (i >= n) throw e; await sleep(wait * i) }
 }
 
+/** A mirror can stand still for months and answer all the same: kumi.systems did from June to
+ *  December 2026. */
+const STALE_DAYS = 14
 /** An answer with a `remark` ran out of time or memory: it is part of one. */
 async function overpass(query, rounds = 3) {
   return tries(rounds, 20_000, async () => {
@@ -58,6 +61,8 @@ async function overpass(query, rounds = 3) {
       const json = JSON.parse(t)
       if (json.remark) throw new Error(json.remark)
       if (!Array.isArray(json.elements)) throw new Error('no elements')
+      const base = json.osm3s?.timestamp_osm_base
+      if (!(Date.now() - Date.parse(base) < STALE_DAYS * 86_400_000)) throw new Error(`${new URL(server).host} is as old as ${base}`)
       await sleep(3000)
       return t
     } catch (e) { why = e; await sleep(2000) }
@@ -104,10 +109,25 @@ const cities = JSON.parse(readFileSync(here('./transit-cities.json'), 'utf8')).f
 const RAIL = "('subway','light_rail','tram','monorail','ferry')"
 const envelope = ([s, w, n, e]) => `ST_MakeEnvelope(${w},${s},${e},${n},4326)`
 
-/** With Overpass down: Postpass says which routes there are, and OpenStreetMap's own API gives each
- *  with its stops. Only for a city with few of them, as that API asks. */
+const WITH_STOPS = 'out body; node(r.r); out body qt; way(r.r)["public_transport"!="platform"]["railway"!="platform"]; out body geom qt;'
+/** When Overpass can't answer for the whole box (Paris): Postpass says which routes there are, and
+ *  Overpass is asked for them by number, some at a time. */
+async function byRoute(box, size = 30) {
+  const ids = [...new Set((await routesIn(box)).map((r) => Number(r.osm_id)))], all = new Map()
+  let base = ''
+  for (let i = 0; i < ids.length; i += size) {
+    const part = JSON.parse(await overpass(`[out:json][timeout:60][bbox:${box}];relation(id:${ids.slice(i, i + size)})->.r; .r ${WITH_STOPS}`, 4))
+    for (const e of part.elements) all.set(`${e.type}/${e.id}`, e)
+    if (!base || part.osm3s.timestamp_osm_base < base) base = part.osm3s.timestamp_osm_base
+  }
+  if (!all.size) throw new Error('no routes')
+  return JSON.stringify({ osm3s: { timestamp_osm_base: base }, elements: [...all.values()] })
+}
+const routesIn = async (box) => JSON.parse(await postpass(`SELECT osm_id FROM postpass_line WHERE osm_type='R' AND geom && ${envelope(box)} AND (tags->>'route' IN ${RAIL} OR (tags->>'route'='train' AND coalesce(tags->>'service','') !~ 'long_distance|high_speed|night|international|regional|tourism|car'))`, false)).result
+/** With Overpass down: OpenStreetMap's own API gives each route with its stops. Only for a city with
+ *  few of them, as that API asks. */
 async function smallCity(box, max = 60) {
-  const list = JSON.parse(await postpass(`SELECT osm_id FROM postpass_line WHERE osm_type='R' AND geom && ${envelope(box)} AND (tags->>'route' IN ${RAIL} OR (tags->>'route'='train' AND coalesce(tags->>'service','') !~ 'long_distance|high_speed|night|international|regional|tourism|car'))`, false)).result
+  const list = await routesIn(box)
   if (!list.length || list.length > max) throw new Error(`${list.length} routes, and Overpass is down`)
   const all = new Map()
   for (const { osm_id } of list) {
@@ -126,7 +146,7 @@ async function transit() {
   for (const { id, box } of cities) await job(`tr-${id}.json`, () => overpass(`[out:json][timeout:120][bbox:${box}];
 relation["type"="route"]["route"~"^(subway|light_rail|tram|monorail|ferry)$"]->.a;
 relation["type"="route"]["route"="train"]["service"!~"long_distance|high_speed|night|international|regional|tourism|car"]->.b;
-(.a;.b;)->.r; .r out body; node(r.r); out body qt; way(r.r)["public_transport"!="platform"]["railway"!="platform"]; out body geom qt;`, 2).catch(() => smallCity(box)))
+(.a;.b;)->.r; .r ${WITH_STOPS}`, 2).catch(() => byRoute(box)).catch(() => smallCity(box)))
 }
 
 /** Every bus route's streets, uncut and unsimplified: routes that share a street share its points. */
@@ -137,10 +157,13 @@ async function buses() {
 // ---------- venues
 
 async function venues() {
+  // Places whose floor we know though nobody has tagged it.
+  const floors = JSON.parse(readFileSync(here('./venue-floors.json'), 'utf8'))
   const list = readFileSync(here('./world-venues.txt'), 'utf8').trim().split('\n').map((l) => l.split('|')).filter(([id]) => !only || only.includes(id))
   for (const [id, , , lat, lon, radius] of list) await job(`venue-${id}.json`, () => {
+    const nodes = (floors[id] ?? []).flatMap((f) => f.nodes)
     const dy = (radius * 1.2) / 111_320, dx = dy / Math.cos((lat * Math.PI) / 180), y = Number(lat), x = Number(lon)
-    return postpass(`SELECT osm_type, osm_id, tags, ST_SnapToGrid(geom, 0.000001) AS geom FROM postpass_pointlinepolygon WHERE geom && ${envelope([y - dy, x - dx, y + dy, x + dx])} AND (tags ? 'indoor' OR (tags ? 'level' AND (tags ? 'shop' OR tags ? 'amenity' OR tags ? 'tourism' OR tags ? 'office' OR tags->>'highway' IN ('steps','elevator','corridor'))) OR tags->>'highway'='elevator' OR tags->>'railway' IN ('platform','subway_entrance','train_station_entrance') OR tags->>'public_transport'='platform' OR (tags->>'railway' IN ('rail','subway') AND osm_type='W') OR tags->>'building' IN ('train_station','transportation','stadium','arena') OR tags->>'leisure'='stadium')`)
+    return postpass(`SELECT osm_type, osm_id, tags, ST_SnapToGrid(geom, 0.000001) AS geom FROM postpass_pointlinepolygon WHERE geom && ${envelope([y - dy, x - dx, y + dy, x + dx])} AND (tags ? 'indoor' OR (tags ? 'level' AND (tags ? 'shop' OR tags ? 'amenity' OR tags ? 'tourism' OR tags ? 'office' OR tags->>'highway' IN ('steps','elevator','corridor'))) OR tags->>'highway'='elevator' OR tags->>'railway' IN ('platform','subway_entrance','train_station_entrance') OR tags->>'public_transport'='platform' OR (tags->>'railway' IN ('rail','subway') AND osm_type='W') OR tags->>'building' IN ('train_station','transportation','stadium','arena') OR tags->>'leisure'='stadium' OR (tags->>'location'='underground' AND tags->>'man_made'='tunnel' AND tags ? 'level')${nodes.length ? ` OR (osm_type='N' AND osm_id IN (${nodes}))` : ''})`)
   })
 }
 

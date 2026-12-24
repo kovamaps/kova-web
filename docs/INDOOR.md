@@ -66,6 +66,7 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - **Names:** `level:ref` as before; words ("EG", "3. UG") only when every floor has one, else G, 1, B1.
 - **It opens** on the street's floor, or the nearest one with at least fifteen rooms, twelve named places or four platforms.
 - **Railways:** platforms by number, or by where the subway goes ("Uptown & Queens"), tracks with their numbers, lifts and street entrances. Only the snapshots have these; the nightly cells don't, which is why Penn Station has one. A platform is on the plan of every station it runs under.
+- **Penn Station's B1:** both concourses' outlines, the shops and food, the NJ Transit ticket office and machines, and the lifts to Tracks 1 to 10. OpenStreetMap has no walls for the shops, so they are pins. Fifteen of these and five lifts have no floor there; `scripts/venue-floors.json` lists each with the floor we put it on and why. That is our reading, not a survey.
 - **A stadium's outline** is its walls only in its own snapshot (`kova:footprint`): Madison Square Garden's would cover Penn Station.
 - **The base map** lies flat and hides its place names under such a plan, as at airports.
 

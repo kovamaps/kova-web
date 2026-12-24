@@ -3,6 +3,8 @@
 #
 #   npm run data:rebuild                      everything
 #   npm run data:rebuild -- transit buses     only those parts
+#   npm run data:rebuild -- transit --only=paris,chicago
+#                                             only those cities (or venues)
 #   MAP_DATA=~/answers npm run data:rebuild   keep the answers there
 #
 # The answers go to a folder named for the day, and what is there isn't asked for again: run it again
@@ -12,7 +14,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 all=(cameras transit buses venues)
-parts=("$@")
+parts=() only=()
+for a in "$@"; do
+  case $a in --only=*) only=("$a") ;; *) parts+=("$a") ;; esac
+done
 [ ${#parts[@]} -gt 0 ] || parts=("${all[@]}")
 for p in "${parts[@]}"; do
   case " ${all[*]} " in *" $p "*) ;; *) echo "Unknown part: $p (${all[*]})" >&2; exit 1 ;; esac
@@ -23,7 +28,7 @@ mkdir -p "$folder"
 echo "Answers: $folder"
 
 short=0
-node scripts/fetch-map-data.mjs "$folder" "${parts[@]}" || { [ $? -eq 2 ] && short=2 || exit 1; }
+node scripts/fetch-map-data.mjs "$folder" "${parts[@]}" ${only[@]+"${only[@]}"} || { [ $? -eq 2 ] && short=2 || exit 1; }
 
 tests=()
 for p in "${parts[@]}"; do

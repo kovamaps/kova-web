@@ -84,7 +84,7 @@ export function lineFeatures(c: TransitCity): GeoJSON.Feature[] {
   return c.lines.map((l) => ({
     type: 'Feature', geometry: { type: 'LineString', coordinates: decodePolyline(l.path) },
     // How many line widths to the side: -0.5 and 0.5 for two, -1, 0 and 1 for three.
-    properties: { colour: l.colour, mode: l.mode, dim: luminance(l.colour) < 0.03, side: l.rank - (l.of - 1) / 2, badges: badgeRow(l.refs.filter(isBullet).map((r) => [r, l.colour])), name: lineName(l) },
+    properties: { colour: l.colour, mode: l.mode, dim: luminance(l.colour) < 0.04, side: l.rank - (l.of - 1) / 2, badges: badgeRow(l.refs.filter(isBullet).map((r) => [r, l.colour])), name: lineName(l) },
   }))
 }
 export function stationFeatures(c: TransitCity): GeoJSON.Feature[] {

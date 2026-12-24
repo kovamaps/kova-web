@@ -6,6 +6,10 @@ export const TRANSIT_RATIO = 3
 export const ROW = 'kova-lines:'
 export const STOP_ICON = 'kova-stop-'
 
+/** Bus routes' dashes, and the plate for their numbers. */
+export const BUS_PLATE = 'kova-bus-plate-'
+export const BUS_COLOUR = { light: '#0b6e7f', dark: '#5fd3e6' }
+
 const FONT = (size: number) => `700 ${size}px -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif`
 
 function context(w: number, h: number) {
@@ -79,8 +83,29 @@ export function drawStop(kind: StopIcon): ImageData {
   return data()
 }
 
+const PLATE = 16
+/** A small plate with square shoulders, stretched to its text. */
+function drawPlate(colour: string): ImageData {
+  const { g, data } = context(PLATE, PLATE)
+  g.beginPath()
+  g.roundRect(0.75, 0.75, PLATE - 1.5, PLATE - 1.5, 3)
+  g.fillStyle = colour
+  g.fill()
+  g.lineWidth = 1.2
+  g.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+  g.stroke()
+  return data()
+}
+/** How an image of ours stretches: a plate in its middle only, so its corners stay corners. */
+export function imageOptions(id: string): { pixelRatio: number; stretchX?: [number, number][]; stretchY?: [number, number][]; content?: [number, number, number, number] } {
+  if (!id.startsWith(BUS_PLATE)) return { pixelRatio: TRANSIT_RATIO }
+  const a = 5 * TRANSIT_RATIO, b = (PLATE - 5) * TRANSIT_RATIO, edge = 2 * TRANSIT_RATIO, end = PLATE * TRANSIT_RATIO - edge
+  return { pixelRatio: TRANSIT_RATIO, stretchX: [[a, b]], stretchY: [[a, b]], content: [edge, edge, end, end] }
+}
+
 /** The image a layer asked for by name, if it is one of ours. */
 export function transitImage(id: string): ImageData | null {
+  if (id.startsWith(BUS_PLATE)) return drawPlate(BUS_COLOUR[id.endsWith('dark') ? 'dark' : 'light'])
   if (id.startsWith(ROW)) return drawRow(id.slice(ROW.length))
   const kind = id.startsWith(STOP_ICON) ? id.slice(STOP_ICON.length) : ''
   return Object.hasOwn(STOPS, kind) ? drawStop(kind as StopIcon) : null

@@ -147,9 +147,11 @@ export function badgeOf(tags: Record<string, string>): string | undefined {
   if (tags.room === 'toilet' || tags.room === 'toilets') return 'restroom'
   if (tags.highway === 'elevator') return 'elevator'
   if (tags.shop) return tags.shop === 'vacant' ? undefined : Object.hasOwn(SHOP_BADGE, tags.shop) ? SHOP_BADGE[tags.shop] : 'shop'
+  if (sellsTickets(tags)) return 'checkin'
   return tags.amenity && Object.hasOwn(AMENITY_BADGE, tags.amenity) ? AMENITY_BADGE[tags.amenity] : undefined
 }
 
+const sellsTickets = (tags: Record<string, string>) => tags.amenity === 'vending_machine' && tags.vending === 'public_transport_tickets'
 const isEntrance = (tags: Record<string, string>) => tags.railway === 'subway_entrance' || tags.railway === 'train_station_entrance'
 /** A platform's `ref=32;33` is tracks 32 and 33. */
 const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter(Boolean).join(' · ')
@@ -159,7 +161,7 @@ function nameOf(tags: Record<string, string>, kind: IndoorKind): string {
   if (kind === 'track') return /^\d+$/.test(tags['railway:track_ref'] ?? '') ? `Track ${tags['railway:track_ref']}` : ''
   const ref = nameFromRef(tags.ref)
   if (kind === 'platform') return ref ? `Platform ${ref}` : tags.destination ?? tags.name ?? ''
-  return tags.name ?? ref
+  return tags.name ?? (ref || (tags.shop === 'ticket' ? 'Tickets' : sellsTickets(tags) ? 'Ticket machine' : ''))
 }
 
 function ring(points: Point[]): [number, number][] {

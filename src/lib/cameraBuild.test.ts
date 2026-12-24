@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, ticketCorner, withoutBanned, type Countries } from './cameraBuild'
+import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries } from './cameraBuild'
 import type { MapCamera } from './cameraTiles'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node' as const, id, lat, lon, tags })
@@ -45,6 +45,30 @@ describe('building the camera files', () => {
     expect(streetKey('GRAND CONCOURSE')).toBe(streetKey('Grand Conc'))
     expect(ticketCorner('NB OCEAN PKWY @ AVEN', 'UE J')?.ways).toContainEqual(['OCEAN PKWY', 'AVENUE J'])
     expect(ticketCorner('no corner')).toBeNull()
+    expect(ticketCorner('NWB REMSEN AVE @ LIN', 'DEN BLVD')).toMatchObject({ bound: 'W', ways: expect.arrayContaining([['REMSEN AVE', 'LINDEN BLVD']]) })
+    expect(ticketBlock('EB 115 AV. 125 ST -', '135 ST')).toEqual({ on: '115 AV', from: '125 ST', to: '135 ST', bound: 'E' })
+    expect(ticketBlock('EB E 149TH ST @ MORR', 'IS AVE')).toBeNull()
+  })
+  it('knows a slip from another street', () => {
+    const slip = (a: string, b: string, cut = false) => streetSlip(streetKey(a), streetKey(b), cut)
+    expect([slip('23RD ST', 'W 23 ST'), slip('W 97TH', 'W 97 ST'), slip('HOYT AVE', 'HOYT AVE N'), slip('MANHATTAN COLLE', 'MANHATTAN COLLEGE PKWY', true)]).toEqual([1, 1, 1, 1])
+    expect([slip('LAFAYETTE ST', 'LAFAYETTE AVE'), slip('CARROL ST', 'CARROLL ST'), slip('COMMONWEATLH BLVD', 'COMMONWEALTH BLVD')]).toEqual([2, 2, 2])
+    expect([slip('42ND ST', '43 ST'), slip('W 23 ST', 'E 23 ST'), slip('142 ST', '42 ST'), slip('MANHATTAN COLLE', 'MANHATTAN COLLEGE PKWY'), slip('OAK ST', 'ELM ST')]).toEqual([null, null, null, null, null])
+  })
+  it('places a misspelt corner only where one reading of it meets', () => {
+    const street = (full_street_name: string, coordinates: [number, number][]) => ({ full_street_name, boroughcode: '3', posted_speed: '25', the_geom: { coordinates: [coordinates] } })
+    const ticket = (street_name: string) => ({ street_name, violation_county: 'BK', n: '40', last: '2026-12-01' })
+    const place = (streets: ReturnType<typeof street>[], name: string) => parseNYC([ticket(name)], streets, 'fixedRadar')
+    const carroll = street('CARROLL ST', [[-73.95, 40.66], [-73.94, 40.66], [-73.93, 40.66]])
+    const got = place([carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.66]])], 'EB CARROL ST @ NEW YORK AVE')
+    expect(got.cameras).toMatchObject([{ lat: 40.66, lon: -73.94 }])
+    expect(got.read).toHaveLength(1)
+    // East and West 5th both cross it, a mile apart: which one was meant isn't known.
+    expect(place([carroll, street('E 5 ST', [[-73.95, 40.65], [-73.95, 40.66]]), street('W 5 ST', [[-73.93, 40.65], [-73.93, 40.66]])], 'EB CARROL ST @ 5TH ST')).toMatchObject({ cameras: [], unplaced: [expect.any(String)] })
+    // East New York Avenue is a street of its own, even if only New York Avenue is met here.
+    expect(place([carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.66]]), street('E NEW YORK AVE', [[-73.9, 40.7], [-73.89, 40.7]])], 'EB CARROLL ST @ E NEW YORK AVE').cameras).toEqual([])
+    const block = place([carroll, street('1 AVE', [[-73.95, 40.65], [-73.95, 40.66]]), street('2 AVE', [[-73.94, 40.65], [-73.94, 40.66]])], 'EB CARROLL ST. 1 AVE - 2 AVE')
+    expect(block.cameras).toMatchObject([{ name: 'Carroll St from 1 Ave to 2 Ave', headings: [270] }])
   })
   it('leaves out countries that forbid marking them, and 2 km over their border', () => {
     const others = BANNED.filter((c) => c !== 'FR').map((c, i) => ({ properties: { ISO_A2_EH: c }, geometry: square(100 + i, -60, 0.5) }))

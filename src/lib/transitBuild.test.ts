@@ -28,6 +28,16 @@ describe('a city\'s lines', () => {
     const a = track(40.5)
     expect(buildTransit([a, route({ route: 'subway', ref: 'C' }, [a]), route({ route: 'subway', ref: 'C', colour: '#00aa55' }, [a])], city).lines.map((l) => l.colour)).toEqual(['#00aa55'])
   })
+  it('trams and ferries with no colour of their own wear their operator\'s', () => {
+    const colourFor = (tags: Record<string, string>) => { const a = track(40.5); return buildTransit([a, route(tags, [a])], city).lines[0].colour }
+    expect(colourFor({ route: 'tram', network: 'Stadsvervoer Amsterdam', ref: '2', colour: '#123456' })).toBe('#3ab54a')
+    expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14' })).toBe('#f38230')
+    expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Vallejo Ferry' })).toBe('#008c99')
+    expect(colourFor({ route: 'ferry', ref: 'PH-HT-M' })).toBe('#ff0000')
+    // A colour mapped on the route itself still wins, and a company that publishes none stays plain.
+    expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14', colour: '#00ff00' })).toBe('#00ff00')
+    expect(colourFor({ route: 'ferry', operator: 'Golden Gate Ferry', name: 'Sausalito' })).toBe(colourFor({ route: 'ferry', name: 'Nobody\'s' }))
+  })
   it('intercity trains are not a city\'s transit', () => {
     const a = track(40.5)
     expect(buildTransit([a, route({ route: 'train', network: 'Amtrak', ref: 'NER' }, [a])], city).lines).toEqual([])

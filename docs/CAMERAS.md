@@ -17,7 +17,9 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 
 A city's own record replaces OpenStreetMap's copy within 60 m, except in New York, where a camera somebody mapped wins over a corner within 80 m.
 
-**New York** publishes no list of its cameras, but every ticket names the corner ("EB E 149TH ST @ MORRIS AVE"). `parseNYC` finds each corner on the city's own street centerlines, for corners with at least 20 tickets in the last half year and one in the last 45 days, and takes the posted limit from there. On December 24, 2026: 1,954 speed and 574 red-light corners; 153 of the tickets' corners couldn't be found and are left out. The pin stands on the corner, not the pole, and its card says so.
+**New York** publishes no list of its cameras, but every ticket names the corner ("EB E 149TH ST @ MORRIS AVE"). `parseNYC` finds each corner on the city's own street centerlines, for corners with at least 20 tickets in the last half year and one in the last 45 days, and takes the posted limit from there. On December 24, 2026: 2,029 speed and 608 red-light corners; 20 more in the tickets couldn't be found and are left out.
+
+Tickets are typed by hand, so names are read in this order: as written; by the street's other names ("6 AVE" is Avenue of the Americas); then by likeness, up to three slips, and only where a single corner in that borough fits. A street that exists as written is never turned into another. "115 AV. 125 ST - 135 ST" names a block, so its pin stands mid-block and its card says that. The build writes every corner read by likeness to `nyc-*-corners.txt` in the data folder, to be looked over. The pin stands on the corner, not the pole, and its card says so.
 
 **Countries left out by law:** France and its departments, Germany, Switzerland, Austria, Belgium, Luxembourg, Slovakia, Turkey, Cyprus, and Bosnia and Herzegovina, plus 2 km over their borders, as in the iPhone app (`CameraWarningLaw`). Their cameras are never in the files. The build stops if a country's outline is missing.
 
@@ -30,4 +32,4 @@ Both are on unless Tower says `false`, for everyone or in `platform_overrides.we
 
 ## Rebuild
 
-`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. A source it couldn't get keeps what is published. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.
+`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. A source it couldn't get keeps what is published. A server whose copy of OpenStreetMap is over two weeks old is passed over. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.

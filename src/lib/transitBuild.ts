@@ -33,10 +33,49 @@ export const OFFICIAL: Record<string, Record<string, string>> = {
   Caltrain: { '1XX': '#8E9296' },
   'Newark Light Rail': { 7: '#3096C2', NLR: '#3096C2' },
   'Hudson–Bergen Light Rail': { HBLR: '#00AEEF' },
+  // GVB's GTFS has none for its trams: the network map's, as in Wikipedia's Module:Adjacent
+  // stations/Amsterdam Tram. OpenStreetMap's are mappers' own, by corridor, and only on some lines.
+  'Stadsvervoer Amsterdam': { 1: '#F05937', 2: '#3AB54A', 3: '#9A94C8', 4: '#F171AB', 5: '#756FB3', 6: '#E30613', 7: '#F79672', 12: '#008F4D', 13: '#A6CE39', 14: '#ED1E91', 17: '#7FC241', 19: '#F36F4A', 24: '#F499C2', 25: '#EE1D23', 26: '#625EA9', 27: '#00AE9D', 29: '#0079C2' },
 }
+/** NY Waterway's GTFS, whose route numbers OpenStreetMap doesn't have, by the piers in its refs. One is
+ *  mapped without its network. */
+const FERRY_REF: Record<string, string> = {
+  'PI-M': '#4FBFA5', 'PI-H14-BPC-11': '#9A4597', 'HT-11': '#7D004E', 'HT-BPC': '#F47D38', 'LH-H14-M': '#EB859C', 'PH-HT-M': '#FF0000', 'E-PI-M': '#F9AA8F', 'PH-BPC': '#00B2E6', 'MB-PH-11': '#85C557',
+}
+/** Lines known only by name or company, first match wins: [mode, network or operator, name, colour].
+ *  Ferries' are their GTFS's (San Francisco Bay, Staten Island, Seastreak, King County, Aquabus);
+ *  Toronto's, Sydney's, Dubai's and Atlanta's are those of Wikipedia's line modules, Milan's one orange
+ *  for every tram is Wikidata's (ATM's GTFS gives none). */
+const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: string][] = [
+  ['ferry', /San Francisco Bay Ferry/, /Richmond/, '#004576'],
+  ['ferry', /San Francisco Bay Ferry/, /Harbor Bay/, '#C74A5D'],
+  ['ferry', /San Francisco Bay Ferry/, /South San Francisco/, '#851F83'],
+  ['ferry', /San Francisco Bay Ferry/, /Vallejo/, '#008C99'],
+  ['ferry', /San Francisco Bay Ferry/, /Seaplane/, '#DF7A1C'],
+  ['ferry', /San Francisco Bay Ferry/, /Oakland|Alameda/, '#4FAB47'],
+  ['ferry', /^Staten Island Ferry/, /./, '#FF8330'],
+  ['ferry', /^Seastreak/i, /^/, '#013067'],
+  ['ferry', /^King County Metro/, /973|West Seattle/, '#4298CC'],
+  ['ferry', /^King County Metro/, /975|Vashon/, '#32CD32'],
+  ['ferry', /^Aquabus/, /^/, '#995AA4'],
+  ['ferry', /^City of Toronto|^Toronto Island Ferr/, /^/, '#418BCA'],
+  ['ferry', /^Transport for New South Wales/, /^/, '#5AB031'],
+  ['tram', /^STIBM|Azienda Trasporti Milanesi|^ATM$/, /^/, '#F38230'],
+  ['tram', /^MARTA/, /^/, '#4ABDD0'],
+  ['tram', /دبي|Dubai|^RTA$/, /^/, '#01A0B1'],
+  ['monorail', /^/, /Palm (Jumeirah )?Monorail/i, '#748477'],
+  // Trains with no line colour of their own wear their railway's.
+  ['rail', /^East Japan Railway|^東日本旅客鉄道|^JR成田/, /^/, '#0A8C0D'],
+  ['rail', /^West Japan Railway|^西日本旅客鉄道|^アーバンネットワーク/, /^/, '#0068B7'],
+  ['rail', /^Kintetsu|^近鉄|^近畿日本鉄道/, /^/, '#0068B7'],
+  ['rail', /^Odakyu|^小田急/, /^/, '#0583C8'],
+  ['rail', /^Keisei|^京成/, /^/, '#011A68'],
+  ['rail', /^相模鉄道|^Sotetsu/, /^/, '#0F0536'],
+  ['rail', /^Tokyu|^東急/, /Shin-?yokohama|新横浜/i, '#890D84'],
+]
 /** For a line OpenStreetMap has no colour for, its company's: by network, or by operator on Britain's
  *  National Rail. Seattle's is King County Metro's GTFS; the British ones are those of Wikipedia's line
- *  diagrams. Companies that publish none (Milan's and Amsterdam's trams) keep the plain colour. */
+ *  diagrams. Companies that publish none keep the plain colour. */
 const COMPANY: Record<string, string> = {
   'Seattle Streetcar': '#F47836', Southeastern: '#389CFF', 'South Eastern': '#389CFF', 'South Western Railway': '#24398C', 'Greater Anglia': '#D70428', Southern: '#8CC63E', GWR: '#0A493E', 'Great Western Railway': '#0A493E', 'Chiltern Railways': '#00BFFF',
 }
@@ -206,7 +245,9 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     const ref = refOf(t)
     if (NOT_OPEN.has(ref)) continue
     const company = COMPANY[network] ?? COMPANY[t.operator ?? '']
-    const colour = (OFFICIAL[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined) ?? BY_REF[ref] ?? company ?? PLAIN[mode]).toLowerCase()
+    const called = [t['name:en'], t.name, t.ref].filter(Boolean).join(' '), run = [network, t.network, t['operator:en'], t.operator].filter((x): x is string => !!x)
+    const known = KNOWN.find(([m, who, name]) => m === mode && (run.length ? run : ['']).some((x) => who.test(x)) && name.test(called))?.[3] ?? (mode === 'ferry' ? FERRY_REF[ref] : undefined)
+    const colour = (OFFICIAL[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined) ?? BY_REF[ref] ?? known ?? company ?? PLAIN[mode]).toLowerCase()
     const track = (r.members ?? []).filter((m) => m.type === 'way' && !m.role.includes('platform') && !m.role.includes('stop')).flatMap((m) => ways.get(m.ref) ? [ways.get(m.ref)!] : [])
     // Clipped to the city: a commuter line runs on for a hundred miles.
     const chains = chainsOf(track).flatMap((c) => {

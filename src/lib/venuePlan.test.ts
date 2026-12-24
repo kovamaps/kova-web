@@ -71,6 +71,11 @@ describe('what is drawn', () => {
     expect(toFeatures([rect(0.001, { leisure: 'stadium', building: 'yes' })])).toEqual([])
     expect(toFeatures([rect(0.001, { 'kova:footprint': 'yes' })])[0].properties!.kind).toBe('footprint')
   })
+  it('Penn Station\'s B1 has its concourses, shops, ticket machines and the lifts to the tracks', () => {
+    const { elements } = JSON.parse(readFileSync('public/venues/penn-station.json', 'utf8')) as { elements: El[] }
+    const names = onLevel(planOf(toFeatures(elements), { ...venue, latitude: 40.7506, longitude: -73.9935 }), -1).map((f) => String(f.properties?.name ?? ''))
+    for (const n of ['East End Concourse (NJ Transit)', 'Primo! Cappuccino', 'Tickets', 'Ticket machine', 'Tracks 1/2', 'Tracks 9/10']) expect(names).toContain(n)
+  })
   it('reads a platform\'s tracks', () => {
     expect(toFeatures([rect(0.0001, { indoor: 'area', ref: '32;33', level: '0' })])[0].properties!.name).toBe('32 · 33')
   })

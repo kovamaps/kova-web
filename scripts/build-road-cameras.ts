@@ -34,8 +34,10 @@ const osm = whole ? osmMapCameras(answers.flatMap((a) => a.elements)) : kept('Op
 const nyc = () => {
   const streets = read('nyc-streets.json')
   return ([['nyc-speed.json', 'fixedRadar'], ['nyc-red.json', 'redLight']] as const).flatMap(([file, kind]) => {
-    const { cameras, unplaced } = parseNYC(read(file), streets, kind)
-    console.log(`New York ${kind}: ${cameras.length} corners, ${unplaced.length} not found`)
+    const { cameras, unplaced, read: alike } = parseNYC(read(file), streets, kind)
+    console.log(`New York ${kind}: ${cameras.length} corners, ${unplaced.length} not found, ${alike.length} read by likeness`)
+    // To look over: which streets each was taken for, and what is left.
+    writeFileSync(join(source, `${file.replace('.json', '')}-corners.txt`), [...alike, '', 'NOT FOUND', ...unplaced].join('\n') + '\n')
     return cameras
   })
 }

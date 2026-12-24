@@ -50,5 +50,13 @@ describe('the layers', () => {
     expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [CITY_LINES]: data, [CITY_STATIONS]: data, [BUS_ROUTES]: data, streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } }, layers }).map((e: { message: string }) => e.message)).toEqual([])
     expect(new Set(layers.map((l) => l.id)).size).toBe(layers.length)
   })
+  it('buses are dashes under the solid rail lines', () => {
+    const at = (id: string) => transitLayers(false, 'streets', cities).findIndex((l) => l.layer.id === id)
+    const paint = (id: string) => transitLayers(false, 'streets', cities)[at(id)].layer.paint as Record<string, unknown>
+    expect(paint('kova-bus-routes')['line-dasharray']).toBeTruthy()
+    expect(paint('kova-city-lines')['line-dasharray']).toBeUndefined()
+    expect(at('kova-bus-casing')).toBeLessThan(at('kova-bus-routes'))
+    expect(at('kova-bus-routes')).toBeLessThan(at('kova-city-casing'))
+  })
   it('the tiles\' own rails stop where a city or Florida is drawn', () => { expect(coveredArea(cities).coordinates).toHaveLength(cities.length + 1) })
 })

@@ -12,7 +12,7 @@ if (!folder) { console.error('Usage: npx vite-node scripts/build-venue-plans.ts 
 type El = Parameters<typeof toFeatures>[0][number]
 type Tags = Record<string, string>
 interface Answer { postpass_properties?: { timestamp?: string }; features: { geometry: GeoJSON.Geometry; properties: { osm_type: 'N' | 'W' | 'R'; osm_id: number; tags: Tags } }[] }
-const KEEP = new Set(['name', 'ref', 'level', 'level:ref', 'indoor', 'room', 'shop', 'amenity', 'highway', 'building', 'leisure', 'aeroway', 'tourism', 'railway', 'railway:track_ref', 'destination', 'kova:footprint'])
+const KEEP = new Set(['name', 'ref', 'level', 'level:ref', 'indoor', 'room', 'shop', 'amenity', 'vending', 'highway', 'building', 'leisure', 'aeroway', 'tourism', 'railway', 'railway:track_ref', 'destination', 'kova:footprint'])
 /** A station's own: a subway under a mall isn't one of the mall's floors. */
 const isRailway = (t: Tags) => !!t.railway
 const isStadium = (t: Tags) => t.leisure === 'stadium' || /^(stadium|arena)$/.test(t.building ?? '')
@@ -28,6 +28,13 @@ function toElement({ geometry: g, properties: p }: Answer['features'][number]): 
   const line = polygons[0]?.[0] ?? lines[0]
   return line ? [{ type: 'way', ...base, geometry: line.map(point) }] : []
 }
+/** Concourses drawn from the owners' deeds are tagged as tunnels: "East End Concourse (NJ Transit)". */
+function concourse(e: El): El {
+  const t = e.tags!
+  return t.man_made === 'tunnel' && t.level && /concourse/i.test(t.description ?? '') ? { ...e, tags: { indoor: 'area', level: t.level, name: t.name ?? t.description } } : e
+}
+/** Places whose floor we know though nobody has tagged it, with why. */
+const FLOORS = JSON.parse(readFileSync(new URL('./venue-floors.json', import.meta.url), 'utf8')) as Record<string, { level: string; nodes: number[] }[]>
 const corners = (e: El) => (e.type === 'node' ? [{ lat: e.lat!, lon: e.lon! }] : (e.geometry ?? e.members?.flatMap((m) => m.geometry ?? []) ?? [])).filter((p) => !!p)
 
 const out = 'public/venues'
@@ -46,7 +53,11 @@ for (const [id, name, shortName, lat, lon, radius, kind] of list) {
   }
   const answer = JSON.parse(readFileSync(join(folder, `venue-${id}.json`), 'utf8')) as Answer
   const osmBase = answer.postpass_properties?.timestamp ?? ''
-  const all = answer.features.flatMap(toElement)
+  const all = answer.features.flatMap(toElement).map(concourse).map((e) => {
+    const known = e.type === 'node' && !e.tags!.level ? FLOORS[id]?.find((f) => f.nodes.includes(e.id)) : undefined
+    // "Tracks 9/10": where a lift goes is the only name it has.
+    return known ? { ...e, tags: { ...e.tags, level: known.level, ...(e.tags!.highway === 'elevator' && !e.tags!.name && e.tags!.description ? { name: e.tags!.description } : {}) } } : e
+  })
   // A stadium's outline is marked as its walls here and not in the app: Madison Square Garden's would
   // hide Penn Station under it.
   const walls = kind === 'other' ? all.filter((e) => isStadium(e.tags!) && corners(e).some((p) => metresBetween(venue, { latitude: p.lat, longitude: p.lon }) <= venue.radius)) : []

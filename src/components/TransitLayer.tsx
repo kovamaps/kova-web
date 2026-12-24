@@ -4,7 +4,7 @@ import { addBelowLabels, setOwnStations, streetsSource } from '../lib/mapStyle'
 import { onOwnTap } from '../lib/ownTaps'
 import { cityIndex, inkOn, isBullet, lineFeatures, loadCity, overlaps, stationFeatures, type CityEntry, type CityStation, type TransitCity } from '../lib/transitCities'
 import { busFeatures, loadBuses } from '../lib/busRoutes'
-import { TRANSIT_RATIO, transitImage } from '../lib/transitIcons'
+import { imageOptions, transitImage } from '../lib/transitIcons'
 import { BUS_ROUTES, CITY_LINES, CITY_STATIONS, STATION_TAP, TRANSIT_ZOOM, transitLayers } from '../lib/transitLayers'
 import { BUS_CELL, BUS_MIN_ZOOM, LINE_MIN_ZOOM, MODE_COLOR, RAIL_CELL, STATION_MIN_ZOOM, cellsIn, linesIn, stopsIn, type TransitLine, type TransitStop } from '../lib/transitNetwork'
 import type { Place } from '../lib/types'
@@ -155,7 +155,7 @@ export function TransitLayer({ map, enabled, dark, onOpenPlace }: { map: MapboxM
     const missing = (e: { id: string }) => {
       if (map.hasImage(e.id)) return
       const data = transitImage(e.id)
-      if (data) map.addImage(e.id, data, { pixelRatio: TRANSIT_RATIO })
+      if (data) map.addImage(e.id, data, imageOptions(e.id))
     }
     const styled = () => { ids = []; ensure() }
     const tap = ([f]: GeoJSON.Feature[]) => {

@@ -16,8 +16,8 @@ const badge: Exp = ['coalesce', ['get', 'badge'], '']
 const kind = (k: string): Exp => ['==', ['get', 'kind'], k]
 const colour = ['match', badge, ...Object.entries({ ...BADGE_COLOR, ...Object.fromEntries(VARIANTS.map((v) => [v.id, BADGE_COLOR[v.kind]])) }).flat(), BADGE_COLOR.service] as unknown as Exp
 const isPoint: Exp = ['==', ['geometry-type'], 'Point']
-/** Lifts and restrooms are told by their badge; the rest by name. */
-const wordless: Exp = ['match', badge, ['restroom', 'elevator', 'parking'], true, false]
+/** Lifts and restrooms are told by their badge; the rest by name, and a lift by the tracks it goes to. */
+const wordless: Exp = ['all', ['match', badge, ['restroom', 'elevator', 'parking'], true, false], ['!=', ['slice', ['coalesce', ['get', 'name'], ''], 0, 6], 'Tracks']]
 
 /** Puts the layers on a style, or redraws them for day or night. */
 export function installStation(map: MapboxMap, dark: boolean) {

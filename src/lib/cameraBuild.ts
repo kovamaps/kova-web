@@ -168,6 +168,7 @@ export interface NYCStreet { full_street_name?: string; boroughcode: string; pos
 const WORDS: Record<string, string> = {
   AVENUE: 'AVE', AV: 'AVE', STREET: 'ST', BOULEVARD: 'BLVD', BL: 'BLVD', BV: 'BLVD', PARKWAY: 'PKWY', PKW: 'PKWY', PKY: 'PKWY', PY: 'PKWY', EXPRESSWAY: 'EXPWY', EXPY: 'EXPWY', EXPW: 'EXPWY', EXP: 'EXPWY', EP: 'EXPWY',
   PLACE: 'PL', ROAD: 'RD', DRIVE: 'DR', LANE: 'LN', CONCOURSE: 'CONC', TURNPIKE: 'TPKE', TNPK: 'TPKE', TPK: 'TPKE', TRPK: 'TPKE', TERR: 'TER', THIRD: '3', SIXTH: '6', SO: 'S', NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', FT: 'FORT', SAINT: 'ST', B: 'BCH', BEACH: 'BCH', TERRACE: 'TER', COURT: 'CT', SQUARE: 'SQ', HIGHWAY: 'HWY',
+  PWY: 'PKWY', AVENU: 'AVE', PLAZA: 'PLZ', PLAC: 'PL', CRESCENT: 'CRES', FREEWAY: 'FWY', VILLAGE: 'VLG', EXTENSION: 'EXT', TRWY: 'THRUWAY', BRIDGE: 'BRG', SOUTHWEST: 'SW', PT: 'POINT', WOODHVN: 'WOODHAVEN', RHNLNDR: 'RHINELANDER', GR: 'GRAND', WILLIAMSBRDG: 'WILLIAMSBRIDGE',
 }
 /** One spelling for a street however either file writes it: "E 149TH ST" and "E  149 ST". */
 export function streetKey(raw: string): string {
@@ -181,16 +182,75 @@ const BOROUGH: Record<string, string> = { MN: '1', NY: '1', BX: '2', BK: '3', K:
 export function ticketCorner(a: string, b = ''): { ways: [string, string][]; bound?: string } | null {
   // Twenty letters: cut there, perhaps in a word. Fewer: a space was.
   const joined = a.length >= 20 ? [`${a}${b}`, `${a} ${b}`] : [`${a} ${b}`]
-  const bound = /^([NSEW])\/?B\s/.exec(a)?.[1] ?? /\(([NSEW])\/B\)?/.exec(joined[0])?.[1]
-  const ways = joined.flatMap((x): [string, string][] => { const [on, at] = x.replace(/^[NSEW]\/?B\s+/, '').split('@'); return on?.trim() && at?.trim() ? [[on.trim(), at.trim()]] : [] })
+  const bound = /^[NS]?([NSEW])\/?B\s/.exec(a)?.[1] ?? /\(([NSEW])\/B\)?/.exec(joined[0])?.[1]
+  // "QUEENS MIDTOWN EXPRESSWAY. 58TH AVENUE" is a corner too; with a dash it's a block (ticketBlock).
+  const ways = joined.flatMap((x): [string, string][] => { const [on, at] = x.replace(/^[NS]?[NSEW]\/?B\s+/, '').split(x.includes('@') || x.includes('-') ? '@' : /(?<=\w{3})\.\s+/); return on?.trim() && at?.trim() ? [[on.trim(), at.trim()]] : [] })
   return ways.length ? { ways, bound } : null
+}
+
+/** Tickets that name a block, not a corner: "115 AV. 125 ST - 135 ST" is 115th Avenue between the two. */
+export function ticketBlock(a: string, b = ''): { on: string; from: string; to: string; bound?: string } | null {
+  for (const x of a.length >= 20 ? [`${a}${b}`, `${a} ${b}`] : [`${a} ${b}`]) {
+    if (x.includes('@')) return null
+    const m = /^(?:([NSEW])\/?B\s+)?(.+?)\.\s+(.+?)\s*-\s*(.+)$/.exec(x)
+    if (m) return { on: m[2].trim(), from: m[3].trim(), to: m[4].trim(), bound: m[1] }
+  }
+  return null
+}
+
+/** Names for one street that no spelling rule joins, by borough. */
+const ALSO: Record<string, string> = {
+  '1|6AVE': 'AVEOFTHEAMERICAS', '1|MALCOLMXBLVD': 'LENOXAVE', '1|ADAMCPOWELLJRBLVD': 'ADAMCLAYTONPOWELLJRBLVD', '1|FDRDR': 'FRANKLINDROOSEVELTDR', '2|CLERMONTPKWY': 'CLAREMONTPKWY', '2|CROSSBRONXEXPWYEXT': 'CROSSBRONXEXPWY', '2|BRONXANDPELHAMPKWY': 'PELHAMPKWY',
+  '4|NCONDUITBLVD': 'NCONDUITAVE', '4|BAY32ST': 'BCH32ST',
+  // Its service road is a street of its own name.
+  '4|LIENSVCRD': 'HORACEHARDINGEXPWY',
+}
+const KINDS = 'AVE|ST|BLVD|PKWY|EXPWY|PL|RD|DR|LN|CONC|TPKE|TER|CT|SQ|HWY|PLZ|CRES|FWY|LOOP|WAY'
+const KIND_END = new RegExp(`^(.{3,}?)(${KINDS})([NSEW]?)$`)
+/** One letter more, less, wrong or swapped. */
+export function oneSlip(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const rest = (s: string, n: number) => s.slice(i + n)
+  return rest(a, 1) === rest(b, 1) || rest(a, 1) === rest(b, 0) || rest(a, 0) === rest(b, 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && rest(a, 2) === rest(b, 2))
+}
+/** How far a ticket's street is from one of the city's: 0 the same, up to 3 for a slip that still can
+ *  only be it; null when it isn't. A number is never misread: 42nd Street isn't 43rd. `cut` is a name
+ *  that ran into the end of the line. */
+export function streetSlip(ticket: string, street: string, cut = false): number | null {
+  if (ticket === street) return 0
+  // "23 ST" for W 23 ST, "HOYT AVE" for Hoyt Ave N, "SHORE PKWY N" for Shore Pkwy.
+  const bare = (s: string) => s.replace(/^[NSEW](?=\d)/, '').replace(new RegExp(`(${KINDS}|PARK|VLG)[NSEW]$`), '$1')
+  if (/^\d/.test(ticket) && /^[NSEW]\d/.test(street) && street.slice(1) === ticket) return 1
+  if (bare(ticket) === bare(street) && (ticket === bare(ticket) || street === bare(street))) return 1
+  if (cut && ticket.length >= 4 && street.startsWith(ticket)) return 1
+  // No "St" or "Ave" at all: "W 97TH", "MELBOURNE".
+  const t = KIND_END.exec(ticket), s = KIND_END.exec(street)
+  if (!t && s && s[1] === ticket) return 1
+  if ((ticket.match(/\d+/g) ?? []).join() !== (street.match(/\d+/g) ?? []).join()) return null
+  if (/\d/.test(ticket)) return null
+  // The right name with the wrong kind: Lafayette St for Lafayette Ave.
+  if (t && s && t[1] === s[1]) return 2
+  if (ticket.length >= 6 && oneSlip(ticket, street)) return 2
+  return t && s && t[1].length >= 6 && oneSlip(t[1], s[1]) ? 3 : null
 }
 
 /** Tickets fewer than this are a camera on trial, or a slip. */
 export const NYC_MIN_TICKETS = 20
 const NYC_QUIET_DAYS = 45
+/** Two streets named rightly that stop short of each other: a ramp's end, a wide junction. */
+const NEAR_MISS_M = 170
+/** The two lines of a ticket hold this many letters: a name that fills them may go on. */
+const CUT_AT = 38
+const MAX_SLIPS = 3
+/** Longer than this and "between" says too little to put a pin on. */
+const BLOCK_M = 900
+/** Traffic keeps right: westbound is the north half. */
+const SIDE: Record<string, string> = { W: 'N', E: 'S', N: 'E', S: 'W' }
+type Hit = [lon: number, lat: number, mph: number, gap: number]
 
-export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: CameraKind): { cameras: MapCamera[]; unplaced: string[] } {
+export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: CameraKind): { cameras: MapCamera[]; unplaced: string[]; read: string[] } {
   interface Line { points: [number, number][]; mph: number }
   const named = new Map<string, Line[]>()
   for (const s of streets) {
@@ -201,38 +261,100 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     named.set(k, list)
   }
   const KX = 111_320 * Math.cos((40.7 * Math.PI) / 180), KY = 111_320
-  /** Where two streets meet, or come within 40 m: [lon, lat, posted mph on the first]. */
-  const meet = (a: Line[], b: Line[]): [number, number, number] | null => {
-    let best = 40, at: [number, number, number] | null = null
+  /** Where two streets meet, or come within `reach` metres: [lon, lat, posted mph on the first, gap]. */
+  const meet = (a: Line[], b: Line[], reach = 40): Hit | null => {
+    let best = reach, at: Hit | null = null
     for (const l of a) for (const [x, y] of l.points) for (const m of b) for (let i = 1; i < m.points.length; i++) {
       const [p, q] = [m.points[i - 1], m.points[i]], ax = (p[0] - x) * KX, ay = (p[1] - y) * KY
       if (Math.abs(ax) > 2000 || Math.abs(ay) > 2000) continue
       const dx = (q[0] - p[0]) * KX, dy = (q[1] - p[1]) * KY, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
       const d = Math.hypot(ax + t * dx, ay + t * dy)
-      if (d < best - 0.01 || (d <= best && at && !at[2] && l.mph)) { best = Math.min(best, d); at = [x, y, l.mph] }
+      if (d < best - 0.01 || (d <= best && at && !at[2] && l.mph)) { best = Math.min(best, d); at = [x, y, l.mph, best] }
     }
     return at
   }
+  const metres = (a: Hit, b: Hit) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY)
+  const inBorough = new Map<string, string[]>()
+  for (const k of named.keys()) { const [boro, name] = k.split('|'); inBorough.set(boro, [...(inBorough.get(boro) ?? []), name]) }
+  /** The city's streets a ticket's name could be, and how far off each is. */
+  const reading = new Map<string, [name: string, slip: number][]>()
+  const streetsLike = (boro: string, raw: string, cut: boolean): [string, number][] => {
+    const id = `${boro}|${raw}|${cut}`, known = reading.get(id)
+    if (known) return known
+    const best = new Map<string, number>()
+    // "GRAND AVE / BROADWAY" is either; a service road goes by its main road's name.
+    const parts = raw.split('/').map((p) => p.trim()).filter((p) => p.length > 2)
+    for (const [i, part] of parts.entries()) {
+      const whole = streetKey(part), main = whole.replace(/(?:[NSEW]?SVCRD|SERVICERD)$/, '')
+      for (const [key, off] of new Map([[main, whole === main ? 0 : 1], [whole, 0]])) for (const ticket of new Set([key, ALSO[`${boro}|${key}`] ?? key])) for (const name of inBorough.get(boro) ?? []) {
+        const slip = streetSlip(ticket, name, cut && i === parts.length - 1)
+        // A street the borough has by that very name isn't a slip for another.
+        if (slip !== null && slip >= 2 && named.has(`${boro}|${ticket}`)) continue
+        if (slip !== null && slip + off < (best.get(name) ?? 9)) best.set(name, slip + off)
+      }
+    }
+    reading.set(id, [...best])
+    return [...best]
+  }
+  /** Of a road in two halves (Narrows Rd N and S) the one with the traffic going that way: 0 it is, 1
+   *  can't tell, 2 it's the other. */
+  const sideOf = (name: string, raw: string, bound?: string) => {
+    const side = KIND_END.exec(name)?.[3]
+    if (!side || side === KIND_END.exec(streetKey(raw))?.[3]) return 0
+    return bound ? (side === bound || side === SIDE[bound] ? 0 : 2) : 1
+  }
+  /** Where two names nobody could match as written meet: the reading with the fewest slips, unless two
+   *  as good are in different places. */
+  const likely = (boro: string, on: string, by: string, cut: boolean, bound?: string): { hit: Hit; as: string } | null => {
+    const hits: { hit: Hit; slips: number; as: string }[] = []
+    for (const [a, i] of streetsLike(boro, on, false)) for (const [b, j] of streetsLike(boro, by, cut)) {
+      if (a === b || i + j > MAX_SLIPS) continue
+      const near = meet(named.get(`${boro}|${a}`)!, named.get(`${boro}|${b}`)!, i + j <= 1 ? NEAR_MISS_M : 40)
+      if (near) hits.push({ hit: near, slips: i + j + (sideOf(a, on, bound) + sideOf(b, by)) / 4, as: `${a} x ${b}` })
+    }
+    const least = Math.min(...hits.map((h) => h.slips)), best = hits.filter((h) => h.slips === least).sort((a, b) => a.hit[3] - b.hit[3])
+    return best.length && best.every((h) => metres(h.hit, best[0].hit) <= NEAR_MISS_M) ? best[0] : null
+  }
   const latest = Math.max(...tickets.map((t) => Date.parse(t.last)))
-  const spots = new Map<string, { at: [number, number, number]; name: string; bounds: Set<string> }>()
-  const unplaced: string[] = []
+  const spots = new Map<string, { at: Hit; name: string; bounds: Set<string> }>()
+  /** `read`: the tickets placed by likeness, and as which streets, to look over after a rebuild. */
+  const unplaced: string[] = [], read: string[] = []
   for (const t of tickets) {
     if (Number(t.n) < NYC_MIN_TICKETS || latest - Date.parse(t.last) > NYC_QUIET_DAYS * 86_400_000) continue
+    const label = `${t.street_name}|${t.intersecting_street ?? ''} ${t.n}`, cut = `${t.street_name}${t.intersecting_street ?? ''}`.length >= CUT_AT
     const corner = ticketCorner(t.street_name ?? '', t.intersecting_street), own = BOROUGH[t.violation_county ?? '']
-    let hit: [number, number, number] | null = null, names: [string, string] | null = null
+    let hit: Hit | null = null, names: string[] | null = null
     // The county is missing or wrong on some: then any borough that has both streets, if they meet.
     for (const boro of own ? [own, ...'12345'.replace(own, '')] : '12345') {
       for (const [on, by] of corner?.ways ?? []) {
-        const a = named.get(`${boro}|${streetKey(on)}`), b = named.get(`${boro}|${streetKey(by)}`)
+        const [a, b] = [on, by].map((n) => { const k = `${boro}|${streetKey(n)}`; return named.get(ALSO[k] ? `${boro}|${ALSO[k]}` : k) })
         hit = a && b ? meet(a, b) : null
         if (hit) { names = [on, by]; break }
       }
       if (hit) break
     }
-    if (!hit || !names) { unplaced.push(`${t.street_name}|${t.intersecting_street ?? ''} ${t.n}`); continue }
+    // Then as it might have been meant, in its own borough only.
+    if (!hit && own) for (const way of corner?.ways ?? []) {
+      const found = likely(own, ...way, cut, corner?.bound)
+      if (found) { hit = found.hit; names = way; read.push(`${label} => ${found.as}, ${Math.round(hit[3])} m apart, ${hit[1].toFixed(5)},${hit[0].toFixed(5)}`); break }
+    }
+    const block = hit ? null : ticketBlock(t.street_name ?? '', t.intersecting_street)
+    if (block && own) {
+      const [from, to] = [likely(own, block.on, block.from, false, block.bound)?.hit, likely(own, block.on, block.to, cut, block.bound)?.hit]
+      if (from && to && metres(from, to) <= BLOCK_M) {
+        // The point of the street nearest the middle of the two.
+        const middle: Hit = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, from[2], 0]
+        const points = streetsLike(own, block.on, false).flatMap(([name]) => named.get(`${own}|${name}`)!).flatMap((l) => l.points.map(([x, y]): Hit => [x, y, l.mph, 0]))
+        hit = points.reduce((best, p) => (metres(p, middle) < metres(best, middle) ? p : best), from)
+        read.push(`${label} => between, ${Math.round(metres(from, to))} m long, ${hit[1].toFixed(5)},${hit[0].toFixed(5)}`)
+        names = [`${block.on} from ${block.from} to ${block.to}`]
+      }
+    }
+    if (!hit || !names) { unplaced.push(label); continue }
     const key = `${hit[0].toFixed(4)},${hit[1].toFixed(4)}`
-    const spot = spots.get(key) ?? { at: hit, name: names.map((n) => plain(n.replace(/\s*\(.*$/, '')).replace(/\b(\d+)(St|Nd|Rd|Th)\b/g, (x) => x.toLowerCase())).join(' at '), bounds: new Set<string>() }
-    if (corner?.bound) spot.bounds.add(corner.bound)
+    const spot = spots.get(key) ?? { at: hit, name: names.map((n) => plain(n.replace(/\s*\(.*$/, '')).replace(/\b(\d+)(St|Nd|Rd|Th)\b|(?<= )(From|To)(?= )/g, (x) => x.toLowerCase())).join(' at '), bounds: new Set<string>() }
+    const bound = corner?.bound ?? block?.bound
+    if (bound) spot.bounds.add(bound)
     spots.set(key, spot)
   }
   return {
@@ -240,6 +362,6 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
       id: '', lat, lon, kind, headings: bounds.size === 1 ? facingTraffic([...bounds][0]) : [], name, source: 'NYC Open Data' as const,
       ...(kind === 'fixedRadar' && mph ? { maxSpeedKph: parseMaxspeed(`${mph} mph`), mph: true } : {}),
     })),
-    unplaced,
+    unplaced, read,
   }
 }

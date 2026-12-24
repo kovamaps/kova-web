@@ -1,0 +1,36 @@
+{
+  "penn-station": [
+    {
+      "level": "-1",
+      "nodes": [
+        13781081392,
+        13781081393,
+        13781081394,
+        13781081395,
+        13781081396,
+        13781081397,
+        13781081398,
+        13781081399,
+        13781153301,
+        13781153302,
+        13781153303,
+        13781153304,
+        13781153306,
+        13781153307,
+        13781153309
+      ],
+      "why": "Shops, ticket office and ticket machines surveyed on April 30, 2026 (OpenStreetMap changeset 182034999) along the NJ Transit concourse. The places at the other end of the same row have since been tagged level=-1, these not yet."
+    },
+    {
+      "level": "-3;-1",
+      "nodes": [
+        8247192832,
+        8247185100,
+        8247192851,
+        8247192862,
+        8247192846
+      ],
+      "why": "Lifts described as \"Tracks 1/2\" to \"Tracks 9/10\", standing in the NJ Transit concourse, which the owners' deeds put on -1. The tracks and platforms are on -3."
+    }
+  ]
+}
