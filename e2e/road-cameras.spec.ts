@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from './fixtures'
 
 // Cameras and tolls along a drive (iPhone build 77). The data comes from public OpenStreetMap
@@ -53,4 +54,16 @@ for (const [city, latitude, longitude, card] of [
     await expect(page.locator('.camera-card')).toBeVisible({ timeout: 2500 })
   }).toPass({ timeout: 40_000 })
   for (const line of card) await expect(page.locator('.camera-card')).toContainText(line)
+  // The day the city's list was read, not OpenStreetMap's.
+  const { osmBase, asOf } = JSON.parse(readFileSync('public/cameras/index.json', 'utf8')) as { osmBase: string; asOf: Record<string, string> }
+  const said = (day: string) => new Date(day).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+  const source = page.locator('.camera-card-source'), day = said(asOf[city === 'Canberra' ? 'ACT Government' : `City of ${city}`])
+  await expect(source).toContainText(`as of ${day}`)
+  if (said(osmBase) !== day) await expect(source).not.toContainText(said(osmBase))
+  // CC BY 4.0 asks for the dataset, its licence, and that it was changed.
+  if (city === 'Canberra') {
+    await expect(source).toContainText('Modified by Kova')
+    await expect(source.getByRole('link', { name: /Traffic speed camera locations/ })).toHaveAttribute('href', 'https://www.data.act.gov.au/d/426s-vdu4')
+    await expect(source.getByRole('link', { name: /Creative Commons Attribution 4\.0/ })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/')
+  } else await expect(source.getByRole('link')).toHaveCount(0)
 })

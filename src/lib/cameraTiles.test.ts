@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { SAME_CAMERA_M } from './cameraBuild'
+import { distanceMeters } from './roadCameras'
 import { describe, expect, it } from 'vitest'
-import { TILE_DEG, decodeCameras, encodeCamera, facing, limitLabel, tileKey, tilesIn, type CameraIndex, type MapCamera } from './cameraTiles'
+import { cameraDate, TILE_DEG, decodeCameras, encodeCamera, facing, limitLabel, tileKey, tilesIn, type CameraIndex, type MapCamera } from './cameraTiles'
 
 const camera = (over: Partial<MapCamera> = {}): MapCamera => ({ id: '', lat: 40.7128, lon: -74.006, kind: 'fixedRadar', headings: [], source: 'OpenStreetMap', ...over })
 
@@ -59,6 +61,18 @@ describe('the published snapshot', () => {
     // The city's word stands alone: no copy of the same camera from OpenStreetMap beside it.
     const copies = own.filter((c) => cameras.some((o) => o.source === 'OpenStreetMap' && o.kind === c.kind && Math.abs(o.lat - c.lat) < 0.0002 && Math.abs(o.lon - c.lon) < 0.0002))
     expect(copies).toEqual([])
+  })
+  it('has no speed camera from OpenStreetMap within 60 m of a light a city lists', () => {
+    const osm = cameras.filter((c) => c.source === 'OpenStreetMap' && c.kind === 'fixedRadar')
+    const doubled = cameras.filter((c) => c.kind === 'redLight' && c.source !== 'OpenStreetMap' && c.source !== 'NYC Open Data' && osm.some((o) => Math.abs(o.lat - c.lat) < 0.001 && distanceMeters(o, c) < SAME_CAMERA_M))
+    expect(doubled.map((c) => `${c.source}: ${c.name}`)).toEqual([])
+  })
+  it('says when each source was read, a city\'s never by OpenStreetMap\'s date', () => {
+    for (const source of new Set(cameras.map((c) => c.source))) expect(cameraDate(index, source), source).toMatch(/^[A-Z][a-z]{2} \d{1,2}, 20\d\d$/)
+    expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', asOf: { 'City of Calgary': '2026-12-24' }, tiles: {} }, 'City of Calgary')).toBe('Dec 24, 2026')
+    expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'OpenStreetMap')).toBe('Dec 20, 2026')
+    expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'City of Calgary')).toBeNull()
+    expect(cameraDate(null, 'OpenStreetMap')).toBeNull()
   })
   it('covers New York and has none where the law forbids it', () => {
     const near = (lat: number, lon: number, deg: number) => cameras.filter((c) => Math.abs(c.lat - lat) < deg && Math.abs(c.lon - lon) < deg).length

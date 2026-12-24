@@ -89,6 +89,11 @@ export function osmMapCameras(elements: OverpassElement[]): MapCamera[] {
 
 /** A city's own list says a camera there best; OpenStreetMap's copies of it go. */
 export const SAME_CAMERA_M = 60
+/** Whether a city's record is of the camera OpenStreetMap has. Mappers tag every camera `speed_camera`, so
+ *  a speed camera beside one a city lists as watching the lights (in Canberra, the speed too) is that one:
+ *  Alberta's watch no speeds at all. Not the other way: a red-light camera beside a city's speed camera is
+ *  its own. */
+export const sameKind = (city: CameraKind, osm: CameraKind) => osm === city || (city === 'redLight' && osm === 'fixedRadar')
 /** A ticket names a corner, and the pole is up to half a block from it. */
 const SAME_CORNER_M = 80
 /** `corners` are New York's: known only to the corner, so a camera somebody mapped there wins. `settled`:
@@ -108,7 +113,7 @@ export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: Map
     out.push(own)
   }
   for (const c of osm) {
-    if (around(c).some((o) => o.kind === c.kind && (o.source !== 'OpenStreetMap' ? distanceMeters(o, c) < SAME_CAMERA_M : !settled && distanceMeters(o, c) < 3 && o.headings[0] === c.headings[0]))) continue
+    if (around(c).some((o) => (o.source !== 'OpenStreetMap' ? sameKind(o.kind, c.kind) && distanceMeters(o, c) < SAME_CAMERA_M : !settled && o.kind === c.kind && distanceMeters(o, c) < 3 && o.headings[0] === c.headings[0]))) continue
     put(c)
     out.push(c)
   }

@@ -1,12 +1,16 @@
-// Street names and house numbers stay off a floor plan. Mapbox Standard always draws its own over every
-// layer an app can add, and over any `clip` layer's reach too, but it can be told to draw none
-// (`setPlanOver`). While a plan shows, ours stand in for them: the same streets, written the same way,
-// under the plan, and with a `clip` layer that takes them off the ground the plan covers.
+// Street names, house numbers and the names of water stay off a floor plan. Mapbox Standard always draws
+// its own over every layer an app can add, and over any `clip` layer's reach too, but it can be told to draw none
+// (`setPlanOver`). While a plan shows, ours stand in for them: the same names, written the same way,
+// under the plan, and with a `clip` layer that takes them off the ground the plan covers. Names of towns
+// and neighbourhoods need none: Standard stops writing them at zoom 15, before a plan shows.
 import type { GeoJSONSource, LayerSpecification, Map as MapboxMap } from 'mapbox-gl'
 import { PLAN_FADE } from './airportFloors'
 import { isStandard, streetsSource } from './mapStyle'
 
 export const PLAN_CLIP = 'kova-plan-clip', PLAN_STREETS = 'kova-plan-streets'
+export const PLAN_NUMBERS = 'kova-plan-numbers', PLAN_BLOCKS = 'kova-plan-blocks', PLAN_WATERS = 'kova-plan-waters', PLAN_NATURE = 'kova-plan-nature'
+/** Our stand-ins for the base map's names, lowest first: where two meet, the later one stays. */
+export const PLAN_NAMES = [PLAN_NATURE, PLAN_WATERS, PLAN_NUMBERS, PLAN_BLOCKS, PLAN_STREETS] as const
 /** A name goes by its middle, so one that starts beside the plan could still run over it. */
 const MARGIN_M = 18
 /** A shop that is only a pin stands on some floor of its own. */
@@ -86,36 +90,75 @@ const NONE: GeoJSON.FeatureCollection<GeoJSON.Polygon> = { type: 'FeatureCollect
 const NAMED = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'street', 'street_limited', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link', 'service', 'track', 'major_rail', 'pedestrian']
 const BIG = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary']
 
-/** The streets' names around a plan and none on its ground, or, with null, nothing: the base map's own are
+const NAME = ['coalesce', ['get', 'name_en'], ['get', 'name']]
+/** A border is drawn one way per country; the map asks for the United States', as Standard does. */
+const OURS = ['match', ['get', 'worldview'], ['all', 'US'], true, false]
+const WATERS = ['canal', 'river', 'stream', 'bay', 'ocean', 'reservoir', 'sea', 'water']
+/** What each stand-in is, as Standard writes it at a plan's zooms (its layers building-number-label,
+ *  block-number-label, waterway-label and water-line-label, natural- and water-point-label). */
+const LAYERS: Record<(typeof PLAN_NAMES)[number], { 'source-layer': string; minzoom: number; filter: unknown; layout: Record<string, unknown>; halo: number }> = {
+  [PLAN_STREETS]: {
+    'source-layer': 'road', minzoom: PLAN_FADE.start - 0.2, halo: 1,
+    filter: ['all', ['has', 'name'], ['match', ['get', 'class'], NAMED, true, false], ['!=', ['get', 'structure'], 'tunnel']],
+    layout: {
+      'symbol-placement': 'line', 'text-field': NAME, 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'], 'text-transform': 'uppercase', 'text-letter-spacing': 0.15,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'class'], BIG, 9, 8], 18, ['match', ['get', 'class'], BIG, 16, 14]], 'text-max-angle': 30, 'text-padding': 1, 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'viewport',
+    },
+  },
+  [PLAN_NUMBERS]: {
+    'source-layer': 'housenum_label', minzoom: 17, halo: 1,
+    // A tilted map has room for the near ones only.
+    filter: ['case', ['<=', ['pitch'], 40], true, ['step', ['pitch'], true, 40, ['<', ['distance-from-center'], 0.4], 50, ['<', ['distance-from-center'], 0.2], 55, ['<', ['distance-from-center'], 0], 60, ['<=', ['distance-from-center'], -0.4]]],
+    layout: { 'text-field': ['get', 'house_num'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 18, 11, 20, 13], 'text-padding': 20 },
+  },
+  [PLAN_BLOCKS]: {
+    'source-layer': 'place_label', minzoom: 16, halo: 1.5,
+    filter: ['all', ['==', ['get', 'class'], 'settlement_subdivision'], ['==', ['get', 'type'], 'block']],
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-max-width': 7, 'text-size': ['interpolate', ['linear'], ['zoom'], 18, 12, 20, 13] },
+  },
+  [PLAN_WATERS]: {
+    'source-layer': 'natural_label', minzoom: PLAN_FADE.start - 0.2, halo: 0.5,
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], OURS, ['match', ['get', 'class'], WATERS, true, false]],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-field': NAME, 'text-font': ['DIN Pro Italic', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 18, 18], 'text-max-angle': 30, 'text-pitch-alignment': 'viewport' },
+  },
+  [PLAN_NATURE]: {
+    'source-layer': 'natural_label', minzoom: PLAN_FADE.start - 0.2, halo: 0.5,
+    filter: ['all', ['==', ['geometry-type'], 'Point'], OURS, ['any', ['match', ['get', 'class'], WATERS, true, false], ['all', ['match', ['get', 'class'], ['dock', 'glacier', 'landform', 'water_feature', 'wetland'], true, false], ['<=', ['get', 'filterrank'], 2]]]],
+    layout: { 'text-field': NAME, 'text-font': ['DIN Pro Italic', 'Arial Unicode MS Regular'], 'text-size': 13, 'text-max-width': 7 },
+  },
+}
+function inkOf(id: (typeof PLAN_NAMES)[number], dark: boolean, satellite: boolean): [ink: string, halo: string] {
+  if (satellite) return ['#ffffff', 'rgba(0, 0, 0, 0.65)']
+  const halo = dark ? '#2b2f38' : '#f2f2f2'
+  if (id === PLAN_STREETS) return [dark ? '#d5dcea' : '#404040', halo]
+  if (id === PLAN_WATERS || id === PLAN_NATURE) return [dark ? '#8fb4cc' : '#4a7d99', halo]
+  return [dark ? '#9a9a9a' : '#808080', halo]
+}
+
+/** The streets' names and house numbers around a plan and none on its ground, or, with null, nothing: the base map's own are
  *  back then (`setPlanOver`). `over` is the plan's first layer: the names lie under it, so one that starts
  *  beside a building doesn't run into it either. Run again after a style has loaded. */
 export function syncPlanStreets(map: MapboxMap, ground: GeoJSON.FeatureCollection<GeoJSON.Polygon> | null, { over, dark, satellite }: { over?: string; dark: boolean; satellite: boolean }) {
   if (!isStandard(map)) return
   const source = map.getSource(PLAN_CLIP) as GeoJSONSource | undefined
   if (!ground) {
-    for (const id of [PLAN_CLIP, PLAN_STREETS]) if (map.getLayer(id)) map.removeLayer(id)
+    for (const id of [PLAN_CLIP, ...PLAN_NAMES]) if (map.getLayer(id)) map.removeLayer(id)
     source?.setData(NONE)
     return
   }
   if (source) source.setData(ground)
   else map.addSource(PLAN_CLIP, { type: 'geojson', data: ground })
   const streets = streetsSource(map), before = over && map.getLayer(over) ? over : undefined
-  const ink = satellite ? '#ffffff' : dark ? '#d5dcea' : '#404040', halo = satellite ? 'rgba(0, 0, 0, 0.65)' : dark ? '#2b2f38' : '#f2f2f2'
-  if (map.getLayer(PLAN_STREETS)) {
-    map.setPaintProperty(PLAN_STREETS, 'text-color', ink)
-    map.setPaintProperty(PLAN_STREETS, 'text-halo-color', halo)
-  } else if (streets) {
-    // Written as Standard writes them.
-    map.addLayer({
-      id: PLAN_STREETS, type: 'symbol', source: streets, 'source-layer': 'road', slot: 'middle', minzoom: PLAN_FADE.start - 0.2,
-      filter: ['all', ['has', 'name'], ['match', ['get', 'class'], NAMED, true, false], ['!=', ['get', 'structure'], 'tunnel']],
-      layout: {
-        'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name_en'], ['get', 'name']], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'], 'text-transform': 'uppercase', 'text-letter-spacing': 0.15,
-        'text-size': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'class'], BIG, 9, 8], 18, ['match', ['get', 'class'], BIG, 16, 14]], 'text-max-angle': 30, 'text-padding': 1, 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'viewport',
-      },
-      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1, 'text-emissive-strength': 1 },
-    } as LayerSpecification, before)
+  for (const id of PLAN_NAMES) {
+    const [ink, halo] = inkOf(id, dark, satellite)
+    if (map.getLayer(id)) {
+      map.setPaintProperty(id, 'text-color', ink)
+      map.setPaintProperty(id, 'text-halo-color', halo)
+    } else if (streets) {
+      const { halo: width, ...layer } = LAYERS[id]
+      map.addLayer({ id, type: 'symbol', source: streets, slot: 'middle', ...layer, paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': width, 'text-emissive-strength': 1 } } as LayerSpecification, before)
+    }
   }
   if (!map.getLayer(PLAN_CLIP)) map.addLayer({ id: PLAN_CLIP, type: 'clip', source: PLAN_CLIP, slot: 'middle', layout: { 'clip-layer-types': ['symbol'] } } as LayerSpecification, before)
-  else if (before) for (const id of [PLAN_STREETS, PLAN_CLIP]) if (map.getLayer(id)) map.moveLayer(id, before)
+  else if (before) for (const id of [...PLAN_NAMES, PLAN_CLIP]) if (map.getLayer(id)) map.moveLayer(id, before)
 }

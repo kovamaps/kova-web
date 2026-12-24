@@ -43,8 +43,17 @@ describe('a city\'s lines', () => {
     expect(colourFor({ route: 'ferry', ref: 'PH-HT-M' })).toBe('#ff0000')
     expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Oakland Alameda Water Shuttle' })).toBe('#ffd400')
     // A colour mapped on the route itself still wins, and a company that publishes none stays plain.
-    expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14', colour: '#00ff00' })).toBe('#00ff00')
+    expect(colourFor({ route: 'tram', network: 'HSL', ref: '14', colour: '#00ff00' })).toBe('#00ff00')
     expect(colourFor({ route: 'ferry', operator: 'Golden Gate Ferry', name: 'Sausalito' })).toBe(colourFor({ route: 'ferry', name: 'Nobody\'s' }))
+  })
+  it('Milan\'s trams wear ATM\'s blue whatever a mapper gives them, and nobody else\'s do', () => {
+    const colours = (id: string, tags: Record<string, string>) => { const a = track(40.5), c = buildTransit([a, route(tags, [a])], { ...city, id }); return [c.lines[0].colour, c.colours[c.lines[0].colour]] }
+    for (const who of [{ network: 'STIBM' }, { network: 'STIBM', operator: 'ATM' }, { operator: 'Azienda Trasporti Milanesi' }, { network: 'ATM' }] as Record<string, string>[]) {
+      expect(colours('milan', { route: 'tram', ref: '14', colour: '#ff6600', ...who }), JSON.stringify(who)).toEqual(['#00abe4', ['operator']])
+    }
+    // Its metro keeps its lines' colours, and Barcelona's transport authority is an ATM too.
+    expect(colours('milan', { route: 'subway', network: 'STIBM', operator: 'ATM', ref: 'M1', colour: '#ee2e24' })[0]).toBe('#ee2e24')
+    expect(colours('barcelona', { route: 'tram', network: 'ATM', ref: 'T1', colour: '#007165' })[0]).toBe('#007165')
   })
   it('operators\' own maps and feeds colour what the mappers left plain, and night-only trams stay out', () => {
     const a = track(40.5), lines = (tags: Record<string, string>) => buildTransit([a, route(tags, [a])], city).lines.map((l) => l.colour)

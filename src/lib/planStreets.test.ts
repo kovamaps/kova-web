@@ -4,7 +4,7 @@ import type { Map as MapboxMap } from 'mapbox-gl'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { toFeatures } from './indoor'
-import { PLAN_CLIP, PLAN_STREETS, groundOf, groundOfPlan, syncPlanStreets } from './planStreets'
+import { PLAN_CLIP, PLAN_NAMES, PLAN_NUMBERS, PLAN_STREETS, groundOf, groundOfPlan, syncPlanStreets } from './planStreets'
 import { onLevel, openingLevel, planOf } from './venuePlan'
 import type { WorldVenue } from './worldVenues'
 
@@ -51,17 +51,17 @@ function standard() {
 }
 
 describe('street names around a plan', () => {
-  it('are drawn under it with a clip over them, follow the theme, and go with it', () => {
+  it('and house numbers are drawn under it with a clip over them, follow the theme, and go with it', () => {
     const { layers, sources, map } = standard(), ground = groundOf([square(50)])
     syncPlanStreets(map, ground, { over: 'indoor-fill', dark: false, satellite: false })
-    expect(layers.map((l) => l.id)).toEqual([PLAN_STREETS, PLAN_CLIP, 'indoor-fill'])
+    expect(layers.map((l) => l.id)).toEqual([...PLAN_NAMES, PLAN_CLIP, 'indoor-fill'])
     const own = layers.filter((l) => l.id !== 'indoor-fill')
     expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources, layers: own }).map((e: { message: string }) => e.message)).toEqual([])
-    const ink = () => layers.find((l) => l.id === PLAN_STREETS)!.paint!['text-color']
+    const ink = () => [PLAN_STREETS, PLAN_NUMBERS].map((id) => layers.find((l) => l.id === id)!.paint!['text-color'])
     const day = ink()
     syncPlanStreets(map, ground, { over: 'indoor-fill', dark: true, satellite: false })
-    expect(ink()).not.toBe(day)
-    expect(layers).toHaveLength(3)
+    ink().forEach((x, i) => expect(x).not.toBe(day[i]))
+    expect(layers).toHaveLength(PLAN_NAMES.length + 2)
     syncPlanStreets(map, null, { dark: true, satellite: false })
     expect(layers.map((l) => l.id)).toEqual(['indoor-fill'])
   })

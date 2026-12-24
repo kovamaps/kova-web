@@ -1,7 +1,7 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useEffect, useRef } from 'react'
 import { PIN_COLOR, PIN_GLYPH, PIN_PIXEL_RATIO, cameraPinId, drawCameraPin } from '../lib/cameraIcons'
-import { cameraIndex, camerasIn, facing, limitLabel, type MapCamera } from '../lib/cameraTiles'
+import { cameraDate, cameraIndex, camerasIn, facing, limitLabel, type CameraIndex, type MapCamera } from '../lib/cameraTiles'
 import { ensureStreetsProbe, isStandard, streetsSource } from '../lib/mapStyle'
 import { onOwnTap } from '../lib/ownTaps'
 import { TITLES, loadNYCCameras, nearNYC, type RoadCamera } from '../lib/roadCameras'
@@ -65,6 +65,28 @@ function pinBadge(kind: MapCamera['kind']) {
 /** The limit as signs there have it: a white plate in the United States and Canada, a red ring elsewhere. */
 export const signShape = (c: { lat: number; lon: number; mph?: boolean }): 'plate' | 'ring' => (c.lon < -50 && (c.mph || c.lat > 41.6) ? 'plate' : 'ring')
 
+/** Who a card's facts are from, with what a licence asks to be said beside them. CC BY 4.0 wants the title,
+ *  the licence and that the data was changed (docs/CAMERAS.md says how). */
+const CREDITS: Partial<Record<MapCamera['source'], { by: string; title: string; url: string; licence: string; licenceUrl: string }>> = {
+  'ACT Government': { by: 'ACT Government (Access Canberra)', title: 'Traffic speed camera locations', url: 'https://www.data.act.gov.au/d/426s-vdu4', licence: 'CC BY 4.0', licenceUrl: 'https://creativecommons.org/licenses/by/4.0/' },
+}
+function link(text: string, href: string, label: string) {
+  const el = document.createElement('a')
+  el.textContent = text
+  el.href = href
+  el.target = '_blank'
+  el.rel = 'noopener noreferrer'
+  el.setAttribute('aria-label', `${label} (opens in a new tab)`)
+  return el
+}
+function sourceLine(source: MapCamera['source'], asOf: string | null) {
+  const credit = CREDITS[source], date = asOf ? `, as of ${asOf}` : ''
+  const el = line('camera-card-source', `© ${credit?.by ?? (source === 'OpenStreetMap' ? 'OpenStreetMap contributors' : source)}`)
+  if (credit) el.append(', ', link(credit.title, credit.url, `${credit.title}, dataset by the ${source}`), `${date}. `, link(credit.licence, credit.licenceUrl, 'Creative Commons Attribution 4.0 licence'), '. Modified by Kova.')
+  else el.append(date)
+  return el
+}
+
 /** What a pin says when tapped: only what the data has. */
 export function cameraCard(c: MapCamera, street: string | null, asOf: string | null): HTMLElement {
   const el = document.createElement('div')
@@ -92,7 +114,7 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
   if (facts.length) el.append(line('camera-card-fact', facts.join(' · ')))
   // New York publishes its tickets, not its cameras: the corner is as near as they say.
   if (c.source === 'NYC Open Data') el.append(line('camera-card-note', / from .+ to /i.test(c.name ?? '') ? 'Placed mid-block: its tickets name only the stretch' : c.approx ? 'Placed at the closest match to the corner its tickets name' : 'Placed at the corner its tickets name'))
-  el.append(line('camera-card-source', `© ${c.source === 'OpenStreetMap' ? 'OpenStreetMap contributors' : c.source}${asOf ? `, as of ${asOf}` : ''}`))
+  el.append(sourceLine(c.source, asOf))
   return el
 }
 
@@ -108,11 +130,11 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
     let generation = 0
     let live = true
     let shown = new Map<string, Shown>()
-    let asOf: string | null = null
+    let index: CameraIndex | null = null
     let taps = 0
     let retry: ReturnType<typeof setTimeout> | undefined
     const popup = new mapboxgl.Popup({ offset: 16, closeButton: true, maxWidth: '280px', className: 'camera-popup' })
-    void cameraIndex().then((i) => { if (i) asOf = new Date(i.osmBase).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' }) })
+    void cameraIndex().then((i) => { index = i })
 
     const ensure = (): boolean => {
       try {
@@ -168,7 +190,7 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
       if (!c) return false
       if (c.kind === 'trafficCamera') { popup.remove(); open.current(c) }
       else if (sourceOf(c)) {
-        const show = () => popup.setDOMContent(cameraCard(c as MapCamera, streetAt(map, c), asOf))
+        const show = () => popup.setDOMContent(cameraCard(c as MapCamera, streetAt(map, c), cameraDate(index, (c as MapCamera).source)))
         const tap = ++taps
         popup.setLngLat([c.lon, c.lat])
         show()

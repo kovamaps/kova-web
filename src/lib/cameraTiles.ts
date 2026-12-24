@@ -14,7 +14,14 @@ export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data',
 /** lat and lon in 1e-5 degrees, kind, limit (km/h; mph when negative; 0 unknown), heading (-1 unknown;
  *  a list where it watches several approaches), then a name (a street) and a source where there is one, and 1 where the place is a best match. */
 export type CameraRow = [lat: number, lon: number, kind: number, limit: number, heading: number | number[], name?: string, source?: number, approx?: number]
-export interface CameraIndex { osmBase: string; tiles: Record<string, number> }
+/** `osmBase` is the time of OpenStreetMap's copy; `asOf` the day each city's own list was read ("2026-12-24"). */
+export interface CameraIndex { osmBase: string; asOf?: Partial<Record<(typeof TILE_SOURCES)[number], string>>; tiles: Record<string, number> }
+
+/** The day a source's cameras are from, "Dec 24, 2026"; null when the files don't say, never another's. */
+export function cameraDate(index: CameraIndex | null, source: MapCamera['source']): string | null {
+  const day = new Date((source === 'OpenStreetMap' ? index?.osmBase : index?.asOf?.[source]) ?? NaN)
+  return Number.isNaN(day.getTime()) ? null : day.toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+}
 
 export interface MapCamera extends RoadCamera {
   /** The posted number is in miles per hour. */

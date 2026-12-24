@@ -28,8 +28,9 @@ const ownStations = new WeakSet<GLMap>()
  *  that run through jet bridges and terminals aren't drawn. */
 export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1, showPedestrianRoads: false }
 /** What a floor plan replaces on the base map: buildings that would stand over it, names (every floor's
- *  at once, and the terminal's own) that would double the plan's, and street names and house numbers
- *  (which go by `showPlaceLabels`), which would cross it. planStreets.ts names the streets around it. */
+ *  at once, and the terminal's own) that would double the plan's, and street names, house numbers and the
+ *  names of water (these go by `showPlaceLabels`), which would cross it. Standard has one switch for the
+ *  whole map and none for a place on it, so planStreets.ts writes the last three again around the plan. */
 const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels', 'showRoadLabels', 'showPlaceLabels']
 
 /** The Standard style's settings for this map. While a floor plan shows, its 3D objects lie flat (they

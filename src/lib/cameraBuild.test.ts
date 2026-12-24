@@ -19,6 +19,21 @@ describe('building the camera files', () => {
     const city = cam(41.8, -87.6, { source: 'City of Chicago' })
     expect(mergeCameras([city], [cam(41.8003, -87.6), cam(41.81, -87.6)]).map((c) => c.source)).toEqual(['City of Chicago', 'OpenStreetMap'])
   })
+  it('a city\'s red-light camera replaces OpenStreetMap\'s speed camera within 60 m, and nothing else of another kind', () => {
+    const m = (metres: number) => 51 + metres / 111_195
+    const merged = (kind: MapCamera['kind'], osm: MapCamera['kind'], metres: number, settled = false) =>
+      mergeCameras([cam(51, -114, { kind, source: 'City of Calgary' })], [cam(m(metres), -114, { kind: osm, maxSpeedKph: 50 })], [], settled).map((c) => c.kind)
+    // Fetched again, or OpenStreetMap's kept from the published files: the same.
+    for (const settled of [false, true]) {
+      expect(merged('redLight', 'fixedRadar', 58, settled)).toEqual(['redLight'])
+      expect(merged('redLight', 'fixedRadar', 62, settled)).toEqual(['redLight', 'fixedRadar'])
+      expect(merged('fixedRadar', 'redLight', 5, settled)).toEqual(['fixedRadar', 'redLight'])
+      expect(merged('redLight', 'enforcement', 5, settled)).toEqual(['redLight', 'enforcement'])
+    }
+    // Two of OpenStreetMap's own, and New York's corners, are still told apart by kind.
+    expect(mergeCameras([], [cam(51, -114, { kind: 'redLight' }), cam(51, -114)])).toHaveLength(2)
+    expect(mergeCameras([], [cam(40.7, -73.9)], [cam(40.7, -73.9, { kind: 'redLight', source: 'NYC Open Data' })])).toHaveLength(2)
+  })
   it('a camera mapped at its pole wins over a corner from the tickets', () => {
     const corner = (lat: number) => cam(lat, -73.9, { source: 'NYC Open Data' })
     expect(mergeCameras([], [cam(40.7006, -73.9)], [corner(40.7), corner(40.71)]).map((c) => [c.source, c.lat])).toEqual([['OpenStreetMap', 40.7006], ['NYC Open Data', 40.71]])

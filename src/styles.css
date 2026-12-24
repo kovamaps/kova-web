@@ -639,6 +639,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .camera-card-fact { font-weight: 500; }
 .camera-card-note { color: var(--muted); font-size: 12px; }
 .camera-card-source { padding-top: 7px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: 11px; }
+.camera-card-source a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .camera-limit { flex: none; display: grid; align-content: center; justify-items: center; background: #fff; color: #1d1d1f; line-height: 1.05; }
 .camera-limit .n { font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
 .camera-limit .u { font-weight: 700; font-size: 7.5px; text-transform: uppercase; }

@@ -4,7 +4,7 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 
 ## Data
 
-`public/cameras/`: one file per 5° square and `index.json` with the count in each and the time of the OpenStreetMap snapshot. The public Overpass servers answer too rarely to be asked on every pan. Only the squares on screen are downloaded, once per visit.
+`public/cameras/`: one file per 5° square and `index.json` with the count in each, the time of the OpenStreetMap snapshot (`osmBase`) and the day each city's list was read (`asOf`). A card gives its own source's day. The public Overpass servers answer too rarely to be asked on every pan. Only the squares on screen are downloaded, once per visit.
 
 | Source | What |
 | --- | --- |
@@ -14,11 +14,13 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 | data.edmonton.ca `7fnd-72gr` | Intersection cameras. Red light only: Alberta has had them watch nothing else since April 2025, so the speed posted beside each is not shown |
 | data.calgary.ca `dv2f-necx` (Open Government Licence – City of Calgary) | Red light |
 | open.toronto.ca, Red Light Cameras (Open Government Licence – Toronto) | Red light. Ontario ended its speed cameras in November 2025. The file doesn't say which approach each one watches |
-| data.act.gov.au `426s-vdu4` (CC BY 4.0) | Canberra's fixed, average-speed and red-light cameras, the last of which check speed too. Not the places a van may stop at, nor ones taken down |
+| data.act.gov.au `426s-vdu4` (CC BY 4.0) | Canberra's fixed, average-speed and red-light cameras, the last of which check speed too. Not the places a van may stop at, nor ones taken down. Its attribution is below |
 | data.cityofnewyork.us `pvqr-7yc4`, `inkn-q76z` | New York's speed and red-light cameras, from their tickets (below) |
 | NYC DOT, through our `google` function's `/nyc/cameras` | Live pictures, not enforcement |
 
-On December 24, 2026: Chicago 509 sites, Washington DC 333, Toronto 295, Edmonton 68, Calgary 57 and Canberra 28. A site listed once per approach is one pin, and its card names every way it faces ("Faces east and west"). A city's own record replaces OpenStreetMap's copy within 60 m, except in New York, where a camera somebody mapped wins over a corner within 80 m.
+On December 24, 2026: Chicago 509 sites, Washington DC 333, Toronto 295, Edmonton 68, Calgary 57 and Canberra 28. A site listed once per approach is one pin, and its card names every way it faces ("Faces east and west"). A city's own record replaces OpenStreetMap's copy within 60 m. OpenStreetMap tags every kind `speed_camera`, so a city's red-light camera replaces a speed camera there too (`sameKind`): 43 in Calgary, 13 in Edmonton, 13 in Washington DC, 3 in Canberra and 2 in Toronto. A red-light camera beside a city's speed camera stays. New York is the exception: there a camera somebody mapped wins over a corner within 80 m.
+
+**Canberra's attribution.** "Traffic speed camera locations" © ACT Government (Access Canberra), from [data.act.gov.au](https://www.data.act.gov.au/d/426s-vdu4), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Kova modified it: vans' places and cameras taken down are left out, sites listed once per approach are joined, kinds and names are rewritten, and places are rounded to about a metre. Each Canberra card links the dataset and the licence and says "Modified by Kova" (`CREDITS` in `CameraMapLayer.tsx`), as the licence asks.
 
 **New York** publishes no list of its cameras, but every ticket names the corner ("EB E 149TH ST @ MORRIS AVE"). `parseNYC` finds each corner on the city's own street centerlines, for corners with at least 20 tickets in the last half year and one in the last 45 days, and takes the posted limit from there. On December 24, 2026: 2,024 speed and 581 red-light corners. 22 more entries in the tickets (a corner and a direction) are left out: the streets named don't meet, or meet at places too far apart to choose between.
 
@@ -44,4 +46,4 @@ Both are on unless Tower says `false`, for everyone or in `platform_overrides.we
 
 ## Rebuild
 
-`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. `npm run data:rebuild -- cameras --only=cities` asks the cities that publish a list and not the world. A source it couldn't get keeps what is published. A server whose copy of OpenStreetMap is over two weeks old is passed over. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.
+`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. `npm run data:rebuild -- cameras --only=cities` asks the cities that publish a list and not the world. A source it couldn't get keeps what is published, and its day. A server whose copy of OpenStreetMap is over two weeks old is passed over. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.

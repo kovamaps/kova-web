@@ -118,6 +118,9 @@ export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: strin
   ['rail', /^相模鉄道|^Sotetsu/, /^/, '#0F0536', 'wikipedia'],
   ['rail', /^Tokyu|^東急/, /Shin-?yokohama|新横浜/i, '#890D84', 'wikipedia'],
 ]
+/** Cities whose operator's own map settles the colour of every line of a mode: there its word in `KNOWN` goes
+ *  over any colour mapped on a route. By city, as others share its initials: Barcelona's ATM is no Milan tram. */
+const SETTLED: Record<string, TransitMode> = { milan: 'tram' }
 /** For a line OpenStreetMap has no colour for, its company's: by network, or by operator on Britain's
  *  National Rail. Seattle's is King County Metro's GTFS; the British ones are those of Wikipedia's line
  *  diagrams. Companies that publish none keep the plain colour. */
@@ -317,7 +320,8 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     const known = KNOWN.find(([m, who, name]) => m === mode && (run.length ? run : ['']).some((x) => who.test(x)) && name.test(called))
     const say = (c: string | null | undefined, whose: ColourSource): [string, ColourSource] | undefined => (c ? [c.toLowerCase(), whose] : undefined)
     const plainly: [string, ColourSource] = [PLAIN[mode], 'plain']
-    let [colour, whose] = each ? plainly : say(OFFICIAL[network]?.[ref], 'operator') ?? say(colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined), 'openstreetmap') ?? say(BY_REF[ref], 'wikipedia')
+    const settled = known?.[4] === 'operator' && SETTLED[city.id] === mode ? known[3] : undefined
+    let [colour, whose] = each ? plainly : say(OFFICIAL[network]?.[ref] ?? settled, 'operator') ?? say(colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined), 'openstreetmap') ?? say(BY_REF[ref], 'wikipedia')
       ?? say(known?.[3], known?.[4] ?? 'plain') ?? say(mode === 'ferry' ? FERRY_REF[ref] : undefined, 'gtfs') ?? say(company, network === 'Seattle Streetcar' ? 'gtfs' : 'wikipedia') ?? plainly
     // White on a map is no line.
     if (colour === '#ffffff') [colour, whose] = plainly

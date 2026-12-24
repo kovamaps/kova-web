@@ -1,6 +1,7 @@
 // Every published city, checked by rule: what a person looking at 74 maps would have to catch by eye.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { busFeatures, type BusCity } from './busRoutes'
 import { decodePolyline } from './polyline'
 import { COLOUR_SOURCES, KNOWN, OFFICIAL, PLAIN, plainName } from './transitBuild'
 import type { CityEntry, TransitCity } from './transitCities'
@@ -82,6 +83,28 @@ describe.each(cities.map((c) => [c.id, c] as const))('%s', (id, { box: [s, w, n,
     // The MTA has two Rector Streets back to back, with no way between them but the street.
     expect(twice).toEqual(id === 'newyork' ? ['Rector St'] : [])
   })
+  it('has bus routes that are its own, along its streets', () => {
+    const b = read<BusCity>(`buses/${id}`)
+    expect(b.id).toBe(id)
+    expect(Date.parse(b.osmBase)).toBeGreaterThan(Date.parse('2026-12-01'))
+    expect(b.routes.length).toBeGreaterThan(20)
+    expect(b.routes.filter((r) => typeof r !== 'string' || !r.trim() || r !== r.trim() || r.includes(';'))).toEqual([])
+    // Every stretch names routes the file has, each once, and every route runs somewhere.
+    expect(b.lines.filter(([on]) => !on.length || new Set(on).size !== on.length || !on.every((i) => Number.isInteger(i) && i >= 0 && i < b.routes.length))).toEqual([])
+    expect(new Set(b.lines.flatMap(([on]) => on)).size).toBe(b.routes.length)
+    const at = b.lines.map(([, path]) => decodePolyline(path) as [number, number][])
+    expect(at.filter((l) => l.length < 2 || !l.every((p) => p.every(Number.isFinite) && near(p, 0.001)))).toEqual([])
+    // A straight run of 15 km is no street, and a city's buses go hundreds of kilometres and all over it.
+    let km = 0
+    for (const l of at) for (let i = 1; i < l.length; i++) { const d = metres(l[i - 1], l[i]); km += d / 1000; if (d > 15_000) expect.fail(`${Math.round(d)} m in one step`) }
+    expect(km).toBeGreaterThan(400)
+    const span = (k: 0 | 1) => { const all = at.flatMap((l) => l.map((p) => p[k])); return all.reduce((m, v) => Math.max(m, v), -Infinity) - all.reduce((m, v) => Math.min(m, v), Infinity) }
+    expect(Math.min(span(0) / (e - w), span(1) / (n - s))).toBeGreaterThan(0.5)
+    // The two sides of a short stretch can simplify to one line, but a city isn't drawn twice.
+    expect(new Set(b.lines.map(([on, path]) => `${on}|${path}`)).size / b.lines.length).toBeGreaterThan(0.95)
+    // What the map draws: every stretch with a label.
+    expect(busFeatures(b).filter((f) => !f.properties!.label)).toEqual([])
+  })
   it('is no bigger than a phone should fetch', () => {
     expect(kb(`transit/${id}.json`)).toBeLessThan(350)
     expect(kb(`buses/${id}.json`)).toBeLessThan(800)
@@ -92,6 +115,20 @@ it('all cities together stay small enough to ship', () => {
   const total = (dir: string) => readdirSync(`public/${dir}`).reduce((sum, f) => sum + kb(`${dir}/${f}`), 0) / 1024
   expect(total('transit')).toBeLessThan(6)
   expect(total('buses')).toBeLessThan(16)
+})
+
+// Routes anybody there would look for, each where it runs: a file of another city's, or an old one, hasn't them.
+it.each([
+  ['newyork', 'M15', 40.7736, -73.9517], ['london', '38', 51.5226, -0.1093], ['paris', '38', 48.8465, 2.3402],
+  ['chicago', '22', 41.9254, -87.6407], ['calgary', '3', 51.0709, -114.0626], ['milan', '61', 45.4664, 9.1976],
+] as const)('%s\'s %s runs where it should', (id, ref, lat, lon) => {
+  const b = read<BusCity>(`buses/${id}`)
+  const kx = 111_320 * Math.cos((lat * Math.PI) / 180), ky = 111_320
+  const far = Math.min(...b.lines.filter(([on]) => on.some((i) => b.routes[i] === ref)).flatMap(([, path]) => {
+    const line = (decodePolyline(path) as [number, number][]).map(([x, y]) => [(x - lon) * kx, (y - lat) * ky])
+    return line.slice(1).map((q, i) => { const p = line[i], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, -(p[0] * dx + p[1] * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] + t * dx, p[1] + t * dy) })
+  }))
+  expect(far).toBeLessThan(200)
 })
 
 describe('operators\' own colours', () => {
