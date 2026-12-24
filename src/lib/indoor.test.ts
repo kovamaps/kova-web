@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { cellOf, hasArea, isSnapshot, labelPoint, levelLabel, loopsOf, mergeCells, outlinesOf, parseLevels, toFeatures, type LoadedCell } from './indoor'
+import { cellOf, floorNames, floorRefs, hasArea, isSnapshot, labelPoint, levelLabel, loopsOf, mergeCells, outlinesOf, parseLevels, toFeatures, type LoadedCell } from './indoor'
 
 const lc = (features: GeoJSON.Feature[], base = '', cell = { row: 0, col: 0 }): LoadedCell => ({ cell, base, features })
 
@@ -364,5 +364,34 @@ describe('indoor follow-ups', () => {
       Date.now = realNow
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('floors by the building\'s signs (level:ref)', () => {
+  /** `level/level:ref` pairs, as "3.5/3A", named as the floor button would. */
+  const names = (...pairs: string[]) => {
+    const tags = pairs.map((p) => { const [level, ref] = p.split('/'); return { level, ...(ref ? { 'level:ref': ref } : {}) } as Record<string, string> })
+    return Object.fromEntries(floorNames(tags.map(floorRefs), tags.flatMap((t) => parseLevels(t.level))))
+  }
+  it('reads a sign beside its level, and none that doesn\'t pair up', () => {
+    const refs = (level: string, ref: string) => floorRefs({ level, 'level:ref': ref })
+    expect(refs('3.5', '3A')).toEqual({ 3.5: '3A' })
+    expect(refs('3.5', ' Level 3A ')).toEqual({ 3.5: '3A' })
+    expect(refs('1;2.5', '1;M')).toEqual({ 1: '1', 2.5: 'M' })
+    for (const [l, r] of [['1;2;3', '1;3A'], ['1-3', 'M'], ['3.5', ''], ['3.5', 'Ticketing and Check-In']]) expect(refs(l, r)).toEqual({})
+  })
+  it('names a floor 3A, not 3.5, by what most of its places say', () => {
+    expect(names('1', '3.5/3A', '3.5/3A', '3.5/3B')).toEqual({ 3.5: '3A' })
+    expect(names('1/L1', '2/L2', '0/AL')).toEqual({ 0: 'AL', 1: 'L1', 2: 'L2' })
+    expect(names('1', '2/L2', '2.5/M')).toEqual({ 2: 'L2', 2.5: 'M' })
+  })
+  it('uses signs that count differently only when every floor has one', () => {
+    expect(names('0/1', '1/2')).toEqual({ 0: '1', 1: '2' })
+    expect(names('0/1', '1/2', '2')).toEqual({}) // or it would read 1, 2, 2
+    expect(names('3', '3.5/3')).toEqual({}) // two floors called 3
+  })
+  it('keeps the signs on each feature', () => {
+    const [f] = toFeatures([{ type: 'node', id: 1, lat: 40.7, lon: -73.9, tags: { shop: 'gift', name: 'Orpheus', level: '3.5', 'level:ref': '3A' } }])
+    expect(f.properties?.signs).toEqual({ 3.5: '3A' })
   })
 })

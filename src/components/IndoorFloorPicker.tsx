@@ -78,7 +78,7 @@ export function IndoorFloorPicker({ floors, selected, building, buildingId, onPi
     return (
       <div className="floor-picker">
         <button
-          ref={button} type="button" className="floor-button" aria-haspopup="true" aria-expanded={false}
+          ref={button} type="button" className="floor-button glass" aria-haspopup="true" aria-expanded={false}
           aria-label={`Floor ${current?.label ?? 'not chosen'}${current?.purpose ? `, ${current.purpose}` : ''}, ${building}. Show floors`}
           title={current?.purpose || undefined}
           onClick={(e) => { if (swiped.current) { swiped.current = false; return } byKeyboard.current = e.detail === 0; setOpen(true) }}
@@ -106,12 +106,12 @@ export function IndoorFloorPicker({ floors, selected, building, buildingId, onPi
         }
       }}
     >
-      <div className="floor-banner" role="status">
+      <div className="floor-banner glass" role="status">
         <strong>Level {current?.label ?? '–'}{current?.purpose ? ` · ${current.purpose}` : ''}</strong>
         <span>{building}</span>
       </div>
-      <button type="button" className="floor-close" onClick={close} aria-label="Close floors"><Icon name="close" size={18} /></button>
-      <div ref={list} className="floor-list" role="radiogroup" aria-label={`Floor, ${building}`} onScroll={() => setTouched((n) => n + 1)}>
+      <button type="button" className="floor-close glass" onClick={close} aria-label="Close floors"><Icon name="close" size={18} /></button>
+      <div ref={list} className="floor-list glass" role="radiogroup" aria-label={`Floor, ${building}`} onScroll={() => setTouched((n) => n + 1)}>
         {[...floors].reverse().map((f, i) => (
           <button
             key={f.id} type="button" role="radio" aria-checked={f.id === selected} tabIndex={f.id === selected || (index < 0 && i === 0) ? 0 : -1} className={f.id === selected ? 'on' : ''}

@@ -42,6 +42,8 @@ export function swapsFloor(from: string[], to: string[], floors: IndoorFloor[]):
 export interface FloorTarget extends LatLon {
   floorId?: string
   floors?: number[]
+  /** What signs call a floor whose number isn't what they say: { "3.5": "3A" }. */
+  signs?: Record<string, string>
   /** Whether a building is the one the row is in. */
   belongs: (s: IndoorStructure) => boolean
   /** The plan may have a label for the row, which says its floor better than the numbers do: most
@@ -60,10 +62,11 @@ const WAIT_MS = 15_000
 const MARKER_REACH_M = 400
 
 /** Whether a row can be on this floor: it is, or nobody knows its floor. */
-export function mayBeOn(row: { floorId?: string; floors?: number[] }, floorId: string, floors: IndoorFloor[]): boolean {
+export function mayBeOn(row: { floorId?: string; floors?: number[]; signs?: Record<string, string> }, floorId: string, floors: IndoorFloor[]): boolean {
   const number = (id: string) => { const f = floors.find((x) => x.id === id); return f && floorNumber(f) }
   const own = row.floorId ? [number(row.floorId)] : row.floors
-  const n = number(floorId)
+  const n = number(floorId), shown = floors.find((x) => x.id === floorId)
+  if (!row.floorId && shown && row.floors?.some((f) => row.signs?.[f] === floorName(shown))) return true
   return row.floorId === floorId || !own?.length || (n != null && own.includes(n))
 }
 
@@ -208,7 +211,7 @@ export class AirportFloors {
     // By number only: until the camera is there a nearer building of the same terminal may still
     // load, so only the building already showing is switched at once.
     if (!own || (!there && own.id !== this.structure?.id)) return
-    const floor = t.floors?.flatMap((n) => floorsOf(own, this.floors).filter((f) => floorNumber(f) === n))[0]
+    const floor = t.floors?.flatMap((n) => floorsOf(own, this.floors).filter((f) => (t.signs?.[n] ? floorName(f) === t.signs[n] : floorNumber(f) === n)))[0]
     // Not among the floors loaded so far: more may come with the next tile. One Mapbox doesn't
     // have leaves the building as it is, rather than guessing, until the wait is over.
     if (!floor) return

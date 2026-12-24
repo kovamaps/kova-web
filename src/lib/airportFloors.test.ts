@@ -190,3 +190,15 @@ it('takes a picked row for another floor\'s only when its own is known', () => {
   expect(mayBeOn({ floors: [2] }, 'a1', floors)).toBe(false)
   expect(mayBeOn({}, 'a1', floors)).toBe(true)
 })
+
+describe('a floor known by its sign', () => {
+  it('is found by that sign: OpenStreetMap\'s 3.5 is the plan\'s 3A', () => {
+    const mezzanine = { ...floor('a', 4), id: 'a3A', name: '3A' }
+    const f = new AirportFloors()
+    f.load([...floors, mezzanine], both, 0)
+    f.move(at(0), 0)
+    expect(f.focus({ ...at(0), floors: [3.5], signs: { 3.5: '3A' }, belongs: (s) => s.id === 'a' }, 0).shown?.name).toBe('3A')
+    expect(mayBeOn({ floors: [3.5], signs: { 3.5: '3A' } }, 'a3A', [...floors, mezzanine])).toBe(true)
+    expect(mayBeOn({ floors: [3.5], signs: { 3.5: '3A' } }, 'a3', [...floors, mezzanine])).toBe(false)
+  })
+})

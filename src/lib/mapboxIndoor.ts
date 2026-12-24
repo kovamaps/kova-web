@@ -121,11 +121,14 @@ export const DIRECTORY_TITLES: Record<DirectoryCategory, string> = {
 /** What people look for first, then getting in and out, as on iPhone. */
 export const DIRECTORY_ORDER: DirectoryCategory[] = ['gates', 'food', 'shops', 'lounges', 'attractions', 'checkin', 'security', 'baggage', 'restrooms', 'info', 'transit', 'ground', 'parking', 'travel', 'services', 'other']
 export const DIRECTORY_COLOR: Record<DirectoryCategory, string> = {
-  gates: '#f5c518', food: '#f57a33', shops: '#f2bd29', lounges: '#9466db', attractions: '#e0457b', checkin: '#4d80c7', security: '#db4d57', baggage: '#8c7359',
-  restrooms: '#5c8cf0', info: '#408cf2', transit: '#3373f2', ground: '#1a9e99', parking: '#3d7adb', travel: '#3373f2', services: '#8c5cd9', other: '#8c8c8c',
+  // Gates, food, shops, lounges, checkpoints, restrooms and information as sampled from Apple Maps.
+  gates: '#cfa416', food: '#e06f17', shops: '#dda51c', lounges: '#e06f17', attractions: '#e0457b', checkin: '#4d80c7', security: '#8e2f4c', baggage: '#8c7359',
+  restrooms: '#9a6bd0', info: '#80858f', transit: '#3373f2', ground: '#1a9e99', parking: '#3d7adb', travel: '#3373f2', services: '#3a918f', other: '#80858f',
 }
+/** Gate codes, on the mustard of `DIRECTORY_COLOR.gates`. */
+export const GATE_INK = '#3b310d'
 export const DIRECTORY_ICON: Record<DirectoryCategory, string> = {
-  gates: 'flight_takeoff', food: 'restaurant', shops: 'local_mall', lounges: 'weekend', attractions: 'attractions', checkin: 'confirmation_number', security: 'security',
+  gates: 'flight_takeoff', food: 'restaurant', shops: 'local_mall', lounges: 'local_bar', attractions: 'attractions', checkin: 'confirmation_number', security: 'pan_tool',
   baggage: 'luggage', restrooms: 'wc', info: 'info', transit: 'directions_transit', ground: 'local_taxi', parking: 'local_parking', travel: 'luggage', services: 'category', other: 'location_on',
 }
 
@@ -200,11 +203,17 @@ export function isDirectoryPlace(p: Record<string, unknown>): boolean {
   return p.class !== 'connector' && !['elevator', 'stairs', 'escalator'].includes(String(p.type)) && name !== 'Parking'
 }
 
+/** The tiles call a checkpoint only "Security". */
+export const placeLabel = (p: Record<string, unknown>): string => {
+  const name = String(p.name ?? '').trim()
+  return name === 'Security' && indoorKind(p) === 'security' ? 'Security Checkpoint' : name
+}
+
 /** A label's name, else what its badge shows: an unnamed restroom or lift opens too. */
 export function indoorName(p: Record<string, unknown> | null | undefined): string | null {
   // The tiles spell this one as a single word.
   if (p?.type === 'wheelchairlift') return 'Wheelchair Lift'
-  const name = String(p?.name ?? '').trim()
+  const name = p ? placeLabel(p) : ''
   if (name) return p?.shape_type === 'gate' && !/^gate /i.test(name) ? `Gate ${name}` : name
   switch (p?.type) {
     case 'restrooms': return 'Restroom'

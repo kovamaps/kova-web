@@ -6,6 +6,7 @@ import { syncStreetPlaceLabels } from '../lib/venuePlaces'
 import { clearOfCard, initialCamera, rememberCamera } from '../lib/camera'
 import { addBelowLabels, configFor, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
 import { indoorPlaceAt } from '../lib/indoorLayers'
+import { LOOK_INSIDE_ZOOM, lookInsideAt } from '../lib/lookInside'
 import { browserMapBudget } from '../lib/performance'
 import { config } from '../lib/config'
 import { REPORT_KINDS, ageLabel, type Bounds, type TrafficReport } from '../lib/reports'
@@ -205,6 +206,9 @@ export function MapView(p: Props) {
       const near: [[number, number], [number, number]] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]
       const indoor = indoorPlaceAt(map, near)
       if (indoor) return props.current.onPoiClick(indoor)
+      // A terminal's "Look Inside" flies in.
+      const inside = lookInsideAt(map, near)
+      if (inside) return void map.flyTo({ center: inside, zoom: LOOK_INSIDE_ZOOM, offset: [props.current.leftInset / 2, 0], duration: browserMapBudget().cameraDuration })
       // A named POI on the basemap opens like a search result, as in Google Maps.
       const poi = placesAt(map, near).find((f) => f.properties?.name)
       if (poi && poi.geometry.type === 'Point') {
@@ -223,7 +227,7 @@ export function MapView(p: Props) {
         if (!hoverPoint || map.isMoving() || !map.isStyleLoaded()) return
         if (!map.getStyle()) return
         const box: [[number, number], [number, number]] = [[hoverPoint.x - 2, hoverPoint.y - 2], [hoverPoint.x + 2, hoverPoint.y + 2]]
-        const hit = !!indoorPlaceAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
+        const hit = !!indoorPlaceAt(map, box) || !!lookInsideAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
         map.getCanvas().style.cursor = hit ? 'pointer' : ''
       })
     }

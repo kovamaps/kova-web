@@ -90,3 +90,37 @@ test('on a short landscape phone a tapped place moves out from under its card', 
   expect(box!.y).toBeGreaterThanOrEqual(search!.y + search!.height)
   expect(box!.y + box!.height).toBeLessThanOrEqual(card!.y)
 })
+
+test('the floor button sits under the compass, Browse at the bottom centre', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.addInitScript(() => localStorage.setItem('kova.camera.v1', JSON.stringify({ latitude: 40.7753, longitude: -73.8722, zoom: 17 })))
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  const floor = page.locator('.floor-button'), compass = page.getByRole('button', { name: 'Face north' }), browse = page.getByRole('button', { name: 'Browse LGA' })
+  await expect(floor).toHaveAttribute('aria-label', /LGA Terminal B/, { timeout: 30_000 })
+  const [f, c] = [(await floor.boundingBox())!, (await compass.boundingBox())!]
+  expect([f.x, f.width, f.height]).toEqual([c.x, c.width, c.height])
+  expect(f.y - (c.y + c.height)).toBeGreaterThan(0)
+  expect(f.y - (c.y + c.height)).toBeLessThan(16)
+  await expect.poll(async () => { const b = await browse.boundingBox(); return b && Math.abs(b.x + b.width / 2 - 600) }).toBeLessThanOrEqual(1)
+  // Floors go by the building's signs: 3A stands between 3 and 4.
+  await floor.click()
+  await expect(page.locator('.floor-list button')).toHaveText(['4', '3A', '3', '2', '1'])
+})
+
+test('"Look Inside" on a terminal flies in to its plan', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 })
+  // Newark's Terminal B, as the tiles place it, in the middle of the screen.
+  await page.addInitScript(() => localStorage.setItem('kova.camera.v1', JSON.stringify({ latitude: 40.690544, longitude: -74.17643, zoom: 15 })))
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  await expect(page.getByRole('button', { name: 'Browse EWR' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.floor-button')).toHaveCount(0)
+  // The cue is drawn on the map, so it's tapped where it stands until it has loaded.
+  await expect(async () => {
+    await page.mouse.click(600, 400)
+    await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /EWR Terminal B/, { timeout: 4000 })
+  }).toPass({ timeout: 40_000 })
+})

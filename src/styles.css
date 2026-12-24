@@ -17,6 +17,9 @@
   --open: #188038;
   --closed: #d93025;
   --warn: #e37400;
+  --glass: rgba(255, 255, 255, 0.82);
+  --glass-2: rgba(241, 243, 244, 0.94);
+  --glass-text: #202124;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -39,6 +42,9 @@
     --open: #81c995;
     --closed: #f28b82;
     --warn: #fdd663;
+    --glass: rgba(72, 86, 116, 0.78);
+    --glass-2: rgba(92, 107, 140, 0.88);
+    --glass-text: #ffffff;
     color-scheme: dark;
   }
 }
@@ -291,11 +297,9 @@ p { margin: 0; }
 .mapboxgl-ctrl-bottom-left { left: 180px !important; bottom: 18px !important; transition: left 0.2s; }
 .app.panel-open .mapboxgl-ctrl-bottom-left { left: 590px !important; }
 @media (max-width: 759px) { .mapboxgl-ctrl-bottom-left { left: 80px !important; } .app.panel-open .mapboxgl-ctrl-bottom-left { left: 8px !important; } }
-/* The logo must stay readable (Mapbox's terms): it moves up over the Browse button, beside the open directory, and above a phone's sheet. */
+/* The logo must stay readable (Mapbox's terms): it moves up over a phone's Browse button, beside the open directory, and above a phone's sheet. */
 @media (min-width: 760px) {
-  .app:has(.indoor-browse) .mapboxgl-ctrl-bottom-left { left: 100px !important; bottom: 64px !important; }
   .app:has(.indoor-directory) .mapboxgl-ctrl-bottom-left { left: 496px !important; }
-  .app.panel-open:has(.indoor-browse) .mapboxgl-ctrl-bottom-left { left: 518px !important; }
   .app.panel-open:has(.indoor-directory) .mapboxgl-ctrl-bottom-left { left: 910px !important; }
 }
 /* No room beside the directory here: above it. */
@@ -308,6 +312,8 @@ p { margin: 0; }
   .app.panel-open.panel-open .mapboxgl-ctrl-bottom-left { left: 8px !important; bottom: calc(58% + 2px) !important; }
   .app.panel-open.directions-mode .mapboxgl-ctrl-bottom-left { bottom: calc(70% + 2px) !important; }
 }
+/* No room for the scale beside a phone's Browse button. */
+@media (max-width: 759px) { .app:has(.indoor-browse) .mapboxgl-ctrl-scale { display: none; } }
 .mapboxgl-ctrl-scale { background: transparent; border-color: var(--muted); color: var(--text); }
 
 /* ---------- layers ---------- */
@@ -339,33 +345,40 @@ p { margin: 0; }
 .mapboxgl-popup-content .link { color: var(--accent); font-weight: 500; margin-top: 6px; }
 
 /* ---------- indoor floor picker ---------- */
+.glass { background: var(--glass); color: var(--glass-text); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); }
+/* The compass, and the floor button right under it at the same size. */
+.map-compass { position: absolute; z-index: 3; right: 16px; top: 68px; width: 44px; height: 44px; border-radius: 50%; animation: floor-in 0.18s ease-out; }
+.map-compass svg { display: block; }
+.map-compass text { font: 700 15px Manrope, Inter, sans-serif; fill: currentColor; }
 .floor-picker { position: absolute; z-index: 3; right: 16px; top: 120px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.floor-button, .floor-close { display: grid; place-items: center; border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-.floor-button { width: 48px; height: 48px; overflow: hidden; font: 700 17px/1 Manrope, Inter, sans-serif; font-variant-numeric: tabular-nums; touch-action: none; user-select: none; -webkit-user-select: none; animation: floor-in 0.18s ease-out; }
-.floor-button:hover, .floor-close:hover { background: var(--surface-2); }
-.floor-close { width: 36px; height: 36px; }
+.floor-button, .floor-close { display: grid; place-items: center; border-radius: 50%; }
+.floor-button { width: 44px; height: 44px; overflow: hidden; font: 700 17px/1 Manrope, Inter, sans-serif; font-variant-numeric: tabular-nums; touch-action: none; user-select: none; -webkit-user-select: none; animation: floor-in 0.18s ease-out; }
+.map-compass:hover, .floor-button:hover, .floor-close:hover, .indoor-browse:hover { background: var(--glass-2); }
+.floor-close { width: 44px; height: 44px; }
 .floor-label { display: block; }
 .floor-label.roll-up { animation: floor-roll-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .floor-label.roll-down { animation: floor-roll-down 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .floor-picker.expanded { z-index: 8; animation: floor-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1); transform-origin: top center; }
 /* Six floors tall at most, less on a short screen; the rest scroll. */
-.floor-list { display: flex; flex-direction: column; gap: 2px; padding: 4px; max-height: min(284px, calc(100vh - 340px)); min-height: 52px; overflow-y: auto; overscroll-behavior: contain; border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-lg); scrollbar-width: none; }
+.floor-list { display: flex; flex-direction: column; gap: 2px; padding: 4px; max-height: min(284px, calc(100vh - 340px)); min-height: 52px; overflow-y: auto; overscroll-behavior: contain; border-radius: 26px; box-shadow: var(--shadow-lg); scrollbar-width: none; }
 .floor-list::-webkit-scrollbar { display: none; }
 .floor-list button { flex: none; width: 44px; height: 44px; border-radius: 50%; font: 600 16px/1 Manrope, Inter, sans-serif; font-variant-numeric: tabular-nums; transition: background-color 0.15s, color 0.15s; }
-.floor-list button:hover { background: var(--surface-2); }
+.floor-list button:hover { background: var(--glass-2); }
 .floor-list button.on { background: var(--accent-2); color: #fff; }
-.floor-banner { position: absolute; right: calc(100% + 12px); top: 0; width: max-content; max-width: min(300px, calc(100vw - 96px)); padding: 10px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.floor-banner { position: absolute; right: calc(100% + 12px); top: 0; width: max-content; max-width: min(300px, calc(100vw - 96px)); padding: 10px 16px; border-radius: 16px; }
 .floor-banner strong, .floor-banner span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floor-banner strong { font-weight: 600; font-size: 15px; }
-.floor-banner span { margin-top: 1px; color: var(--muted); font-size: 12px; }
+.floor-banner span { margin-top: 1px; opacity: 0.8; font-size: 12px; }
 @media (prefers-color-scheme: dark) { .floor-list button.on { color: #06262d; } }
 /* Below the category chips. */
-@media (max-width: 759px) { .floor-picker { right: 8px; top: 152px; } .floor-list { max-height: min(284px, calc(100vh - 380px)); } }
+@media (max-width: 759px) { .map-compass { right: 8px; top: 152px; } .floor-picker { right: 8px; top: 204px; } .floor-list { max-height: min(284px, calc(100vh - 432px)); } }
+/* Too short for them over the map's own buttons: beside those. */
+@media (max-height: 559px) { .map-compass, .floor-picker { right: 68px; } .floor-list { max-height: calc(100vh - 230px); } }
 @keyframes floor-in { from { opacity: 0; transform: scale(0.8); } }
 @keyframes floor-roll-up { from { opacity: 0; transform: translateY(70%); } }
 @keyframes floor-roll-down { from { opacity: 0; transform: translateY(-70%); } }
-.indoor-browse { position: absolute; z-index: 3; bottom: 24px; height: 40px; padding: 0 18px; border-radius: 20px; background: var(--surface); color: var(--text); font-weight: 600; font-size: 14px; box-shadow: var(--shadow); white-space: nowrap; transition: left 0.2s, background-color 0.15s; }
-.indoor-browse:hover { background: var(--surface-2); }
+.indoor-browse { position: absolute; z-index: 3; bottom: 24px; height: 44px; padding: 0 20px; border-radius: 22px; transform: translateX(-50%); overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 15px; white-space: nowrap; transition: left 0.2s, background-color 0.15s; }
+.app:has(.indoor-browse) .toast { bottom: 80px; }
 .indoor-directory { position: absolute; z-index: 9; bottom: 24px; width: 380px; max-height: min(66vh, 600px); outline: none; display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; animation: panel-in 0.2s ease-out; }
 /* A long list keeps its height, so typing doesn't make the panel jump. */
 .indoor-directory.long { height: min(66vh, 600px); }
@@ -391,7 +404,7 @@ p { margin: 0; }
 .indoor-directory li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 16px; text-align: left; }
 .indoor-directory li button:hover { background: var(--surface-2); }
 .indoor-directory .dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; flex: none; }
-.indoor-directory .dot.dark-icon { color: #000; }
+.indoor-directory .dot.dark-icon { color: #3b310d; }
 .indoor-directory .name { flex: 1; min-width: 0; }
 .indoor-directory .name > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .indoor-directory .name small { margin-top: 1px; color: var(--muted); font-size: 12px; }

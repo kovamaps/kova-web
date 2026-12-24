@@ -18,6 +18,8 @@ export interface AirportPlace {
   detail?: string
   /** Floors as the terminal's signs count them. Absent when nobody has mapped one. */
   floors?: number[]
+  /** What signs call a floor whose number isn't what they say (`level:ref`): { "3.5": "3A" }. */
+  signs?: Record<string, string>
   /** OpenStreetMap's own word for it ("cafe"), for search. */
   kind?: string
 }
@@ -160,6 +162,8 @@ export interface DirectoryItem {
   floorId?: string
   /** The floor numbers signs use, for finding Mapbox's floor when it isn't known. */
   floors?: number[]
+  /** Signs that aren't the floor's number: { "3.5": "3A" }. */
+  signs?: Record<string, string>
   /** OpenStreetMap level to switch to, for stations and malls. */
   level?: number
   /** From a plan label: part of the building, not a business (isFacility). */
@@ -178,8 +182,8 @@ export interface PlanLabel {
   facility?: boolean
 }
 
-export function floorsLabel(floors: number[] | undefined): string {
-  return floors?.length ? 'Level ' + floors.map((f) => (f < 0 ? `B${-f}` : String(f))).join(', ') : ''
+export function floorsLabel(floors: number[] | undefined, signs: Record<string, string> = {}): string {
+  return floors?.length ? 'Level ' + floors.map((f) => signs[f] ?? (f < 0 ? `B${-f}` : String(f))).join(', ') : ''
 }
 
 /** Rows that are part of the airport, with no business to look up: the same ones as on the plan
@@ -199,8 +203,10 @@ export const canHaveLabel = (c: DirectoryCategory) => c !== 'transit' && c !== '
  *  on counts as nearer. Restrooms and shops of one name stand over one another, and the plan draws
  *  them a few metres apart. A label whose floor hasn't loaded may yet be on that floor. */
 const SAME_FLOOR_M = 15
+/** Whether a row says it's on the floor the plan calls this. */
+const onNamedFloor = (row: DirectoryItem, name: string) => !!row.floors?.some((f) => (row.signs?.[f] ?? String(f)) === name)
 function misfit(row: DirectoryItem, label: PlanLabel, metres: number): number {
-  const may = label.floorId && row.floors?.length && (!label.floorName || row.floors.includes(Number(label.floorName)))
+  const may = label.floorId && row.floors?.length && (!label.floorName || onNamedFloor(row, label.floorName))
   return may ? metres - SAME_FLOOR_M : metres
 }
 
@@ -235,8 +241,8 @@ export function addPlanLabels(known: PlanLabel[], fresh: PlanLabel[]): PlanLabel
  *  for the mapped place of its name it fits best, one each, so a second Hudson keeps its own row. */
 export function airportRows(data: AirportData | null, labels: PlanLabel[]): DirectoryItem[] {
   const rows: DirectoryItem[] = (data?.places ?? []).map((p) => ({
-    key: p.id, name: p.name, category: p.category, floorLabel: floorsLabel(p.floors), latitude: p.latitude, longitude: p.longitude,
-    terminal: p.terminal, serves: p.serves, detail: p.detail, kind: p.kind, floors: p.floors,
+    key: p.id, name: p.name, category: p.category, floorLabel: floorsLabel(p.floors, p.signs), latitude: p.latitude, longitude: p.longitude,
+    terminal: p.terminal, serves: p.serves, detail: p.detail, kind: p.kind, floors: p.floors, signs: p.signs,
   }))
   const byName = new Map<string, DirectoryItem[]>()
   for (const r of rows) {

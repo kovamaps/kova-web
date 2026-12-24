@@ -64,6 +64,45 @@ export function levelLabel(level: number): string {
   return String(level)
 }
 
+/** What a building's signs call the floors one element is on, from the `level:ref` beside its `level`:
+ *  "3A" for `level=3.5`, one each for `level=1;2.5` with `level:ref=1;M`. None where the two don't pair
+ *  up: a wrong sign is worse than a number. As the iPhone app reads them (IndoorFloorNames). */
+export function floorRefs(tags: Record<string, string>): Record<number, string> {
+  if (!tags.level || !tags['level:ref']) return {}
+  const floors = tags.level.split(';').map(parseLevels)
+  // "Level 3A" is "3A": the word is added where it's shown. Anything longer than a floor button
+  // holds is a description, not a sign.
+  const signs = tags['level:ref'].split(';').map((r) => r.trim().replace(/^((level|floor)\s+)+/i, ''))
+  if (floors.length !== signs.length || floors.some((f) => f.length !== 1)) return {}
+  return Object.fromEntries(floors.map((f, i) => [f[0], signs[i]] as const).filter(([, s]) => s && s.length <= 10))
+}
+
+/** A sign's number, if it has one, is the floor's own: "3A" on 3.5, "L2" on 2, "M" on anything. */
+function signFits(sign: string, floor: number): boolean {
+  const digits = /\d+/.exec(sign)
+  return !digits || Number(digits[0]) === Math.floor(Math.abs(floor))
+}
+
+/** The names of a building's floors: what most of the elements on each say. A sign can count
+ *  differently from OpenStreetMap ("2" on `level=1`). On some floors and not others it would read "2,
+ *  2, 3", so those are used only when every floor has one; one that fits its number is used wherever
+ *  it's mapped, unless another floor is already called that. Floors left out go by `levelLabel`. */
+export function floorNames(refs: Record<number, string>[], floors: number[]): Map<number, string> {
+  const votes = new Map<number, Map<string, number>>()
+  for (const r of refs) for (const [floor, sign] of Object.entries(r)) {
+    const of = votes.get(Number(floor)) ?? new Map<string, number>()
+    votes.set(Number(floor), of.set(sign, (of.get(sign) ?? 0) + 1))
+  }
+  const all = [...new Set(floors)]
+  // Among equals the first by name, so it doesn't change with the order cells load in.
+  const signs = new Map(all.flatMap((f) => {
+    const best = [...(votes.get(f) ?? [])].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]
+    return best ? [[f, best[0]] as const] : []
+  }))
+  if (signs.size === all.length && new Set(signs.values()).size === signs.size) return signs
+  return new Map([...signs].filter(([f, sign]) => signFits(sign, f) && !all.some((o) => o !== f && (levelLabel(o) === sign || signs.get(o) === sign))))
+}
+
 function kindFor(tags: Record<string, string>, closed: boolean): IndoorKind | null {
   if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation') return closed ? 'footprint' : null
   if (tags.aeroway === 'gate') return 'gate'
@@ -426,7 +465,7 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [el.lon!, el.lat!] },
-        properties: { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels: parseLevels(tags.level), point: true },
+        properties: { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels: parseLevels(tags.level), signs: floorRefs(tags), point: true },
       })
       continue
     }
@@ -437,7 +476,7 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       const kind = kindFor(tags, closed)
       if (!kind) continue
       const levels = kind === 'footprint' ? [] : parseLevels(tags.level)
-      const props = { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels }
+      const props = { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels, signs: floorRefs(tags) }
       if (closed && kind !== 'wall' && kind !== 'stairs') {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(pts)] }, properties: props })
         if (props.name || props.icon) {
@@ -467,7 +506,7 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
         })
         if (at >= 0) holes[at].push(inner)
       }
-      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), levels: kind === 'footprint' ? [] : parseLevels(tags.level) }
+      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
       outers.forEach((r, i) => {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(r), ...holes[i].map(ring)] }, properties: props })
       })

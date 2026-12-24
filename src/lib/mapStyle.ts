@@ -18,24 +18,42 @@ export function standardConfig(dark: boolean, satellite = false): Record<string,
   }
 }
 
-const planOver = new WeakSet<GLMap>()
+/** Maps with a floor plan showing, and whether it's the night one. */
+const planOver = new WeakMap<GLMap, { night: boolean }>()
+
+/** Around a night plan the roads are Apple's neutral grey with pale names, not gold. */
+export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1 }
+/** What a floor plan replaces on the base map: buildings that would stand over it, and names (every
+ *  floor's at once, and the terminal's own) that would double the plan's. */
+const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels']
 
 /** The Standard style's settings for this map. While a floor plan shows, its 3D objects lie flat (they
  *  would stand over it) and its place names go: they are every floor's at once, over the plan's own. */
 export function configFor(map: GLMap, dark: boolean, satellite = false): Record<string, unknown> {
   const config = standardConfig(dark, satellite)
-  if (!planOver.has(map)) return config
-  return { ...config, showPointOfInterestLabels: false, ...(satellite ? {} : { show3dObjects: false }) }
+  const plan = planOver.get(map)
+  if (!plan) return config
+  return { ...config, showPointOfInterestLabels: false, showTransitLabels: false, ...(satellite ? {} : { show3dObjects: false, ...(plan.night && dark ? PLAN_ROADS : {}) }) }
 }
 
 /** Clears the base map for a floor plan, or puts it back. Remembered for the next style load. */
-export function setPlanOver(map: GLMap, on: boolean) {
-  if (planOver.has(map) === on) return
-  if (on) planOver.add(map)
+export function setPlanOver(map: GLMap, on: boolean, night = false) {
+  const was = planOver.get(map)
+  if (on ? was?.night === night : !was) return
+  if (on) planOver.set(map, { night })
   else planOver.delete(map)
-  for (const key of ['show3dObjects', 'showPointOfInterestLabels']) {
-    try { if (isStandard(map) && map.getConfigProperty('basemap', key) != null) map.setConfigProperty('basemap', key, !on) } catch { /* style loading; style.load applies it */ }
+  const set = (key: string, value: unknown) => {
+    try { if (value !== undefined && isStandard(map) && map.getConfigProperty('basemap', key) != null) map.setConfigProperty('basemap', key, value) } catch { /* style loading; style.load applies it */ }
   }
+  if (on !== !!was) for (const key of HIDDEN) set(key, !on)
+  if ((on && night) !== !!was?.night) for (const key of Object.keys(PLAN_ROADS)) set(key, on && night ? PLAN_ROADS[key] : roadDefault(map, key))
+}
+
+/** A road setting as Kova has it without a plan: ours, else the style's own. */
+function roadDefault(map: GLMap, key: string): unknown {
+  const own = standardConfig(false)[key]
+  if (own !== undefined) return own
+  try { return map.getSchema('basemap')?.[key]?.default } catch { return undefined }
 }
 
 /** True when the loaded style imports Mapbox Standard (its layers live inside the import). */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { airportService, buildAirport, busStopName, gateLabel, isBehindTheScenes, landside, pointOf, serviceNamed, terminalsServed, transitDetail, type OsmElement } from './airportBuild'
+import { floorsLabel } from './airportDirectory'
 
 const LAT = 40.64, LON = -73.78
 const m = 1 / 111_320 // one metre of latitude, close enough for longitude here too
@@ -63,6 +64,14 @@ describe('building an airport file', () => {
     const hall = block({ aeroway: 'terminal', name: 'Terminal B', 'building:levels': '4' }, 300, 0)
     const { places } = build(hall, node({ amenity: 'toilets', level: '0' }, 320, 20), node({ amenity: 'cafe', name: 'Hall', level: '4' }, 350, 50))
     expect(places.find((p) => p.name === 'Hall')?.floors).toEqual([4])
+  })
+  it('calls a floor what its sign says (level:ref), everywhere on that floor, and counts past none', () => {
+    const { places } = build(node({ shop: 'gift', name: 'Signed', level: '3.5', 'level:ref': '3A' }, 20, 20), node({ shop: 'gift', name: 'Beside', level: '3.5' }, 50, 50), node({ amenity: 'toilets', level: '0' }, 80, 80))
+    const by = Object.fromEntries(places.map((p) => [p.name, p]))
+    expect(floorsLabel(by.Signed.floors, by.Signed.signs)).toBe('Level 3A')
+    expect(floorsLabel(by.Beside.floors, by.Beside.signs)).toBe('Level 3A')
+    expect(by.Restroom).toMatchObject({ floors: [1] })
+    expect(by.Restroom).not.toHaveProperty('signs')
   })
   it('never states an inferred gate floor', () => {
     const [guess, known] = build(node({ aeroway: 'gate', ref: 'A2', level: '3', 'level:inferred': 'jet_bridge' }, 50, 90), node({ aeroway: 'gate', ref: 'A3', level: '3' }, 90, 90)).places

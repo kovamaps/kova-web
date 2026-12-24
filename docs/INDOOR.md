@@ -28,6 +28,7 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - A floor is listed only if somebody mapped it. Places without one are still listed, with no level, and are never drawn on a floor. Floors that kova-maps-ios inferred for gates are left out.
 - Floors are numbered as signs number them. Where mappers count from 0 every floor goes up by one, terminal by terminal. A terminal whose shops already stand on its top floor (`building:levels`) keeps its numbers: LaGuardia Terminal B's Level 4.
 - A label on Mapbox's plan stands for the mapped place of the same name it fits best (within 60 m; gates 150 m) and gives it its floor and spot. Nearest fits best, but a label on a floor OpenStreetMap has the place on counts as 15 m nearer. Labels nobody has mapped (most checkpoints and carousels) get their own row once their tiles have loaded.
+- A floor goes by its sign where OpenStreetMap has one (`level:ref`): "3A" for `level=3.5`. A sign that counts differently from `level` is used only when every floor of the building has one. The files keep signs that aren't numbers in `signs`. Stations and malls follow the same rule (`floorNames` in `indoor.ts`). None of the three airports has a `level:ref` yet.
 - Staff, cargo and private places are left out.
 
 **Known gaps** in the December 2026 data
@@ -44,9 +45,14 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
   - Anything more, such as what fills the grey, has to come from our own plans (Tower's Floor Plan Studio).
 - If Mapbox's indoor tiles fail, no plan is drawn at these airports. Browse still works.
 
+- Mapbox's floors have Mapbox's names. Apple calls Newark Terminal C's floors "L2" and LaGuardia Terminal B's "AL"; the tiles say 1, 2, M, 3, 4 and 1, 2, 3, 3A, 4, and that is what the floor button shows. Neither Mapbox nor OpenStreetMap has Apple's names.
+
 ## How it behaves
 
-- **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.8), services (17.2) and lifts, escalators and stairs (17.5).
+- **Colours:** the night palette (`PALETTE` in `indoorLayers.ts`) is sampled from Apple Maps' own JFK, LaGuardia and Newark, as in the iPhone app. While a night plan shows, the ground is navy and the map's roads are grey (`PLAN_ROADS` in `mapStyle.ts`); both go back after. Satellite keeps its own ground and roads.
+- **"Look Inside"** (`lookInside.ts`) names each building with a plan from zoom 14 until the plan has faded in. A tap goes to zoom 17. Car parks have none.
+
+- **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.8), services (17.2), each a dot a little sooner, and lifts, escalators and stairs (17.5).
 - **Floors:** changing a building's floor crossfades in 0.22 s, once the new floor's shapes are ready and at most 0.25 s after the tap. Terminals arriving with their tiles don't fade. Choosing one also moves the terminals it connects to (Mapbox's `connected_floor_ids`), and each keeps the last floor that reached it, so panning never changes a floor. With reduced motion there is no fade.
 - **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load. The floor is the one the plan's label of that name is on, once it has loaded; OpenStreetMap's number stands in until then. Stopping the flight or opening something else gives the row up. A row in the list can still show OpenStreetMap's number until you have been near it (JFK Terminal 4's B31 is Level 2 there and floor 3 on the plan).
 - **Kinds:** a label's badge, zoom, directory group and whether Google is asked all come from `KIND_RULES` in `mapboxIndoor.ts`. The tiles' `class` alone doesn't say: check-in, lounges and baggage offices are all "travel".

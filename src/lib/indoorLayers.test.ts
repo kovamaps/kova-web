@@ -2,7 +2,7 @@
 import { expression, validate } from 'mapbox-gl/dist/style-spec/index.cjs'
 import type { Map as MapboxMap } from 'mapbox-gl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AIRPORT_LAYERS, AirportLayers, INDOOR_TAP_LAYERS, TIERS, describeIndoorPlaces, indoorPlaceAt, tierFilter } from './indoorLayers'
+import { AIRPORT_LAYERS, AirportLayers, INDOOR_TAP_LAYERS, PALETTE, TIERS, describeIndoorPlaces, indoorPlaceAt, tierFilter } from './indoorLayers'
 import { FLOOR_FADE_MS } from './airportFloors'
 import { indoorKind, type IndoorFloor } from './mapboxIndoor'
 
@@ -52,7 +52,7 @@ describe('the airport\'s layers', () => {
     const map = fakeMap()
     new AirportLayers(map as unknown as MapboxMap).install(dark, ['t1'], true)
     expect([...map.layers.keys()]).toEqual(AIRPORT_LAYERS)
-    const style = { version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { 'kova-indoor': { type: 'vector', url: 'mapbox://mapbox.indoor-v3' } }, layers: [...map.layers.values()].map(({ slot: _, ...l }) => l) }
+    const style = { version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: Object.fromEntries(map.sources), layers: [...map.layers.values()].map(({ slot: _, ...l }) => l) }
     expect(validate(style).map((e: { message: string }) => e.message)).toEqual([])
   })
   it('go back on once after a style reload', () => {
@@ -62,6 +62,7 @@ describe('the airport\'s layers', () => {
   })
   it('add symbols by zoom: gates and wayfinding, shops, restrooms, services, connectors', () => {
     expect(Object.fromEntries(TIERS.map((t) => [t.id, t.minzoom]))).toEqual({ wayfinding: 15.9, shops: 16.3, restrooms: 16.8, services: 17.2, connectors: 17.5 })
+    expect(TIERS.every((t) => t.dots <= t.minzoom)).toBe(true)
     expect(INDOOR_TAP_LAYERS.every((id) => AIRPORT_LAYERS.includes(id))).toBe(true)
   })
 })
@@ -91,6 +92,49 @@ describe('a label\'s tier and badge', () => {
     for (const p of [{ class: 'travel', type: 'ticketing', name: 'x' }, { class: 'travel', type: 'airport_lounges' }, { class: 'transportation', type: 'taxi_services' }, { shape_type: 'carousel', class: 'travel' }, { class: 'odd' }]) {
       expect(String(run(image, p, 'string'))).toBe(`kova-badge-${indoorKind(p)}`)
     }
+  })
+})
+
+describe('Apple\'s look', () => {
+  const night = () => { const s = setup(); s.l.install(true, ['t1'], true); return s }
+  const evaluate = (e: unknown, properties: object, type: string) => expression.createExpression(e, { type, 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } }).value.evaluate({ zoom: 18 }, { type: 1, properties })
+  it.each([
+    [{ shape_type: 'room', class: 'venue_services', type: 'restrooms' }, '#855faf'],
+    [{ shape_type: 'area', class: 'security', type: 'security', name: 'Security' }, '#a77b94'],
+    [{ shape_type: 'area', class: 'security', type: 'security', name: 'SecurityZoneExit' }, '#8a97b2'],
+    [{ shape_type: 'room', class: 'corridor', type: 'corridor' }, '#8a97b2'],
+    [{ shape_type: 'occupant', class: 'travel', type: 'airport_lounges' }, '#5e6c88'],
+    [{ shape_type: 'occupant', class: 'restaurants', type: 'coffee' }, '#5e6c88'],
+    [{ shape_type: 'room', class: 'inaccessible', type: 'inaccessible' }, '#4b5465'],
+  ])('fills %j with %s at night', (p, hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    const c = evaluate(plans(night().map)[0].paint['fill-color'], p, 'color')
+    expect([c.r, c.g, c.b].map((v: number) => Math.round(v * 255))).toEqual([r, g, b])
+  })
+  it('lays a checkpoint over the concourse it stands in', () => {
+    const order = plans(night().map)[0].layout['fill-sort-key']
+    const at = (p: object) => evaluate(order, p, 'number')
+    expect(at({ shape_type: 'area', class: 'security' })).toBeGreaterThan(at({ shape_type: 'room', class: 'corridor' }))
+    expect(at({ shape_type: 'area', class: 'security' })).toBeLessThan(at({ shape_type: 'occupant', class: 'retail' }))
+  })
+  it('names a checkpoint in full and gives bars, coffee and books their own glyph', () => {
+    const layout = night().map.layers.get('kova-indoor-places-shops').layout
+    expect(evaluate(layout['text-field'], { name: 'Security' }, 'string')).toBe('Security Checkpoint')
+    const image = (p: object) => String(evaluate(layout['icon-image'], p, 'string'))
+    expect(image({ class: 'restaurants', type: 'coffee' })).toBe('kova-badge-coffee')
+    expect(image({ class: 'restaurants', type: 'wine' })).toBe('kova-badge-bar')
+    expect(image({ class: 'retail', type: 'bookstores' })).toBe('kova-badge-books')
+    expect(image({ class: 'venue_services', type: 'restrooms', name: "Women's Restroom" })).toBe('kova-badge-womens')
+  })
+  it('puts the navy apron down only at night, while a plan shows', () => {
+    const { map, l } = night()
+    const shown = () => map.layers.get('kova-indoor-apron').paint['fill-opacity'].at(-1)
+    expect(map.layers.get('kova-indoor-apron').paint['fill-color']).toBe(PALETTE.dark.apron)
+    expect(shown()).toBe(0)
+    l.setApron(true)
+    expect(shown()).toBe(1)
+    l.install(false, ['t1'], true)
+    expect(shown()).toBe(0)
   })
 })
 

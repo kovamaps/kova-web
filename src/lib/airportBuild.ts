@@ -4,7 +4,7 @@
 // ViewModels/IndoorViewModel.swift, kova-maps-ios PR #130), so both apps list the same places.
 import type { AirportData, AirportOutline, AirportPlace } from './airportDirectory'
 import { metresToRing, nameKey, ownerOf, terminalDesignation } from './airportDirectory'
-import { inside, outlinesOf, parseLevels, runsOf } from './indoor'
+import { floorNames, floorRefs, inside, outlinesOf, parseLevels, runsOf } from './indoor'
 import { metresBetween, type DirectoryCategory } from './mapboxIndoor'
 
 interface Point { lat: number; lon: number }
@@ -238,8 +238,30 @@ export function buildAirport(raw: OsmElement[], config: AirportConfig): AirportD
     const label = labels.get(t)
     if (label && t.storeys && (top.get(label) ?? 0) >= t.storeys) zero.delete(label)
   }
-  /** Floors as the terminal's signs count them. */
-  const signFloors = (levels: number[], terminal: string | null) => levels.map((l) => (l >= 0 && terminal && zero.has(terminal) ? l + 1 : l))
+  // What the signs themselves say (`level:ref`) comes before any counting.
+  const signed = new Map<string, { refs: Record<number, string>[]; floors: number[] }>()
+  for (const e of elements) {
+    const p = pointOf(e), levels = levelsOf(e.tags!)
+    const t = p && levels.length ? home(p, 1.5) : null
+    if (!t) continue
+    const of = signed.get(t) ?? { refs: [], floors: [] }
+    of.refs.push(floorRefs(e.tags!))
+    of.floors.push(...levels)
+    signed.set(t, of)
+  }
+  const names = new Map([...signed].map(([t, { refs, floors }]) => [t, floorNames(refs, floors)]))
+  /** Floors as the terminal's signs count them, with the signs that aren't numbers. */
+  const signFloors = (levels: number[], terminal: string | null): Pick<AirportPlace, 'floors' | 'signs'> => {
+    const signs: Record<string, string> = {}
+    const floors = levels.map((l) => {
+      const sign = terminal ? names.get(terminal)?.get(l) : undefined
+      if (sign && /^\d+$/.test(sign)) return Number(sign)
+      const floor = l >= 0 && terminal && zero.has(terminal) ? l + 1 : l
+      if (sign) signs[floor] = sign
+      return floor
+    })
+    return { floors, signs: Object.keys(signs).length ? signs : undefined }
+  }
 
   const gates: AirportPlace[] = [], places: AirportPlace[] = [], ground: AirportPlace[] = []
   const id = (e: OsmElement) => `${e.type[0]}${e.id}`
@@ -259,12 +281,13 @@ export function buildAirport(raw: OsmElement[], config: AirportConfig): AirportD
       if (!name) continue
       const terminal = home(p, 150)
       // An inferred floor is a guess (from a jet bridge or the gates around it): not stated.
-      const floors = t['level:inferred'] ? [] : signFloors(levelsOf(t), terminal)
+      const { floors = [], signs } = t['level:inferred'] ? {} : signFloors(levelsOf(t), terminal)
       const twin = gates.find((g) => g.name === name && (g.terminal ?? null) === terminal && near(g, p, SAME_GATE_M))
       if (twin) {
         const all = [...new Set([...(twin.floors ?? []), ...floors])].sort((a, b) => a - b)
         if (all.length) twin.floors = all
-      } else gates.push(row(e, p, name, 'gates', { terminal: terminal ?? undefined, floors }))
+        if (signs) twin.signs = { ...twin.signs, ...signs }
+      } else gates.push(row(e, p, name, 'gates', { terminal: terminal ?? undefined, floors, signs }))
       continue
     }
     const side = landside(t)
@@ -295,7 +318,7 @@ export function buildAirport(raw: OsmElement[], config: AirportConfig): AirportD
     if (!levels.length && !t[WITHIN_TERMINAL] && !service) continue
     const terminal = home(p, 1.5)
     if (!terminal) continue
-    places.push(row(e, p, name, category, { terminal, kind, floors: signFloors(levels, terminal) }))
+    places.push(row(e, p, name, category, { terminal, kind, ...signFloors(levels, terminal) }))
   }
 
   // One place mapped twice: the same name a shopfront away. The copy with a floor is kept.
