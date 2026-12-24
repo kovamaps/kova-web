@@ -13,7 +13,7 @@ async function openPlan(page: Page, at: { latitude: number; longitude: number; z
   await page.addInitScript((c) => localStorage.setItem('kova.camera.v1', JSON.stringify(c)), at)
   await page.goto('/')
   test.skip(!(await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))), 'No WebGL in this browser, so the map (and its floors) cannot render')
-  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', floor, { timeout: 30_000 })
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', floor, { timeout: 45_000 })
   await page.evaluate(() => {
     interface Fiber { memoizedProps?: { map?: { queryRenderedFeatures?: unknown } }; child?: Fiber; sibling?: Fiber }
     const root = document.getElementById('root')!, key = Object.keys(root).find((k) => k.startsWith('__reactContainer$'))!
@@ -88,7 +88,9 @@ async function repainted(page: Page, change: () => Promise<void>) {
   }, [before, after])
 }
 
-test.describe.configure({ mode: 'parallel' })
+test.describe.configure({ mode: 'parallel', timeout: 120_000 })
+// Every project looks at the same 1200 by 800 map; at a phone's density it is seven times the pixels, drawn in software in CI.
+test.use({ deviceScaleFactor: 1 })
 for (const [what, latitude, longitude, zoom, floor, dark] of [
   ['Grand Central', 40.7527, -73.9772, 17.4, /Grand Central/, false],
   ['the Oculus at night', 40.7116, -74.011, 17.4, /Westfield/, true],
@@ -96,9 +98,10 @@ for (const [what, latitude, longitude, zoom, floor, dark] of [
   test.use({ colorScheme: dark ? 'dark' : 'light' })
   test('has no street name or house number across its plan, and keeps them around it', async ({ page }) => {
     await openPlan(page, { latitude, longitude, zoom }, floor)
-    await expect(async () => { await settled(page); expect((await names(page)).around['kova-plan-numbers']).toBeGreaterThan(3) }).toPass({ timeout: 30_000 })
-    const seen = await names(page)
-    expect(seen.onPlan).toEqual([])
+    // The plan loads in two steps, its cells and then the venue's own file, and a number on ground that came with the
+    // second ("35") takes a few frames to go. That it goes by itself is the last test's.
+    let seen!: Names
+    await expect(async () => { await settled(page); seen = await names(page); expect(seen.around['kova-plan-numbers']).toBeGreaterThan(3); expect(seen.onPlan).toEqual([]) }).toPass({ timeout: 30_000 })
     expect(seen.around['kova-plan-streets']).toBeGreaterThan(3)
     expect(seen.base).toEqual({ showRoadLabels: false, showPlaceLabels: false, showPointOfInterestLabels: false, showTransitLabels: false })
 
@@ -125,18 +128,26 @@ for (const [what, latitude, longitude, zoom, floor, dark] of [
 test.describe('the Oculus, when more of its plan loads on a still map', () => {
   test.use({ colorScheme: 'dark' })
   test('loses the house numbers on the new ground', async ({ page }) => {
+    // The last part of the plan the app loads by itself; the ground is this test's to change after that.
+    const venue = page.waitForResponse('**/venues/oculus.json', { timeout: 60_000 })
     await openPlan(page, { latitude: 40.7116, longitude: -74.011, zoom: 17.4 }, /Westfield/)
-    await expect(async () => { await settled(page); expect((await names(page)).around['kova-plan-numbers']).toBeGreaterThan(3) }).toPass({ timeout: 30_000 })
-    const ground = (some: 'none' | 'all') => page.evaluate((some) => {
-      const w = window as never as { planMap: import('mapbox-gl').Map; whole?: GeoJSON.FeatureCollection }
-      w.whole ??= (w.planMap.getStyle().sources['kova-plan-clip'] as { data: GeoJSON.FeatureCollection }).data
-      w.planMap.getSource<import('mapbox-gl').GeoJSONSource>('kova-plan-clip')!.setData(some === 'all' ? w.whole : { type: 'FeatureCollection', features: [] })
+    await (await venue).finished()
+    await expect(async () => { await settled(page); const seen = await names(page); expect(seen.around['kova-plan-numbers']).toBeGreaterThan(3); expect(seen.onPlan).toEqual([]) }).toPass({ timeout: 30_000 })
+    /** The numbers drawn on the plan's whole ground, just before the clip is given all of that ground, or none. */
+    const ground = (some?: 'none' | 'all') => page.evaluate((some) => {
+      const w = window as never as { planMap: import('mapbox-gl').Map; whole?: GeoJSON.FeatureCollection<GeoJSON.Polygon> }
+      w.whole ??= (w.planMap.getStyle().sources['kova-plan-clip'] as { data: GeoJSON.FeatureCollection<GeoJSON.Polygon> }).data
+      const drawn = w.planMap.queryRenderedFeatures({ layers: ['kova-plan-numbers'] }).filter((f) => {
+        const [x, y] = (f.geometry as GeoJSON.Point).coordinates
+        return w.whole!.features.some(({ geometry: { coordinates: [r] } }) => x > r[0][0] && x < r[2][0] && y > r[0][1] && y < r[2][1])
+      }).length
+      if (some) w.planMap.getSource<import('mapbox-gl').GeoJSONSource>('kova-plan-clip')!.setData(some === 'all' ? w.whole : { type: 'FeatureCollection', features: [] })
+      return drawn
     }, some)
-    await ground('none')
-    await settled(page)
-    await ground('all')
-    expect((await names(page)).onPlan.length).toBeGreaterThan(3)
+    expect(await ground('none')).toBe(0)
+    await expect(async () => { await settled(page); expect(await ground()).toBeGreaterThan(3) }).toPass({ timeout: 20_000 })
+    expect(await ground('all')).toBeGreaterThan(3)
     // `settled` would ask for the very frame this is about.
-    await expect.poll(async () => (await names(page)).onPlan, { timeout: 6000 }).toEqual([])
+    await expect.poll(() => ground(), { timeout: 10_000 }).toBe(0)
   })
 })
