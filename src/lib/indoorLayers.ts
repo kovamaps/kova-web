@@ -142,13 +142,13 @@ export const VARIANTS: { id: string; kind: IndoorKind; key: 'type' | 'name'; is:
   { id: 'coffee', kind: 'food', key: 'type', is: ['coffee', 'cafe,_coffee,_tea'], glyph: 'M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.9 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM2 21h18v-2H2v2z' },
   { id: 'books', kind: 'shop', key: 'type', is: ['cards_gifts_and_books', 'news_dealers_and_newsstands', 'books', 'bookstores'], glyph: 'M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z' },
 ]
-const BADGE_COLOR: Record<IndoorKind, string> = {
+export const BADGE_COLOR: Record<IndoorKind, string> = {
   food: DIRECTORY_COLOR.food, shop: DIRECTORY_COLOR.shops, lounge: DIRECTORY_COLOR.lounges, security: DIRECTORY_COLOR.security, checkin: DIRECTORY_COLOR.checkin, baggage: DIRECTORY_COLOR.baggage,
   rail: DIRECTORY_COLOR.transit, bus: DIRECTORY_COLOR.transit, taxi: DIRECTORY_COLOR.ground, restroom: DIRECTORY_COLOR.restrooms, info: DIRECTORY_COLOR.info, parking: DIRECTORY_COLOR.parking,
   money: DIRECTORY_COLOR.info, elevator: DIRECTORY_COLOR.other, stairs: DIRECTORY_COLOR.other, lodging: DIRECTORY_COLOR.services, medical: DIRECTORY_COLOR.services, pets: DIRECTORY_COLOR.services, service: DIRECTORY_COLOR.services,
 }
-const badgeId = (b: string) => `kova-badge-${b}`
-const GATE_PLATE = 'kova-gate-plate'
+export const badgeId = (b: string) => `kova-badge-${b}`
+export const GATE_PLATE = 'kova-gate-plate'
 const KINDS = Object.keys(GLYPH) as IndoorKind[]
 const badge = ['case', ...VARIANTS.flatMap((v) => [['all', isOne(v.key, v.is), ['==', kindOf, v.kind]], badgeId(v.id)]), perKind(Object.fromEntries(KINDS.filter((k) => k !== 'service').map((k) => [k, badgeId(k)])), badgeId('service'))] as unknown as Exp
 const kindColor: Exp = perKind(Object.fromEntries(KINDS.filter((k) => BADGE_COLOR[k] !== BADGE_COLOR.service).map((k) => [k, BADGE_COLOR[k]])), BADGE_COLOR.service)
@@ -167,7 +167,7 @@ function draw(width: number, height: number, paint: (c: CanvasRenderingContext2D
 // Drawn once a page; the map keeps its own copy per style.
 let images: { id: string; data: ImageData }[] | null = null
 
-function addImages(map: MapboxMap) {
+export function addImages(map: MapboxMap) {
   images ??= [...KINDS.map((k) => ({ id: k as string, kind: k, glyph: GLYPH[k] })), ...VARIANTS].flatMap(({ id, kind, glyph }) => {
     const data = draw(24, 24, (c) => {
       c.beginPath()

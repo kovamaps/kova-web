@@ -1,0 +1,80 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+
+test.describe.configure({ mode: 'parallel' })
+
+// The camera, transit and venue layers on the real map. Their data is our own published files, except
+// Mapbox's tiles, as in the other map tests.
+
+type Hook = { jumpTo(o: object): void; once(e: string, f: () => void): void; triggerRepaint(): void; getLayer(id: string): unknown; project(c: number[]): { x: number; y: number }; queryRenderedFeatures(o: object): { geometry: { type: string; coordinates: number[] }; properties: Record<string, unknown> }[]; getContainer(): HTMLElement }
+declare global { interface Window { testMap?: Hook } }
+
+/** The app's map, found through React, moved to a place. */
+async function openAt(page: Page, center: [number, number], zoom: number) {
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map cannot render')
+  await page.waitForFunction(() => {
+    const root = document.getElementById('root')!
+    type Fiber = { memoizedProps?: { map?: Hook }; child?: Fiber; sibling?: Fiber }
+    const find = (f?: Fiber): Hook | undefined => { for (; f; f = f.sibling) { const m = f.memoizedProps?.map; if (m?.jumpTo) return m; const x = find(f.child); if (x) return x } }
+    window.testMap = find((root as unknown as Record<string, Fiber>)[Object.keys(root).find((k) => k.startsWith('__reactContainer'))!])
+    return !!window.testMap
+  }, undefined, { timeout: 30_000 })
+  await page.evaluate(([c, z]) => window.testMap!.jumpTo({ center: c, zoom: z }), [center, zoom] as const)
+}
+/** Where a layer has drawn something containing `text`, clear of the controls; null until it has. */
+const spot = (page: Page, layer: string, text = '') => page.evaluate(([l, t]) => {
+  const m = window.testMap!
+  if (!m.getLayer(l)) return null
+  const { clientWidth: w, clientHeight: h } = m.getContainer()
+  const at = m.queryRenderedFeatures({ layers: [l] }).filter((f) => f.geometry.type === 'Point' && JSON.stringify(f.properties).includes(t)).map((f) => m.project(f.geometry.coordinates)).filter((p) => p.x > 60 && p.x < w - 120 && p.y > 220 && p.y < h - 120)[0]
+  return at ? { x: at.x, y: at.y } : null
+}, [layer, text])
+async function tap(page: Page, layer: string, text = '') {
+  await expect.poll(() => spot(page, layer, text), { timeout: 30_000 }).not.toBeNull()
+  const p = (await spot(page, layer, text))!
+  await page.mouse.click(p.x, p.y)
+}
+
+test('a speed camera on the map says what it is, and the layer turns off', async ({ page }) => {
+  await openAt(page, [-73.8526, 40.7368], 15)
+  await tap(page, 'kova-map-camera-pins', 'fixedRadar')
+  const card = page.getByRole('group', { name: /radar|speed/i })
+  await expect(card).toContainText('Speed Camera')
+  await expect(card).toContainText('35')
+  await expect(card).toContainText('Faces east')
+  await expect(card).toContainText('OpenStreetMap contributors')
+  await page.getByRole('button', { name: /layers/i }).first().click()
+  await page.getByRole('button', { name: 'Cameras' }).click()
+  await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
+})
+
+test('the Transit layer names a station\'s lines, and is remembered', async ({ page }) => {
+  await openAt(page, [-73.9874, 40.7553], 15)
+  await page.getByRole('button', { name: /layers/i }).first().click()
+  await page.getByRole('button', { name: 'Transit', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await tap(page, 'kova-city-badges', 'Times Sq-42 St')
+  const card = page.getByRole('group', { name: 'Times Sq-42 St station' })
+  for (const line of ['1', '7', 'N']) await expect(card.getByText(line, { exact: true })).toBeVisible()
+  await openAt(page, [-0.1246, 51.508], 14)
+  await expect.poll(() => spot(page, 'kova-city-beads'), { timeout: 30_000 }).not.toBeNull()
+})
+
+test('Grand Central has its floors, and a station abroad has too', async ({ page }) => {
+  await openAt(page, [-73.9772, 40.7527], 17.3)
+  await page.locator('.floor-button').click({ timeout: 30_000 })
+  await page.getByRole('option', { name: /^Floor B1/ }).or(page.getByRole('button', { name: /^Floor B1/ })).or(page.getByRole('radio', { name: /^Floor B1/ })).first().click()
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /B1.*Grand Central|Close/)
+  await page.evaluate(() => window.testMap!.jumpTo({ center: [13.3694, 52.5251], zoom: 17 }))
+  await expect(page.getByRole('button', { name: 'Browse Berlin Hbf' })).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => spot(page, 'indoor-poi-labels'), { timeout: 30_000 }).not.toBeNull()
+})
+
+test('every floor of Newark Terminal C is named one way', async ({ page }) => {
+  await openAt(page, [-74.1775, 40.6955], 16.6)
+  await page.locator('.floor-button').click({ timeout: 30_000 })
+  const list = page.locator('[aria-label^="Floor L"]')
+  await expect.poll(async () => (await list.allTextContents()).map((t) => t.trim()), { timeout: 15_000 }).toEqual(['L4', 'L3', 'L2M', 'L2', 'L1'])
+})

@@ -1,0 +1,47 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { TILE_DEG, decodeCameras, encodeCamera, facing, limitLabel, tileKey, tilesIn, type CameraIndex, type MapCamera } from './cameraTiles'
+
+const camera = (over: Partial<MapCamera> = {}): MapCamera => ({ id: '', lat: 40.7128, lon: -74.006, kind: 'fixedRadar', headings: [], source: 'OpenStreetMap', ...over })
+
+describe('camera files', () => {
+  it('keep what a pin shows', () => {
+    const cams = [camera({ maxSpeedKph: 40, mph: true, headings: [180], name: 'Canal St' }), camera({ maxSpeedKph: 50 }), camera({ kind: 'redLight', source: 'City of Chicago' })]
+    const back = decodeCameras({ cameras: cams.map(encodeCamera) })
+    expect(back.map(limitLabel)).toEqual(['25 mph', '50 km/h', undefined])
+    expect(back[0]).toMatchObject({ lat: 40.7128, lon: -74.006, kind: 'fixedRadar', headings: [180], name: 'Canal St', source: 'OpenStreetMap' })
+    expect(back[2]).toMatchObject({ kind: 'redLight', headings: [], source: 'City of Chicago' })
+    expect(back[2].name).toBeUndefined()
+  })
+  it('leave out rows that are not cameras', () => {
+    expect(decodeCameras(null)).toEqual([])
+    expect(decodeCameras({ cameras: [null, [1, 2], [91e5, 0, 0, 0, -1], [0, 0, 99, 0, -1], ['a', 0, 0, 0, -1]] })).toEqual([])
+  })
+  it('are found by the view, across the date line too, and not for a continent', () => {
+    expect(tilesIn({ south: 40.6, west: -74.1, north: 40.8, east: -73.9 })).toEqual([tileKey(40.7, -74)])
+    expect(tilesIn({ south: 1, west: 179, north: 2, east: 181 })).toEqual(['0_35', '0_-36'])
+    expect(tilesIn({ south: 20, west: -130, north: 50, east: -60 })).toEqual([])
+  })
+  it('says which way one faces', () => {
+    expect([0, 44, 180, 359].map(facing)).toEqual(['Faces north', 'Faces northeast', 'Faces south', 'Faces north'])
+  })
+})
+
+describe('the published snapshot', () => {
+  const dir = 'public/cameras'
+  const index = JSON.parse(readFileSync(`${dir}/index.json`, 'utf8')) as CameraIndex
+  const cameras = Object.keys(index.tiles).flatMap((k) => { const list = decodeCameras(JSON.parse(readFileSync(`${dir}/${k}.json`, 'utf8'))); expect(list.length, k).toBe(index.tiles[k]); return list.map((c) => ({ ...c, k })) })
+  it('has every file its index names, each camera in its own', () => {
+    expect(readdirSync(dir)).toHaveLength(Object.keys(index.tiles).length + 1)
+    expect(cameras.filter((c) => tileKey(c.lat, c.lon) !== c.k)).toEqual([])
+    expect(TILE_DEG).toBe(5)
+    expect(cameras.length).toBeGreaterThan(50_000)
+  })
+  it('covers New York and has none where the law forbids it', () => {
+    const near = (lat: number, lon: number, deg: number) => cameras.filter((c) => Math.abs(c.lat - lat) < deg && Math.abs(c.lon - lon) < deg).length
+    expect(near(40.72, -73.95, 0.2)).toBeGreaterThan(40)
+    // Paris, Berlin, Zürich, Vienna, Brussels, Istanbul.
+    expect([[48.86, 2.35], [52.52, 13.4], [47.37, 8.54], [48.2, 16.37], [50.85, 4.35], [41.01, 28.98]].map(([a, b]) => near(a, b, 0.2))).toEqual([0, 0, 0, 0, 0, 0])
+    expect(existsSync(`${dir}/8_-15.json`)).toBe(true)
+  })
+})

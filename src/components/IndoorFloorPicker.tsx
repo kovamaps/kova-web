@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { levelText } from '../lib/airportSigns'
 import { Icon } from './Icon'
 
 export interface FloorChoice {
@@ -107,7 +108,7 @@ export function IndoorFloorPicker({ floors, selected, building, buildingId, onPi
       }}
     >
       <div className="floor-banner glass" role="status">
-        <strong>Level {current?.label ?? '–'}{current?.purpose ? ` · ${current.purpose}` : ''}</strong>
+        <strong>{levelText(current?.label ?? '–')}{current?.purpose ? ` · ${current.purpose}` : ''}</strong>
         <span>{building}</span>
       </div>
       <button type="button" className="floor-close glass" onClick={close} aria-label="Close floors"><Icon name="close" size={18} /></button>

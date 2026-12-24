@@ -1,0 +1,77 @@
+// @ts-expect-error Mapbox ships the validator without types
+import { validate } from 'mapbox-gl/dist/style-spec/index.cjs'
+import type { Map as MapboxMap } from 'mapbox-gl'
+import { existsSync, readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { toFeatures } from './indoor'
+import { STATION_LAYERS, STATION_SRC, installStation } from './stationLayers'
+import { isPlan, onLevel, openingLevel, planOf } from './venuePlan'
+import type { Venue } from './venues'
+import { withWorld, type WorldVenue } from './worldVenues'
+
+const venue: Venue = { name: 'Hall', shortName: 'Hall', latitude: 40, longitude: -74, radius: 200, kind: 'station' }
+type El = Parameters<typeof toFeatures>[0][number]
+let id = 1
+const shop = (level: string, dLat = 0, tags = {}): El => ({ type: 'node', id: id++, lat: 40 + dLat, lon: -74, tags: { shop: 'clothes', name: `Shop ${id}`, level, ...tags } })
+const rect = (d: number, tags: Record<string, string>): El => ({ type: 'way', id: id++, tags, geometry: [[-d, -d], [d, -d], [d, d], [-d, d], [-d, -d]].map(([x, y]) => ({ lat: 40 + y, lon: -74 + x })) })
+const many = (n: number, level: string, dLat = 0) => Array.from({ length: n }, () => shop(level, dLat))
+const labels = (els: El[]) => { const p = planOf(toFeatures(els), venue); return p.levels.map(p.nameOf) }
+
+describe('a venue\'s floors', () => {
+  it('are its own, not the block\'s', () => { expect(labels([...many(4, '0'), ...many(4, '-1'), ...many(9, '47', 0.01)])).toEqual(['G', 'B1']) })
+  it('leave out stray tags and the office upstairs, but not a thin floor between two', () => {
+    expect(labels([...many(5, '0'), ...many(1, '-1'), ...many(5, '-2'), ...many(1, '34')])).toEqual(['G', 'B1', 'B2'])
+  })
+  it('take in ramps and landings, but keep a signed half floor', () => {
+    expect(labels([...many(5, '0'), ...many(5, '-0.5'), ...many(5, '0.7'), ...many(5, '1')])).toEqual(['1', 'G'])
+    expect(labels([...many(4, '3'), ...Array.from({ length: 4 }, () => shop('3.5', 0, { 'level:ref': '3A' })), ...many(4, '4')])).toEqual(['4', '3A', '3'])
+  })
+  it('go by words only when every floor has one', () => {
+    const signed = (l: string, ref: string) => Array.from({ length: 3 }, () => shop(l, 0, { 'level:ref': ref }))
+    expect(labels([...signed('0', 'EG'), ...signed('-1', 'UG')])).toEqual(['EG', 'UG'])
+    expect(labels([...signed('0', 'EG'), ...many(3, '-1')])).toEqual(['G', 'B1'])
+  })
+  it('open at the street, or on the nearest floor that is mapped', () => {
+    expect(openingLevel(planOf(toFeatures([...many(15, '0'), ...many(15, '-1')]), venue))).toBe(0)
+    expect(openingLevel(planOf(toFeatures([...many(4, '0'), ...many(15, '-1')]), venue))).toBe(-1)
+  })
+})
+
+describe('what is drawn', () => {
+  it('leaves out shops across the street once the walls are known', () => {
+    const plan = planOf(toFeatures([rect(0.0005, { building: 'train_station' }), ...many(5, '0'), ...many(3, '0', 0.0012)]), venue)
+    expect(onLevel(plan, 0).filter((f) => f.geometry.type === 'Point' && !f.properties?.label)).toHaveLength(5)
+  })
+  it('keeps the walls on every floor, and needs more than a few shops to be a plan', () => {
+    const plan = planOf(toFeatures([rect(0.0005, { building: 'train_station' }), ...many(5, '0'), ...many(14, '-1')]), venue)
+    expect(onLevel(plan, 0).some((f) => f.properties?.kind === 'footprint')).toBe(true)
+    expect([isPlan(onLevel(plan, 0)), isPlan(onLevel(plan, -1))]).toEqual([false, true])
+  })
+  it('reads a platform\'s tracks', () => {
+    expect(toFeatures([rect(0.0001, { indoor: 'area', ref: '32;33', level: '0' })])[0].properties!.name).toBe('32 · 33')
+  })
+  it.each([true, false])('is made of valid layers (dark %s)', (dark) => {
+    const layers = new Map<string, object>(), sources = new Map<string, unknown>()
+    const map = { getStyle: () => ({ imports: [{}] }), hasImage: () => true, addImage() {}, getLayer: (i: string) => layers.get(i), removeLayer: (i: string) => layers.delete(i), getSource: (i: string) => sources.get(i), addSource: (i: string, s: unknown) => sources.set(i, s), addLayer: (l: { id: string }) => layers.set(l.id, l) }
+    globalThis.document ??= { createElement: () => ({ getContext: () => null }) } as unknown as Document
+    installStation(map as unknown as MapboxMap, dark)
+    installStation(map as unknown as MapboxMap, dark)
+    expect([...layers.keys()]).toEqual(STATION_LAYERS)
+    expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [STATION_SRC]: sources.get(STATION_SRC) }, layers: [...layers.values()].map((l) => ({ ...l, slot: undefined })).map(({ slot: _, ...l }) => l) }).map((e: { message: string }) => e.message)).toEqual([])
+  })
+})
+
+describe('the published venues', () => {
+  const { venues } = JSON.parse(readFileSync('public/venues/index.json', 'utf8')) as { venues: WorldVenue[] }
+  it.each(venues.map((v) => [v.id, v] as const))('%s opens on a plan', (vid, v) => {
+    expect(existsSync(`public/venues/${vid}.json`)).toBe(true)
+    const plan = planOf(toFeatures(JSON.parse(readFileSync(`public/venues/${vid}.json`, 'utf8')).elements), v)
+    expect(isPlan(onLevel(plan, openingLevel(plan)))).toBe(true)
+    expect(new Set(plan.levels.map(plan.nameOf)).size).toBe(plan.levels.length)
+  })
+  it('give way to Tower\'s own', () => {
+    const w = { ...venue, id: 'hall', shortName: 'World Hall' }
+    expect(withWorld([venue], [w])).toEqual([venue])
+    expect(withWorld([], [w])).toEqual([w])
+  })
+})

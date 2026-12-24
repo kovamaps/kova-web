@@ -1,0 +1,42 @@
+berlin-hbf|Berlin Hauptbahnhof|Berlin Hbf|52.5251|13.3694|260|station
+munich-hbf|München Hauptbahnhof|München Hbf|48.1405|11.5580|320|station
+frankfurt-hbf|Frankfurt (Main) Hauptbahnhof|Frankfurt Hbf|50.1070|8.6630|330|station
+hamburg-hbf|Hamburg Hauptbahnhof|Hamburg Hbf|53.5528|10.0067|230|station
+koeln-hbf|Köln Hauptbahnhof|Köln Hbf|50.9430|6.9589|230|station
+zurich-hb|Zürich Hauptbahnhof|Zürich HB|47.3782|8.5392|350|station
+wien-hbf|Wien Hauptbahnhof|Wien Hbf|48.1853|16.3761|300|station
+gare-du-nord|Gare du Nord|Gare du Nord|48.8809|2.3553|280|station
+gare-de-lyon|Gare de Lyon|Gare de Lyon|48.8443|2.3739|300|station
+chatelet|Châtelet–Les Halles|Les Halles|48.8620|2.3465|260|station
+kings-cross|London King's Cross|King's Cross|51.5312|-0.1235|200|station
+st-pancras|London St Pancras International|St Pancras|51.5316|-0.1266|230|station
+waterloo|London Waterloo|Waterloo|51.5033|-0.1130|250|station
+liverpool-street|London Liverpool Street|Liverpool Street|51.5185|-0.0815|220|station
+westfield-london|Westfield London|Westfield London|51.5075|-0.2215|330|mall
+westfield-stratford|Westfield Stratford City|Westfield Stratford|51.5433|-0.0065|350|mall
+canary-wharf|Canary Wharf|Canary Wharf|51.5045|-0.0195|300|mall
+amsterdam-centraal|Amsterdam Centraal|Amsterdam CS|52.3789|4.9003|230|station
+utrecht-centraal|Utrecht Centraal|Utrecht CS|52.0894|5.1100|300|station
+milano-centrale|Milano Centrale|Milano Centrale|45.4862|9.2045|260|station
+roma-termini|Roma Termini|Roma Termini|41.9010|12.5020|330|station
+tokyo-station|Tokyo Station|Tokyo Station|35.6812|139.7671|280|station
+shinjuku|Shinjuku Station|Shinjuku|35.6900|139.7003|300|station
+osaka-station|Osaka Station|Osaka Station|34.7025|135.4959|280|station
+toronto-union|Toronto Union Station|Union Station|43.6453|-79.3806|230|station
+eaton-centre|CF Toronto Eaton Centre|Eaton Centre|43.6544|-79.3807|260|mall
+chicago-union|Chicago Union Station|Chicago Union|41.8787|-87.6403|180|station
+la-union|Los Angeles Union Station|LA Union Station|34.0561|-118.2347|220|station
+boston-south|Boston South Station|South Station|42.3519|-71.0552|180|station
+philly-30th|William H. Gray III 30th Street Station|30th Street|39.9557|-75.1820|180|station
+dubai-mall|The Dubai Mall|Dubai Mall|25.1972|55.2795|480|mall
+mall-of-berlin|Mall of Berlin|Mall of Berlin|52.5104|13.3810|200|mall
+west-edmonton|West Edmonton Mall|West Edmonton Mall|53.5225|-113.6242|480|mall
+marina-bay-sands|The Shoppes at Marina Bay Sands|Marina Bay Sands|1.2838|103.8591|300|mall
+ion-orchard|ION Orchard|ION Orchard|1.3040|103.8318|140|mall
+allianz-arena|Allianz Arena|Allianz Arena|48.2188|11.6247|180|other
+wembley|Wembley Stadium|Wembley|51.5560|-0.2796|190|other
+yankee-stadium|Yankee Stadium|Yankee Stadium|40.8296|-73.9262|170|other
+metlife-stadium|MetLife Stadium|MetLife Stadium|40.8135|-74.0745|210|other
+barclays-center|Barclays Center|Barclays Center|40.6826|-73.9754|130|other
+sofi-stadium|SoFi Stadium|SoFi Stadium|33.9535|-118.3392|230|other
+camp-nou|Camp Nou|Camp Nou|41.3809|2.1228|200|other

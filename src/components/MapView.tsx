@@ -6,6 +6,7 @@ import { syncStreetPlaceLabels } from '../lib/venuePlaces'
 import { clearOfCard, initialCamera, rememberCamera } from '../lib/camera'
 import { addBelowLabels, configFor, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
 import { indoorPlaceAt } from '../lib/indoorLayers'
+import { handleOwnTap, ownTapAt } from '../lib/ownTaps'
 import { LOOK_INSIDE_ZOOM, lookInsideAt } from '../lib/lookInside'
 import { browserMapBudget } from '../lib/performance'
 import { config } from '../lib/config'
@@ -202,6 +203,9 @@ export function MapView(p: Props) {
     map.on('click', (e) => {
       const alt = map.queryRenderedFeatures(e.point, { layers: ['alt-line'] })
       if (alt.length && props.current.onSelectRoute) return props.current.onSelectRoute(alt[0].properties!.index as number)
+      const pin: [[number, number], [number, number]] = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]]
+      // A camera or a station of ours answers for itself.
+      if (handleOwnTap(map, pin)) return
       // A place on an airport's floor plan, unnamed restrooms and lifts included, before the basemap's.
       const near: [[number, number], [number, number]] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]
       const indoor = indoorPlaceAt(map, near)
@@ -227,7 +231,7 @@ export function MapView(p: Props) {
         if (!hoverPoint || map.isMoving() || !map.isStyleLoaded()) return
         if (!map.getStyle()) return
         const box: [[number, number], [number, number]] = [[hoverPoint.x - 2, hoverPoint.y - 2], [hoverPoint.x + 2, hoverPoint.y + 2]]
-        const hit = !!indoorPlaceAt(map, box) || !!lookInsideAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
+        const hit = ownTapAt(map, box) || !!indoorPlaceAt(map, box) || !!lookInsideAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
         map.getCanvas().style.cursor = hit ? 'pointer' : ''
       })
     }

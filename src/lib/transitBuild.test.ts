@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { buildTransit, colourOf, parseMTA, simplify, type RouteElement } from './transitBuild'
+import { decodePolyline } from './polyline'
+
+const box = { south: 40, west: -74, north: 41, east: -73 }
+const city = { id: 'x', name: 'X', box, osmBase: '2026-12-24T00:00:00Z' }
+let id = 1
+const track = (lat: number, from = -73.6, to = -73.5): RouteElement => ({ type: 'way', id: id++, geometry: [{ lat, lon: from }, { lat, lon: to }] })
+const stop = (name: string, lat: number, lon: number): RouteElement => ({ type: 'node', id: id++, lat, lon, tags: { name } })
+const route = (tags: Record<string, string>, ways: RouteElement[], stops: RouteElement[] = []): RouteElement =>
+  ({ type: 'relation', id: id++, tags: { type: 'route', ...tags }, members: [...ways.map((w) => ({ type: 'way', ref: w.id, role: '' })), ...stops.map((s) => ({ type: 'node', ref: s.id, role: 'stop' }))] }) as RouteElement
+
+describe('a city\'s lines', () => {
+  it('two directions and an express of one colour are one line, with every service on it', () => {
+    const out = track(40.5), back = track(40.5001)
+    const c = buildTransit([out, back, route({ route: 'subway', ref: 'A', colour: '#0062CF' }, [out]), route({ route: 'subway', ref: 'A', colour: '#0062CF' }, [back]), route({ route: 'subway', ref: '<C>', colour: '#0062CF' }, [out])], city)
+    expect(c.lines).toHaveLength(1)
+    expect(c.lines[0]).toMatchObject({ colour: '#0062cf', refs: ['A', 'C'], rank: 0, of: 1 })
+  })
+  it('two colours on one corridor run side by side, both drawn the same way', () => {
+    const a = track(40.5), b = track(40.5001, -73.5, -73.6)
+    const { lines } = buildTransit([a, b, route({ route: 'subway', ref: 'B', colour: 'orange' }, [a]), route({ route: 'subway', ref: 'N', colour: 'yellow' }, [b])], city)
+    expect(lines.map((l) => [l.rank, l.of]).sort()).toEqual([[0, 2], [1, 2]])
+    const east = lines.map((l) => { const p = decodePolyline(l.path); return p[p.length - 1][0] > p[0][0] })
+    expect(east[0]).toBe(east[1])
+  })
+  it('a variant with no colour takes its line\'s', () => {
+    const a = track(40.5)
+    expect(buildTransit([a, route({ route: 'subway', ref: 'C' }, [a]), route({ route: 'subway', ref: 'C', colour: '#00aa55' }, [a])], city).lines.map((l) => l.colour)).toEqual(['#00aa55'])
+  })
+  it('intercity trains are not a city\'s transit', () => {
+    const a = track(40.5)
+    expect(buildTransit([a, route({ route: 'train', network: 'Amtrak', ref: 'NER' }, [a])], city).lines).toEqual([])
+  })
+  it('stops of one name close together are one station', () => {
+    const a = track(40.5), s = [stop('Main Street', 40.5, -73.55), stop('Main St', 40.5005, -73.55), stop('Main St', 40.6, -73.55)]
+    const c = buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city)
+    expect(c.stations.map((x) => x.lines.length)).toEqual([1, 1])
+  })
+  it('the MTA\'s daytime list stands over the routes\' night stops', () => {
+    const a = track(40.5), s = stop('23rd Street', 40.5, -73.55)
+    const official = parseMTA([{ stop_name: '23 St', daytime_routes: '6', complex_id: '1', gtfs_latitude: '40.5', gtfs_longitude: '-73.55' }, { stop_name: 'Nowhere' }])
+    const c = buildTransit([a, s, route({ route: 'subway', network: 'NYC Subway', ref: '4', colour: 'green' }, [a], [s])], city, official)
+    expect(c.stations).toMatchObject([{ name: '23 St', lines: [['6', '#009952']] }])
+  })
+})
+
+it('reads colours as mappers write them', () => {
+  expect(['#ABC', '#0062CF', 'Red', '', 'rainbow', undefined].map(colourOf)).toEqual(['#aabbcc', '#0062cf', '#e0342c', null, null, null])
+})
+it('simplifies to within the tolerance, keeping the ends', () => {
+  expect(simplify([[0, 0], [5, 1], [10, 0], [10, 50]], 4)).toEqual([[0, 0], [10, 0], [10, 50]])
+})

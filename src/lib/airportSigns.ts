@@ -1,20 +1,56 @@
-// What the signs in a terminal call its floors, where Mapbox's tiles say something else and
-// OpenStreetMap has no `level:ref`: as Apple Maps' floor button has them (December 2026). Only floors
-// seen there are listed; the others keep the tiles' names.
+// What a terminal's floors are called. Mapbox's tiles name each floor on its own, so one building can
+// list "4, 3, M, 2, 1" and its basement "-1". Here a whole building is read together and named one way.
+
+/** Floors whose name in Apple Maps isn't the tiles' at all (seen there, December 2026). */
 const SIGNS: Record<string, Record<string, string>> = {
   'LGA Terminal B': { 2: 'AL' }, // arrivals and gates
-  'EWR Terminal C': { M: 'L2' }, // gates, between 2 and 3
+}
+/** Airports whose every terminal goes by "L1, L2". Newark's gates in B and C are on a mezzanine over
+ *  level 2, a floor of its own: "L2M", as Singapore signs one. */
+const PREFIX: Record<string, string> = { EWR: 'L' }
+
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined)
+
+/** The name for the floor the tiles call `name` in a building ("LGA Terminal B"), if it differs and
+ *  can be told without the building's other floors. */
+export function signedFloor(building: string | undefined, name: string): string | undefined {
+  if (!building) return undefined
+  const sign = own(own(SIGNS, building) ?? {}, name)
+  if (sign) return sign
+  const prefix = own(PREFIX, building.split(' ')[0])
+  return prefix && /^\d/.test(name) ? prefix + name : undefined
 }
 
-/** The sign for the floor the tiles call `name` in a building ("LGA Terminal B"), if it differs. */
-export const signedFloor = (building: string | undefined, name: string): string | undefined => {
-  const signs = building && Object.hasOwn(SIGNS, building) ? SIGNS[building] : undefined
-  return signs && Object.hasOwn(signs, name) ? signs[name] : undefined
+/** Every floor of a building by the name its button gets, from the tiles' names, lowest first:
+ *  - a bare "M" is the mezzanine over the floor below it: "2M";
+ *  - where some floors say "L2" and others "3", all say L;
+ *  - "-1" is "B1", except where the building has a floor 0, whose basements are signed "-1".
+ *  Names that would clash keep the tiles'. */
+export function floorLabels(building: string | undefined, names: string[]): Map<string, string> {
+  const zero = names.some((n) => /^L?0$/i.test(n))
+  const lettered = names.some((n) => /^L\d/.test(n)) && names.some((n) => /^\d+$/.test(n))
+  const out = new Map<string, string>()
+  names.forEach((name, i) => {
+    const plain = (n: string) => signedFloor(building, n) ?? (lettered && /^\d+$/.test(n) ? `L${n}` : n)
+    const below = names[i - 1], basement = /^L?-(\d+)$/.exec(name)
+    if (name === 'M' && below && /^L?\d+$/.test(below)) out.set(name, `${/^L/.test(plain(below)) ? 'L' : ''}${below.replace(/^L/, '')}M`)
+    else if (basement && !zero) out.set(name, `B${basement[1]}`)
+    else out.set(name, plain(name))
+  })
+  return new Set(out.values()).size === out.size ? out : new Map(names.map((n) => [n, n]))
 }
+
+/** "Level 2M" for the button's "L2M": the L is the word. */
+export const levelText = (label: string) => `Level ${label.replace(/^L(?=\d)/, '')}`
 
 /** A mapped place's signs with ours for its terminal: what `level:ref` says stands, unless that too
  *  is only the tiles' name for the floor. */
 export function withSigns(building: string, floors: number[] | undefined, signs: Record<string, string> | undefined): Record<string, string> | undefined {
-  const ours = (floors ?? []).flatMap((f) => { const sign = signedFloor(building, signs?.[f] ?? String(f)); return sign ? [[f, sign] as const] : [] })
+  const ours = (floors ?? []).flatMap((f) => {
+    const said = signs?.[f] ?? String(f), below = String(Math.floor(f))
+    // "M" on 2.5 is the mezzanine over 2, by the name floorLabels gives it.
+    const sign = said === 'M' && f > 1 && !Number.isInteger(f) ? `${signedFloor(building, below) ?? below}M` : signedFloor(building, said)
+    return sign ? [[f, sign] as const] : []
+  })
   return ours.length ? { ...signs, ...Object.fromEntries(ours) } : signs
 }

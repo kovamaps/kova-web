@@ -12,6 +12,7 @@ export const TINT: Record<CameraKind, string> = {
   tollGantry: '#5856d6',
   tollBooth: '#5856d6',
   trafficCamera: '#007aff',
+  enforcement: '#ff9500',
 }
 
 const SCALE = 2 // drawn at 2x for sharp edges on high-density screens
@@ -206,3 +207,48 @@ export function drawTrafficLight(): ImageData {
 
 export const SIGNAL_ICON = { light: 'kova-signal-light', stop: 'kova-signal-stop' } as const
 export const ICON_PIXEL_RATIO = SCALE
+
+// ---------- the browsing map's pins: a round badge like Apple Maps', drawn larger than it shows
+
+const PIN_RATIO = 3
+export const PIN_PIXEL_RATIO = PIN_RATIO
+/** Material Symbols shapes (Apache 2.0) on a 24-unit square. */
+const PIN_GLYPH: Partial<Record<CameraKind, string>> = {
+  fixedRadar: 'M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z',
+  redLight: 'M20 10h-3V8.86c1.72-.45 3-2 3-3.86h-3V4c0-.55-.45-1-1-1H8c-.55 0-1 .45-1 1v1H4c0 1.86 1.28 3.41 3 3.86V10H4c0 1.86 1.28 3.41 3 3.86V15H4c0 1.86 1.28 3.41 3 3.86V20c0 .55.45 1 1 1h8c.55 0 1-.45 1-1v-1.14c1.72-.45 3-2 3-3.86h-3v-1.14c1.72-.45 3-2 3-3.86zm-8 9c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2 0-1.11.89-2 2-2 1.1 0 2 .89 2 2 0 1.1-.89 2-2 2z',
+  averageSpeed: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.96 8.96 0 0 0 12 4a9 9 0 1 0 7.03 3.39zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z',
+  enforcement: 'M12 9.2a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+  trafficCamera: 'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z',
+}
+/** Deep enough for a white glyph by day, bright enough by night. */
+export const PIN_COLOR: Partial<Record<CameraKind, string>> = { fixedRadar: '#0a7aff', redLight: '#e0342c', averageSpeed: '#9a3fd1', enforcement: '#e07a00', trafficCamera: '#4d6472' }
+
+export const cameraPinId = (kind: CameraKind) => `kova-campin-${kind}`
+
+export function drawCameraPin(kind: CameraKind): ImageData {
+  const size = 28
+  const c = document.createElement('canvas')
+  c.width = c.height = size * PIN_RATIO
+  const g = c.getContext('2d')!
+  g.scale(PIN_RATIO, PIN_RATIO)
+  g.shadowColor = 'rgba(0,0,0,0.35)'
+  g.shadowBlur = 2 * PIN_RATIO
+  g.shadowOffsetY = PIN_RATIO * 0.6
+  g.fillStyle = '#ffffff'
+  g.beginPath()
+  g.arc(14, 13.5, 12, 0, Math.PI * 2)
+  g.fill()
+  g.shadowColor = 'transparent'
+  g.fillStyle = PIN_COLOR[kind] ?? TINT[kind]
+  g.beginPath()
+  g.arc(14, 13.5, 10.5, 0, Math.PI * 2)
+  g.fill()
+  const glyph = PIN_GLYPH[kind]
+  if (glyph) {
+    g.translate(7, 6.5)
+    g.scale(14 / 24, 14 / 24)
+    g.fillStyle = '#ffffff'
+    g.fill(new Path2D(glyph), 'evenodd')
+  }
+  return g.getImageData(0, 0, c.width, c.height)
+}

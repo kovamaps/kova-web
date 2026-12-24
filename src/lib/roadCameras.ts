@@ -13,7 +13,7 @@
 
 import { config } from './config'
 
-export type CameraKind = 'fixedRadar' | 'redLight' | 'averageSpeed' | 'tollGantry' | 'tollBooth' | 'trafficCamera'
+export type CameraKind = 'fixedRadar' | 'redLight' | 'averageSpeed' | 'tollGantry' | 'tollBooth' | 'trafficCamera' | 'enforcement'
 
 export interface RoadCamera {
   id: string
@@ -44,11 +44,13 @@ export const TITLES: Record<CameraKind, string> = {
   tollGantry: 'Toll Camera',
   tollBooth: 'Toll Plaza',
   trafficCamera: 'Traffic Camera',
+  // A stop sign, a bus lane, a height limit: its name says which.
+  enforcement: 'Enforcement Camera',
 }
 
 /** Typical spread and reach of each kind (OSM records neither), as on iPhone. */
-const BEAM: Record<CameraKind, number> = { fixedRadar: 40, redLight: 60, averageSpeed: 40, tollGantry: 360, tollBooth: 360, trafficCamera: 360 }
-export const RANGE_M: Record<CameraKind, number> = { fixedRadar: 100, redLight: 60, averageSpeed: 90, tollGantry: 60, tollBooth: 80, trafficCamera: 40 }
+const BEAM: Record<CameraKind, number> = { fixedRadar: 40, redLight: 60, averageSpeed: 40, tollGantry: 360, tollBooth: 360, trafficCamera: 360, enforcement: 60 }
+export const RANGE_M: Record<CameraKind, number> = { fixedRadar: 100, redLight: 60, averageSpeed: 90, tollGantry: 60, tollBooth: 80, trafficCamera: 40, enforcement: 60 }
 
 export const isToll = (k: CameraKind) => k === 'tollGantry' || k === 'tollBooth'
 /** A traffic webcam fines nobody; warning about one would teach drivers to tune warnings out. */
@@ -68,8 +70,12 @@ export function cameraKind(enforcement: string | undefined): CameraKind | null {
   switch (enforcement?.trim()) {
     case undefined:
     case 'maxspeed':
+    case 'speed':
+    case 'speed_camera':
       return 'fixedRadar'
     case 'traffic_signals':
+    case 'red_light_camera':
+    case 'red_light':
       return 'redLight'
     case 'average_speed':
       return 'averageSpeed'
@@ -147,7 +153,7 @@ export function covers(camera: RoadCamera, p: { lat: number; lon: number }, cour
 
 // ---------- parsing
 
-interface OverpassElement {
+export interface OverpassElement {
   type: string
   id: number
   lat?: number

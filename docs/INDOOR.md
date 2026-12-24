@@ -6,7 +6,8 @@ What a venue shows, by where its plan comes from:
 | --- | --- | --- |
 | JFK, LaGuardia, Newark | Mapbox indoor tiles (`mapbox.indoor-v3`) | The whole airport, from `public/indoor/<code>.json`, joined by the plan's labels |
 | Other airports | Mapbox indoor tiles | The plan's labels, gathered as their tiles load |
-| Stations and malls | Cells at `https://kovamaps.com/indoor/` (see [SUPABASE.md](SUPABASE.md)) | The cells' places |
+| Big stations, malls and stadiums abroad (`public/venues/index.json`) | A snapshot of OpenStreetMap in `public/venues/<id>.json` | The snapshot's places |
+| Stations and malls in Tower's `venues` | Cells at `https://kovamaps.com/indoor/` (see [SUPABASE.md](SUPABASE.md)) | The cells' places |
 | Everywhere else in `venues` | None | Places in the map's own tiles |
 
 The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
@@ -45,7 +46,34 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
   - Anything more, such as what fills the grey, has to come from our own plans (Tower's Floor Plan Studio).
 - If Mapbox's indoor tiles fail, no plan is drawn at these airports. Browse still works.
 
-- Mapbox's floors have Mapbox's names. Two gate levels go by what Apple Maps shows instead (`src/lib/airportSigns.ts`): LaGuardia Terminal B's 2 is "AL" and Newark Terminal C's M is "L2". A `level:ref` in OpenStreetMap still wins. The other floors of those terminals keep the tiles' names (Newark C lists 4, 3, L2, 2, 1), because Apple's names for them haven't been seen.
+## What floors are called
+
+`src/lib/airportSigns.ts` reads a whole building's floors together, so one building never mixes two styles:
+
+- A bare "M" is the mezzanine over the floor below it: "2M".
+- Where some floors say "L2" and others "3", all say L.
+- "-1" is "B1", except where the building has a floor 0 (Heathrow, Paris, Dubai), which sign their basements "-1".
+- Newark goes by L in every terminal: A is L1, L2, L3; B and C are L1, L2, L2M (gates), L3, L4. The M floor is one of its own between 2 and 3, so it can't be "L2" as well, as it was until December 24, 2026. "L2M" is our reading of the tiles, not a sign seen in the terminal.
+- LaGuardia Terminal B's 2 is "AL", seen in Apple Maps. A `level:ref` in OpenStreetMap still wins.
+- Two floors that would end up with one name keep the tiles' names. Denver's Jeppesen Terminal has a numbering slip in the tiles (5, 6, 5) that can't be told right from here.
+
+## Stations, malls and stadiums
+
+`src/lib/venuePlan.ts` makes a plan from the OpenStreetMap elements around a venue, `stationLayers.ts` draws it in the airports' colours and badges.
+
+- **Whose floors:** only what is within the venue's radius counts, so Penn Station doesn't offer the 34th floor of an office tower. Where the building's outline is mapped, shops across the street are left out.
+- **Which floors:** at least three things mapped on it, or lying between two that have. Ramps and landings on half floors join the floor nearest the street, unless a `level:ref` names them.
+- **Names:** `level:ref` as before; words ("EG", "3. UG") only when every floor has one, else G, 1, B1.
+- **It opens** on the street's floor, or the nearest one with at least six rooms or twelve named places.
+- **The base map** lies flat and hides its place names under such a plan, as at airports.
+
+**Rebuild the snapshot:** `scripts/world-venues.txt` lists the venues (`id|name|short name|lat|lon|radius|kind`). For each one's box, ask Overpass for this, save the answers as `hub0.json`, `hub1.json`… in one folder, then run `npx vite-node scripts/build-venue-plans.ts <folder> scripts/world-venues.txt`:
+
+```
+[out:json][timeout:120];(way[indoor](BOX);way[level][~"^(shop|amenity)$"~"."](BOX);way[highway=steps][level](BOX);node[level][~"^(shop|amenity)$"~"."](BOX);way[building~"^(train_station|transportation)$"](BOX);rel[building~"^(train_station|transportation)$"](BOX);rel[indoor](BOX);way[leisure=stadium](BOX);rel[leisure=stadium](BOX););out tags geom qt;
+```
+
+It prints each venue's floors and leaves out any whose opening floor isn't mapped well enough: the list has several stadiums, and none is yet.
 
 ## How it behaves
 

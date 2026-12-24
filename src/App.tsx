@@ -8,6 +8,7 @@ import { DirectionsPanel, type When } from './components/DirectionsPanel'
 import { Icon } from './components/Icon'
 import { SpeedLimitsLayer } from './components/SpeedLimitsLayer'
 import { RoadCamerasLayer, useRouteCameras } from './components/RoadCamerasLayer'
+import { CameraMapLayer } from './components/CameraMapLayer'
 import { TrafficCameraView } from './components/TrafficCameraView'
 import type { RoadCamera } from './lib/roadCameras'
 import { TransitLayer } from './components/TransitLayer'
@@ -74,6 +75,10 @@ function usePrefersDark() {
   return dark
 }
 
+/** Whether a map layer was left on, on this browser. */
+const layerOn = (name: string, fallback: boolean) => { try { const v = localStorage.getItem(`kova.layer.${name}`); return v === null ? fallback : v === '1' } catch { return fallback } }
+const keepLayer = (name: string, on: boolean) => { try { localStorage.setItem(`kova.layer.${name}`, on ? '1' : '0') } catch { /* optional */ } }
+
 /** Close enough to see a place; inside an airport, close enough for its floor plan. */
 const placeZoom = (place: Place) => (place.indoor || isIndoorAmenity(place) ? 18 : 16)
 
@@ -99,7 +104,8 @@ export default function App() {
   const [base, setBase] = useState<BaseMap>('default')
   const [traffic, setTraffic] = useState(false)
   const [speedLimits, setSpeedLimits] = useState(false)
-  const [transitMap, setTransitMap] = useState(false)
+  const [transitMap, setTransitMap] = useState(() => layerOn('transit', false))
+  const [cameraMap, setCameraMap] = useState(() => layerOn('cameras', true))
   const [showReports, setShowReports] = useState(true)
   const [reports, setReports] = useState<TrafficReport[]>([])
   const [camera, setCamera] = useState<{ bounds: Bounds; center: { latitude: number; longitude: number }; zoom: number } | null>(null)
@@ -459,8 +465,10 @@ export default function App() {
         onReady={setMapInstance}
       />
       {mapInstance && <TreeLayer map={mapInstance} enabled={treesOn && base !== 'satellite' && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
+      {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenPlace={(p) => openPlace(p, { fly: false })} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
+      {/* A drive marks its own cameras, and only those. */}
+      {mapInstance && <CameraMapLayer map={mapInstance} enabled={cameraMap && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <IndoorLayer map={mapInstance} rail={rail} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
@@ -600,7 +608,7 @@ export default function App() {
 
       {base !== 'satellite' && !isNarrow && camera && camera.zoom >= 14 && !!mapInstance?.getLayer('kova-unpaved-roads') && <div className="surface-key" title="Only roads explicitly tagged unpaved by the map provider are marked. Other surfaces may be unknown."><i />Mapped unpaved roads</div>}
       <div className="layers-wrap" style={{ left: (isNarrow ? 8 : leftInset + 16) }}>
-        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={setTransitMap} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
+        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
       </div>
 
       <div className="banners" style={{ left: isNarrow ? 8 : leftInset + 16 }}>

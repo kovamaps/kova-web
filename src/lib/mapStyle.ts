@@ -21,6 +21,9 @@ export function standardConfig(dark: boolean, satellite = false): Record<string,
 /** Maps with a floor plan showing, and whether it's the night one. */
 const planOver = new WeakMap<GLMap, { night: boolean }>()
 
+/** Maps whose Transit layer names the stations itself, with their lines. */
+const ownStations = new WeakSet<GLMap>()
+
 /** Around a night plan the roads are Apple's neutral grey with pale names, not gold, and the walkways
  *  that run through jet bridges and terminals aren't drawn. */
 export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1, showPedestrianRoads: false }
@@ -33,8 +36,22 @@ const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels
 export function configFor(map: GLMap, dark: boolean, satellite = false): Record<string, unknown> {
   const config = standardConfig(dark, satellite)
   const plan = planOver.get(map)
+  if (ownStations.has(map)) config.showTransitLabels = false
   if (!plan) return config
   return { ...config, showPointOfInterestLabels: false, showTransitLabels: false, ...(satellite ? {} : { show3dObjects: false, ...(plan.night && dark ? PLAN_ROADS : {}) }) }
+}
+
+function setBasemap(map: GLMap, key: string, value: unknown) {
+  try { if (value !== undefined && isStandard(map) && map.getConfigProperty('basemap', key) != null) map.setConfigProperty('basemap', key, value) } catch { /* style loading; style.load applies it */ }
+}
+
+/** The base map's own stations go while the Transit layer draws them with their lines. Remembered for
+ *  the next style load. */
+export function setOwnStations(map: GLMap, on: boolean) {
+  if (on === ownStations.has(map)) return
+  if (on) ownStations.add(map)
+  else ownStations.delete(map)
+  setBasemap(map, 'showTransitLabels', !on && !planOver.has(map))
 }
 
 /** Clears the base map for a floor plan, or puts it back. Remembered for the next style load. */
@@ -43,10 +60,8 @@ export function setPlanOver(map: GLMap, on: boolean, night = false) {
   if (on ? was?.night === night : !was) return
   if (on) planOver.set(map, { night })
   else planOver.delete(map)
-  const set = (key: string, value: unknown) => {
-    try { if (value !== undefined && isStandard(map) && map.getConfigProperty('basemap', key) != null) map.setConfigProperty('basemap', key, value) } catch { /* style loading; style.load applies it */ }
-  }
-  if (on !== !!was) for (const key of HIDDEN) set(key, !on)
+  const set = (key: string, value: unknown) => setBasemap(map, key, value)
+  if (on !== !!was) for (const key of HIDDEN) set(key, !on && !(key === 'showTransitLabels' && ownStations.has(map)))
   if ((on && night) !== !!was?.night) for (const key of Object.keys(PLAN_ROADS)) set(key, on && night ? PLAN_ROADS[key] : roadDefault(map, key))
 }
 

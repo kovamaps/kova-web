@@ -107,6 +107,7 @@ function kindFor(tags: Record<string, string>, closed: boolean): IndoorKind | nu
   if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation') return closed ? 'footprint' : null
   if (tags.aeroway === 'gate') return 'gate'
   if (tags.highway === 'steps') return 'stairs'
+  if (tags.highway === 'elevator') return closed ? 'amenity' : null
   if (tags.shop) return closed ? 'shop' : null
   if (tags.amenity) return closed ? 'amenity' : null
   switch (tags.indoor) {
@@ -129,6 +130,23 @@ function icon(tags: Record<string, string>, kind: IndoorKind): string | undefine
   if (tags.amenity) return AMENITY_ICON[tags.amenity] ?? '📍'
   return undefined
 }
+
+/** The badge a place wears on the plan (the airports' own, see indoorLayers.ts), or none: benches and
+ *  vending machines are left out, and a room with only a name shows just that. */
+const AMENITY_BADGE: Record<string, string> = {
+  toilets: 'restroom', restaurant: 'food', fast_food: 'food', food_court: 'food', ice_cream: 'food', cafe: 'coffee', bar: 'bar', pub: 'bar', biergarten: 'bar',
+  atm: 'money', bank: 'money', bureau_de_change: 'money', pharmacy: 'medical', clinic: 'medical', doctors: 'medical', dentist: 'medical', information: 'info', police: 'security',
+  lounge: 'lounge', waiting_area: 'lounge', waiting_room: 'lounge', ticket_validator: 'checkin', parking: 'parking', parking_entrance: 'parking', taxi: 'taxi', bus_station: 'bus', luggage_locker: 'baggage', car_rental: 'taxi',
+}
+const SHOP_BADGE: Record<string, string> = { coffee: 'coffee', bakery: 'coffee', pastry: 'coffee', confectionery: 'food', deli: 'food', alcohol: 'bar', wine: 'bar', books: 'books', newsagent: 'books', stationery: 'books', gift: 'books', ticket: 'checkin' }
+export function badgeOf(tags: Record<string, string>): string | undefined {
+  if (tags.highway === 'elevator') return 'elevator'
+  if (tags.shop) return tags.shop === 'vacant' ? undefined : Object.hasOwn(SHOP_BADGE, tags.shop) ? SHOP_BADGE[tags.shop] : 'shop'
+  return tags.amenity && Object.hasOwn(AMENITY_BADGE, tags.amenity) ? AMENITY_BADGE[tags.amenity] : undefined
+}
+
+/** A platform's `ref=32;33` is tracks 32 and 33. */
+const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter(Boolean).join(' · ')
 
 function ring(points: Point[]): [number, number][] {
   return points.map((p) => [p.lon, p.lat])
@@ -465,7 +483,7 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [el.lon!, el.lat!] },
-        properties: { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels: parseLevels(tags.level), signs: floorRefs(tags), point: true },
+        properties: { kind, name: tags.name ?? nameFromRef(tags.ref), icon: icon(tags, kind), badge: badgeOf(tags), levels: parseLevels(tags.level), signs: floorRefs(tags), point: true },
       })
       continue
     }
@@ -476,10 +494,10 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       const kind = kindFor(tags, closed)
       if (!kind) continue
       const levels = kind === 'footprint' ? [] : parseLevels(tags.level)
-      const props = { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels, signs: floorRefs(tags) }
+      const props = { kind, name: tags.name ?? nameFromRef(tags.ref), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags) }
       if (closed && kind !== 'wall' && kind !== 'stairs') {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(pts)] }, properties: props })
-        if (props.name || props.icon) {
+        if (props.name || props.badge) {
           const c = pts.reduce((a, p) => [a[0] + p.lon / pts.length, a[1] + p.lat / pts.length], [0, 0])
           push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { ...props, point: true, label: true } })
         }
@@ -506,12 +524,12 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
         })
         if (at >= 0) holes[at].push(inner)
       }
-      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
+      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), badge: badgeOf(tags), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
       outers.forEach((r, i) => {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(r), ...holes[i].map(ring)] }, properties: props })
       })
       // Named like a closed way is: one label, on the largest outline (Penn Station, Grand Central).
-      if (outers.length && (props.name || props.icon)) {
+      if (outers.length && (props.name || props.badge)) {
         const at = outers.reduce((a, _, i) => (areaOf(outers[i]) > areaOf(outers[a]) ? i : a), 0)
         push({ type: 'Feature', geometry: { type: 'Point', coordinates: labelPoint(outers[at], holes[at]) }, properties: { ...props, point: true, label: true } })
       }

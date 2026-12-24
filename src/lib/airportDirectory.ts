@@ -2,7 +2,7 @@
 // in and out, from OpenStreetMap (public/indoor/<code>.json, built by scripts/build-nyc-airports.ts),
 // merged with the labels Mapbox's floor plans carry. Matches the iPhone app's directory
 // (IndoorDirectoryListing, IndoorPOI.matches, IndoorViewModel.directoryRows).
-import { withSigns } from './airportSigns'
+import { levelText, withSigns } from './airportSigns'
 import { DIRECTORY_ORDER, DIRECTORY_TITLES, metresBetween, type DirectoryCategory } from './mapboxIndoor'
 
 export interface AirportPlace {
@@ -184,7 +184,7 @@ export interface PlanLabel {
 }
 
 export function floorsLabel(floors: number[] | undefined, signs: Record<string, string> = {}): string {
-  return floors?.length ? 'Level ' + floors.map((f) => signs[f] ?? (f < 0 ? `B${-f}` : String(f))).join(', ') : ''
+  return floors?.length ? levelText(floors.map((f) => signs[f] ?? (f < 0 ? `B${-f}` : String(f))).join(', ').replace(/, L(?=\d)/g, ', ')) : ''
 }
 
 /** Rows that are part of the airport, with no business to look up: the same ones as on the plan
@@ -272,7 +272,7 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
     // Not until the floor has loaded: another label may then fit better.
     if (label.floorId && label.floorName) {
       row.floorId = label.floorId
-      row.floorLabel = `Level ${label.floorName}`
+      row.floorLabel = levelText(label.floorName)
     }
   }
   for (const label of labels) {
@@ -284,7 +284,7 @@ export function airportRows(data: AirportData | null, labels: PlanLabel[]): Dire
     const row: DirectoryItem = {
       key: `plan:${label.name}|${label.floorId ?? ''}|${label.latitude.toFixed(5)},${label.longitude.toFixed(5)}`,
       name: label.category === 'gates' && /^\d+$/.test(label.name) ? `Gate ${label.name}` : label.name,
-      category: label.category, floorLabel: label.floorName ? `Level ${label.floorName}` : '',
+      category: label.category, floorLabel: label.floorName ? levelText(label.floorName) : '',
       latitude: label.latitude, longitude: label.longitude, floorId: label.floorId, facility: label.facility,
       terminal: (data && ownerOf(label, data.outlines)) || undefined,
     }
