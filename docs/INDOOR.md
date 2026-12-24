@@ -45,14 +45,14 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
   - Anything more, such as what fills the grey, has to come from our own plans (Tower's Floor Plan Studio).
 - If Mapbox's indoor tiles fail, no plan is drawn at these airports. Browse still works.
 
-- Mapbox's floors have Mapbox's names. Apple calls Newark Terminal C's floors "L2" and LaGuardia Terminal B's "AL"; the tiles say 1, 2, M, 3, 4 and 1, 2, 3, 3A, 4, and that is what the floor button shows. Neither Mapbox nor OpenStreetMap has Apple's names.
+- Mapbox's floors have Mapbox's names. Two gate levels go by what Apple Maps shows instead (`src/lib/airportSigns.ts`): LaGuardia Terminal B's 2 is "AL" and Newark Terminal C's M is "L2". A `level:ref` in OpenStreetMap still wins. The other floors of those terminals keep the tiles' names (Newark C lists 4, 3, L2, 2, 1), because Apple's names for them haven't been seen.
 
 ## How it behaves
 
 - **Colours:** the night palette (`PALETTE` in `indoorLayers.ts`) is sampled from Apple Maps' own JFK, LaGuardia and Newark, as in the iPhone app. While a night plan shows, the ground is navy and the map's roads are grey (`PLAN_ROADS` in `mapStyle.ts`); both go back after. Satellite keeps its own ground and roads.
 - **"Look Inside"** (`lookInside.ts`) names each building with a plan from zoom 14 until the plan has faded in. A tap goes to zoom 17. Car parks have none.
 
-- **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.8), services (17.2), each a dot a little sooner, and lifts, escalators and stairs (17.5).
+- **Zoom:** the plan fades in between zoom 15.6 and 16.4, and the 3D buildings over it lie flat. The floor button is there only while the plan can be seen. Gates and wayfinding come first, then shops (16.3), restrooms (16.6), services (17.2), each a dot a little sooner, and lifts, escalators and stairs (17.5).
 - **Floors:** changing a building's floor crossfades in 0.22 s, once the new floor's shapes are ready and at most 0.25 s after the tap. Terminals arriving with their tiles don't fade. Choosing one also moves the terminals it connects to (Mapbox's `connected_floor_ids`), and each keeps the last floor that reached it, so panning never changes a floor. With reduced motion there is no fade.
 - **Browse:** the terminal on screen comes first; search takes a terminal too ("coffee t4"). Choosing a row moves the camera, marks the place and switches to its floor, waiting up to 15 s for its building to load. The floor is the one the plan's label of that name is on, once it has loaded; OpenStreetMap's number stands in until then. Stopping the flight or opening something else gives the row up. A row in the list can still show OpenStreetMap's number until you have been near it (JFK Terminal 4's B31 is Level 2 there and floor 3 on the plan).
 - **Kinds:** a label's badge, zoom, directory group and whether Google is asked all come from `KIND_RULES` in `mapboxIndoor.ts`. The tiles' `class` alone doesn't say: check-in, lounges and baggage offices are all "travel".

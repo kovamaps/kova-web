@@ -111,6 +111,8 @@ export default function App() {
   const [fitTo, setFitTo] = useState<Bounds | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [mapInstance, setMapInstance] = useState<MapboxMap | null>(null)
+  /** The bottom of the right edge's column, where the compass and floor button go. */
+  const [rail, setRail] = useState<HTMLElement | null>(null)
   const [is3D, setIs3D] = useState(prefers3D)
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 760)
   const dark = usePrefersDark()
@@ -460,7 +462,7 @@ export default function App() {
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} rail={rail} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
       </MapBoundary>
 
@@ -578,18 +580,22 @@ export default function App() {
         <AccountButton user={user} syncState={syncState} syncOn={syncOn} />
       </div>
 
-      <div className="map-controls">
-        <button className={'ctrl ctrl-3d' + (is3D ? ' on' : '')} aria-pressed={is3D} onClick={() => {
-          const next = !is3D
-          setIs3D(next)
-          setPrefers3D(next)
-          mapInstance?.easeTo({ pitch: next ? 55 : 0, duration: 600 })
-        }} aria-label={is3D ? 'Show the map flat (2D)' : 'Show buildings in 3D'} title={is3D ? '2D map' : '3D map'}>{is3D ? '2D' : '3D'}</button>
-        <button className="ctrl" onClick={geo.locate} disabled={geo.busy} aria-label="Show your location" title="Show your location"><Icon name={geo.fix ? 'my_location' : 'location_searching'} /></button>
-        <div className="ctrl-group">
-          <button className="ctrl" onClick={() => mapInstance?.zoomIn()} aria-label="Zoom in"><Icon name="add" /></button>
-          <button className="ctrl" onClick={() => mapInstance?.zoomOut()} aria-label="Zoom out"><Icon name="remove" /></button>
+      {/* One column of glass at the right edge, as in Apple Maps; the compass and floors join it from IndoorLayer. */}
+      <div className="map-rail">
+        <div className="rail-controls">
+          <button className="ctrl glass" onClick={geo.locate} disabled={geo.busy} aria-label="Show your location" title="Show your location"><Icon name={geo.fix ? 'my_location' : 'location_searching'} size={20} /></button>
+          <div className="ctrl-group glass">
+            <button className="ctrl" onClick={() => mapInstance?.zoomIn()} aria-label="Zoom in" title="Zoom in"><Icon name="add" size={22} /></button>
+            <button className="ctrl" onClick={() => mapInstance?.zoomOut()} aria-label="Zoom out" title="Zoom out"><Icon name="remove" size={22} /></button>
+          </div>
+          <button className={'ctrl ctrl-3d glass' + (is3D ? ' on' : '')} aria-pressed={is3D} onClick={() => {
+            const next = !is3D
+            setIs3D(next)
+            setPrefers3D(next)
+            mapInstance?.easeTo({ pitch: next ? 55 : 0, duration: 600 })
+          }} aria-label={is3D ? 'Show the map flat (2D)' : 'Show buildings in 3D'} title={is3D ? '2D map' : '3D map'}>{is3D ? '2D' : '3D'}</button>
         </div>
+        <div className="rail-indoor" ref={setRail} />
       </div>
 
       {base !== 'satellite' && !isNarrow && camera && camera.zoom >= 14 && !!mapInstance?.getLayer('kova-unpaved-roads') && <div className="surface-key" title="Only roads explicitly tagged unpaved by the map provider are marked. Other surfaces may be unknown."><i />Mapped unpaved roads</div>}

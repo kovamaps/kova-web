@@ -12,6 +12,8 @@ export interface IndoorFloor {
   id: string
   /** What the floor button shows: "1", "4". */
   name: string
+  /** What the terminal's signs call it, where that differs (airportSigns). */
+  label?: string
   /** "Check-In Level", "Gates Level". */
   description: string
   structureIds: string[]
@@ -123,7 +125,7 @@ export const DIRECTORY_ORDER: DirectoryCategory[] = ['gates', 'food', 'shops', '
 export const DIRECTORY_COLOR: Record<DirectoryCategory, string> = {
   // Gates, food, shops, lounges, checkpoints, restrooms and information as sampled from Apple Maps.
   gates: '#cfa416', food: '#e06f17', shops: '#dda51c', lounges: '#e06f17', attractions: '#e0457b', checkin: '#4d80c7', security: '#8e2f4c', baggage: '#8c7359',
-  restrooms: '#9a6bd0', info: '#80858f', transit: '#3373f2', ground: '#1a9e99', parking: '#3d7adb', travel: '#3373f2', services: '#3a918f', other: '#80858f',
+  restrooms: '#8f63c6', info: '#80858f', transit: '#3373f2', ground: '#1a9e99', parking: '#3d7adb', travel: '#3373f2', services: '#3a918f', other: '#80858f',
 }
 /** Gate codes, on the mustard of `DIRECTORY_COLOR.gates`. */
 export const GATE_INK = '#3b310d'

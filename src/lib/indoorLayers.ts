@@ -6,14 +6,17 @@
 import type { ExpressionSpecification, LayerSpecification, Map as MapboxMap } from 'mapbox-gl'
 import { FLOOR_FADE_MS, PLAN_FADE, swapsFloor } from './airportFloors'
 import { DIRECTORY_COLOR, GATE_INK, INDOOR_SOURCE, INDOOR_TILESET, KIND_RULES, NOT_PLACES, PLACE_SHAPES, indoorName, isFacility, type IndoorFloor, type IndoorKind } from './mapboxIndoor'
-import { isStandard } from './mapStyle'
+import { isStandard, streetsSource } from './mapStyle'
 import type { Place } from './types'
 
 type Exp = ExpressionSpecification
 type SetName = 'a' | 'b'
 
 const APRON = 'kova-indoor-apron'
+const BUILDINGS = 'kova-indoor-buildings'
+const ROADS = 'kova-indoor-roads'
 const STRUCTURE = 'kova-indoor-structure'
+const EDGE = 'kova-indoor-edge'
 const plan = (set: SetName) => `kova-indoor-floorplan-${set}`
 const walls = (set: SetName) => `kova-indoor-walls-${set}`
 const GATES = 'kova-indoor-gates'
@@ -24,7 +27,7 @@ export const TIERS = [
   { id: 'connectors', minzoom: 17.5, dots: 17.5, named: false },
   { id: 'services', minzoom: 17.2, dots: 16.6, named: true },
   { id: 'shops', minzoom: 16.3, dots: 15.9, named: true },
-  { id: 'restrooms', minzoom: 16.8, dots: 16.2, named: false },
+  { id: 'restrooms', minzoom: 16.6, dots: 16.2, named: false },
   { id: 'wayfinding', minzoom: 15.9, dots: 15.9, named: true },
 ] as const
 type Tier = (typeof TIERS)[number]['id']
@@ -33,13 +36,16 @@ const dots = (t: Tier) => `kova-indoor-dots-${t}`
 
 /** Layers a tap opens a place from. */
 export const INDOOR_TAP_LAYERS = [GATES, ...TIERS.flatMap((t) => [places(t.id), dots(t.id)])]
-/** Bottom to top. The apron is only on Mapbox Standard, which has a place for it under the roads. */
-export const AIRPORT_LAYERS = [APRON, STRUCTURE, plan('a'), walls('a'), plan('b'), walls('b'), ...TIERS.map((t) => dots(t.id)), ...TIERS.map((t) => places(t.id)), GATES]
+/** What lies around the terminals at night, on Mapbox Standard only, and how each fades. */
+const GROUNDS = { [APRON]: 'fill-opacity', [BUILDINGS]: 'fill-opacity', [ROADS]: 'line-opacity' } as const
+/** Bottom to top. */
+export const AIRPORT_LAYERS = [APRON, BUILDINGS, ROADS, STRUCTURE, plan('a'), walls('a'), plan('b'), walls('b'), EDGE, ...TIERS.map((t) => dots(t.id)), ...TIERS.map((t) => places(t.id)), GATES]
 
 /** Apple's venue colours. At night flat slate units are set into lighter concourses and told apart by
- *  the thin gap between them, not by drawn walls. By day the plan stays pale grey. */
+ *  thin pale lines; the restrooms' purple is a muted one, so the badge stands out and not the room.
+ *  By day the plan stays pale grey. */
 export const PALETTE = {
-  dark: { apron: '#314e77', structure: '#5e6c88', outline: '#8f9eba', corridor: '#8a97b2', room: '#5e6c88', restroom: '#855faf', inaccessible: '#4b5465', vacant: '#57595d', security: '#a77b94', gap: '#8a97b2', halo: '#1f2533' },
+  dark: { apron: '#314e77', building: '#3a4456', road: '#545556', structure: '#5e6c88', outline: '#8f9eba', corridor: '#8a97b2', room: '#5e6c88', restroom: '#776e96', inaccessible: '#4b5465', vacant: '#57595d', security: '#a77b94', gap: '#8f9eba', halo: '#151a26' },
   light: { apron: null, structure: '#ededf2', outline: '#b3b3b3', corridor: '#fefefe', room: '#e3e3eb', restroom: '#e0d1f0', inaccessible: '#d4d4db', vacant: '#d4d4db', security: '#f2e3e6', gap: '#b3b3b3', halo: '#ffffff' },
 } as const
 const LABEL = {
@@ -47,6 +53,17 @@ const LABEL = {
   light: { food: '#b84a0c', shop: '#7d5a00', security: '#8e2f4c', other: '#404040' },
 }
 const EVERYWHERE = { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] }
+
+/** Mapbox Standard's own road widths. */
+const roadWidth = (values: [string[], number][], rest: number): Exp => ['match', ['get', 'class'], ...values.flat(), rest] as unknown as Exp
+const LINKS = ['motorway_link', 'trunk_link', 'street', 'street_limited'], SMALL_LINKS = ['primary_link', 'secondary_link', 'tertiary_link']
+const ROAD_WIDTH: Exp = ['interpolate', ['exponential', 1.5], ['zoom'],
+  12, roadWidth([[['motorway', 'trunk'], 3.2], [['primary'], 3], [['secondary', 'tertiary'], 2.2], [LINKS, 0.7], [SMALL_LINKS, 0.4]], 0),
+  18, roadWidth([[['motorway', 'trunk'], 30], [['primary'], 28], [['secondary', 'tertiary'], 26], [LINKS, 20], [SMALL_LINKS, 18]], 10),
+  22, roadWidth([[['motorway', 'trunk'], 300], [['primary'], 280], [['secondary', 'tertiary'], 260], [LINKS, 200], [SMALL_LINKS, 180]], 100)]
+/** The same widths by zoom, each a little more. */
+const widened = (width: Exp, by: number): Exp => (width as unknown[]).map((v, i) => (i > 3 && i % 2 === 0 ? ['+', v, by] : v)) as unknown as Exp
+const ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', ...LINKS, ...SMALL_LINKS, 'service']
 
 // ---------- filters
 const onFloor = (ids: string[]): Exp => ['in', ['get', 'floor_id'], ['literal', ids]]
@@ -157,6 +174,10 @@ function addImages(map: MapboxMap) {
       c.arc(12, 12, 11, 0, 2 * Math.PI)
       c.fillStyle = BADGE_COLOR[kind]
       c.fill()
+      // A thin edge parts the badge from a room of its own colour.
+      c.lineWidth = 1
+      c.strokeStyle = 'rgba(21, 26, 38, 0.35)'
+      c.stroke()
       c.translate(5, 5)
       c.scale(14 / 24, 14 / 24)
       c.fillStyle = '#ffffff'
@@ -166,14 +187,14 @@ function addImages(map: MapboxMap) {
   })
   for (const { id, data } of images) if (!map.hasImage(id)) map.addImage(id, data, { pixelRatio: RATIO })
   if (map.hasImage(GATE_PLATE)) return
-  const plate = draw(20, 16, (c) => {
+  const plate = draw(20, 18, (c) => {
     c.beginPath()
-    c.roundRect(0.5, 0.5, 19, 15, 4)
+    c.roundRect(0.5, 0.5, 19, 17, 4.5)
     c.fillStyle = DIRECTORY_COLOR.gates
     c.fill()
   })
   // Only the middle stretches, so the corners stay round however long the gate's name is.
-  if (plate) map.addImage(GATE_PLATE, plate, { pixelRatio: RATIO, stretchX: [[6 * RATIO, 14 * RATIO]], stretchY: [[6 * RATIO, 10 * RATIO]], content: [5 * RATIO, 2 * RATIO, 15 * RATIO, 14 * RATIO] })
+  if (plate) map.addImage(GATE_PLATE, plate, { pixelRatio: RATIO, stretchX: [[6 * RATIO, 14 * RATIO]], stretchY: [[6 * RATIO, 12 * RATIO]], content: [4 * RATIO, 2 * RATIO, 16 * RATIO, 16 * RATIO] })
 }
 
 // ---------- layers
@@ -224,6 +245,23 @@ export class AirportLayers {
         id: APRON, type: 'fill', source: APRON, slot: 'bottom', minzoom: PLAN_FADE.start, layout: { visibility },
         paint: { 'fill-color': PALETTE.dark.apron, 'fill-antialias': false, 'fill-emissive-strength': 1, 'fill-opacity': planOpacity(this.apron && dark), 'fill-opacity-transition': { duration: reducedMotion() ? 0 : 350, delay: 0 } },
       } as LayerSpecification)
+      // Standard outlines its roads and shades its flat buildings near black at night, with no
+      // setting for either: ours lie over them, a soft slate and Apple's grey.
+      const streets = streetsSource(map)
+      const grounds = planOpacity(this.apron && dark), transition = { duration: reducedMotion() ? 0 : 350, delay: 0 }
+      if (streets) {
+        addPlan({
+          id: BUILDINGS, type: 'fill', source: streets, 'source-layer': 'building', minzoom: PLAN_FADE.start, filter: ['all', ['!=', ['get', 'type'], 'building:part'], ['!=', ['to-string', ['get', 'underground']], 'true']],
+          paint: { 'fill-color': PALETTE.dark.building, 'fill-emissive-strength': 1, 'fill-opacity': grounds, 'fill-opacity-transition': transition },
+        })
+        addPlan({
+          id: ROADS, type: 'line', source: streets, 'source-layer': 'road', minzoom: PLAN_FADE.start,
+          filter: ['all', ['==', ['geometry-type'], 'LineString'], isOne('class', ROAD_CLASSES), isNot('structure', ['tunnel'])],
+          layout: { visibility, 'line-cap': 'round', 'line-join': 'round' },
+          // Past the outline's width, and blurred: an edge rather than a line.
+          paint: { 'line-color': PALETTE.dark.road, 'line-width': widened(ROAD_WIDTH, 5), 'line-blur': 1.5, 'line-emissive-strength': 1, 'line-opacity': grounds, 'line-opacity-transition': transition },
+        })
+      }
     }
     this.dark = dark
     const addTop = (layer: object) => map.addLayer({ source: INDOOR_SOURCE, 'source-layer': 'indoor_label', ...layer, ...(standard ? { slot: 'top' } : {}) } as LayerSpecification)
@@ -243,11 +281,13 @@ export class AirportLayers {
       addPlan({
         id: walls(set), type: 'line', 'source-layer': 'indoor_floorplan', minzoom: PLAN_FADE.start, filter: wallFilter(this.held[set]),
         paint: {
-          'line-color': p.gap, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.4, 19, 1.2],
+          'line-color': p.gap, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.5, 17, 1, 19, 1.5],
           'line-opacity': planOpacity(set === this.front), 'line-opacity-transition': transition, 'line-emissive-strength': 1,
         },
       })
     }
+    // The terminal's own edge, over the rooms along it.
+    addPlan({ id: EDGE, type: 'line', 'source-layer': 'indoor_structure', minzoom: PLAN_FADE.start, paint: { 'line-color': p.outline, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1, 17, 2, 19, 3], 'line-opacity': planOpacity(true), 'line-emissive-strength': 1 } })
     // A small dot for a place whose badge has no room yet; a placed badge covers its dot.
     for (const t of TIERS) {
       addTop({
@@ -263,11 +303,11 @@ export class AirportLayers {
       addTop({
         id: places(t.id), type: 'symbol', minzoom: t.minzoom, filter: tierFilter(t.id, floorIds),
         layout: {
-          visibility, 'icon-image': badge, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.7, 18, 0.9, 20, 1], 'icon-padding': 1,
+          visibility, 'icon-image': badge, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.8, 17, 0.95, 19, 1.1], 'icon-padding': 1,
           // The checkpoint and baggage claim before the desks and carousels in them.
           'symbol-sort-key': perKind({ security: 0, rail: 0, checkin: 2 }, 1),
           ...(t.named ? {
-            'text-field': ['case', ['==', ['get', 'name'], 'Security'], 'Security Checkpoint', ['get', 'name']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16, 10.5, 19, 13],
+            'text-field': ['case', ['==', ['get', 'name'], 'Security'], 'Security Checkpoint', ['get', 'name']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16, 12, 17, 13, 19, 15],
             // Beside the badge on whichever side has room; a name that doesn't fit leaves its badge.
             'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.05, 'text-max-width': 7, 'text-justify': 'auto', 'text-padding': 1, 'text-optional': true,
           } : {}),
@@ -276,7 +316,7 @@ export class AirportLayers {
           'icon-opacity': fadeIn(t.minzoom), 'icon-emissive-strength': 1,
           ...(t.named ? {
             'text-color': perKind({ food: label.food, shop: label.shop, security: label.security }, label.other),
-            'text-opacity': fadeIn(t.minzoom), 'text-halo-color': p.halo, 'text-halo-width': 1.5, 'text-emissive-strength': 1,
+            'text-opacity': fadeIn(t.minzoom), 'text-halo-color': p.halo, 'text-halo-width': 1.25, 'text-emissive-strength': 1,
           } : {}),
         },
       })
@@ -284,8 +324,10 @@ export class AirportLayers {
     addTop({
       id: GATES, type: 'symbol', minzoom: PLAN_FADE.start, filter: gateFilter(floorIds),
       layout: {
-        visibility, 'icon-image': GATE_PLATE, 'icon-text-fit': 'both', 'icon-text-fit-padding': [0, 2, 0, 2],
-        'text-field': ['get', 'name'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15, 9, 16, 10, 17, 11, 19, 13],
+        visibility, 'icon-image': GATE_PLATE, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 2, 1, 2], 'icon-padding': 1, 'text-padding': 1,
+        // Neighbouring gates step aside for each other rather than one hiding the next.
+        'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.35, 'text-justify': 'center',
+        'text-field': ['get', 'name'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 16, 12, 17, 14, 19, 16],
       },
       paint: { 'icon-opacity': fadeIn(PLAN_FADE.start), 'text-opacity': fadeIn(PLAN_FADE.start), 'text-color': GATE_INK, 'icon-emissive-strength': 1, 'text-emissive-strength': 1 },
     })
@@ -297,10 +339,11 @@ export class AirportLayers {
     for (const id of AIRPORT_LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
   }
 
-  /** Navy ground around the terminals while their plan is on screen, at night only. */
+  /** Navy ground, slate buildings and grey roads around the terminals while their plan is on
+   *  screen, at night only. */
   setApron(on: boolean) {
     this.apron = on
-    if (this.map.getLayer(APRON)) this.map.setPaintProperty(APRON, 'fill-opacity', planOpacity(on && this.dark))
+    for (const [id, opacity] of Object.entries(GROUNDS)) if (this.map.getLayer(id)) this.map.setPaintProperty(id, opacity, planOpacity(on && this.dark))
   }
 
   /** Draws these floors. A building's floor swapped for another crossfades; terminals coming and

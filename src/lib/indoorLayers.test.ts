@@ -61,7 +61,7 @@ describe('the airport\'s layers', () => {
     expect(map.layers.size).toBe(AIRPORT_LAYERS.length)
   })
   it('add symbols by zoom: gates and wayfinding, shops, restrooms, services, connectors', () => {
-    expect(Object.fromEntries(TIERS.map((t) => [t.id, t.minzoom]))).toEqual({ wayfinding: 15.9, shops: 16.3, restrooms: 16.8, services: 17.2, connectors: 17.5 })
+    expect(Object.fromEntries(TIERS.map((t) => [t.id, t.minzoom]))).toEqual({ wayfinding: 15.9, shops: 16.3, restrooms: 16.6, services: 17.2, connectors: 17.5 })
     expect(TIERS.every((t) => t.dots <= t.minzoom)).toBe(true)
     expect(INDOOR_TAP_LAYERS.every((id) => AIRPORT_LAYERS.includes(id))).toBe(true)
   })
@@ -99,7 +99,7 @@ describe('Apple\'s look', () => {
   const night = () => { const s = setup(); s.l.install(true, ['t1'], true); return s }
   const evaluate = (e: unknown, properties: object, type: string) => expression.createExpression(e, { type, 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } }).value.evaluate({ zoom: 18 }, { type: 1, properties })
   it.each([
-    [{ shape_type: 'room', class: 'venue_services', type: 'restrooms' }, '#855faf'],
+    [{ shape_type: 'room', class: 'venue_services', type: 'restrooms' }, '#776e96'],
     [{ shape_type: 'area', class: 'security', type: 'security', name: 'Security' }, '#a77b94'],
     [{ shape_type: 'area', class: 'security', type: 'security', name: 'SecurityZoneExit' }, '#8a97b2'],
     [{ shape_type: 'room', class: 'corridor', type: 'corridor' }, '#8a97b2'],
@@ -200,5 +200,24 @@ describe('taps', () => {
     expect(indoorPlaceAt(m, box)?.title).toBe('Gate B22')
     map.hits = []
     expect(indoorPlaceAt(m, box)).toBeNull()
+  })
+})
+
+describe('the ground around the terminals', () => {
+  const opacity = (map: ReturnType<typeof fakeMap>) => ['apron', 'buildings', 'roads'].map((n) => { const p = map.layers.get(`kova-indoor-${n}`).paint; return (p['fill-opacity'] ?? p['line-opacity']).at(-1) })
+  it('has slate buildings under grey roads, both under the terminal, only at night and with a plan on screen', () => {
+    const { map, l } = setup()
+    const ids = [...map.layers.keys()]
+    expect(ids.slice(0, 4)).toEqual(['kova-indoor-apron', 'kova-indoor-buildings', 'kova-indoor-roads', 'kova-indoor-structure'])
+    expect(map.layers.get('kova-indoor-roads').paint['line-color']).toBe('#545556')
+    l.setApron(true)
+    expect(opacity(map)).toEqual([0, 0, 0])
+    l.install(true, ['t1'], true)
+    expect(opacity(map)).toEqual([1, 1, 1])
+    l.setApron(false)
+    expect(opacity(map)).toEqual([0, 0, 0])
+  })
+  it('is left out on classic styles', () => {
+    expect(setup(false).map.layers.has('kova-indoor-roads')).toBe(false)
   })
 })

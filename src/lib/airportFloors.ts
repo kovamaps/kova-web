@@ -1,6 +1,7 @@
 // Which airport building is on screen, which of its floors shows, and what a tap in the directory
 // does to both. Plain state, no map and no React, so it can be tested. Mirrors the iPhone app's
 // MapboxIndoorViewModel and MapboxIndoorPhase.
+import { signedFloor } from './airportSigns'
 import { floorsOf, metresBetween, pickOf, structureNear, visibleFloorIds, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 
 interface LatLon { latitude: number; longitude: number }
@@ -26,7 +27,8 @@ export function floorNumber(f: IndoorFloor): number | null {
   if (!name) return f.zIndex
   return Number.isFinite(Number(name)) ? Number(name) : null
 }
-export const floorName = (f: IndoorFloor) => f.name.trim() || String(f.zIndex)
+/** What the floor's button says: the sign's name for it (airportSigns), else the tiles' own. */
+export const floorName = (f: IndoorFloor) => f.label ?? (f.name.trim() || String(f.zIndex))
 
 /** Whether going from one set of floors to another swaps a building's floor for another of its
  *  floors. Only that crossfades: a terminal arriving with its tiles, or leaving, doesn't. */
@@ -118,7 +120,10 @@ export class AirportFloors {
 
   /** New tiles. */
   load(floors: IndoorFloor[], structures: IndoorStructure[], now = Date.now()): FloorView {
-    this.floors = floors
+    this.floors = floors.map((f) => {
+      const label = f.structureIds.map((id) => signedFloor(structures.find((s) => s.id === id)?.name, f.name.trim())).find(Boolean)
+      return label ? { ...f, label } : f
+    })
     this.structures = structures
     return this.refresh(now)
   }
@@ -239,6 +244,7 @@ function nearest(p: LatLon, structures: IndoorStructure[]): IndoorStructure | nu
   return structures.reduce<IndoorStructure | null>((best, s) => (!best || metresBetween(p, s) < metresBetween(p, best) ? s : best), null)
 }
 
+const floorsKey = (v: FloorView) => v.floors.map((f) => f.id + floorName(f) + f.description).join()
 const sameView = (a: FloorView, b: FloorView) =>
   a.structure?.id === b.structure?.id && a.structure?.name === b.structure?.name && a.shown?.id === b.shown?.id &&
-  a.visible.join() === b.visible.join() && a.floors.map((f) => f.id + f.name + f.description).join() === b.floors.map((f) => f.id + f.name + f.description).join()
+  a.visible.join() === b.visible.join() && floorsKey(a) === floorsKey(b)

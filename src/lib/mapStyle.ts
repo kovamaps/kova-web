@@ -21,8 +21,9 @@ export function standardConfig(dark: boolean, satellite = false): Record<string,
 /** Maps with a floor plan showing, and whether it's the night one. */
 const planOver = new WeakMap<GLMap, { night: boolean }>()
 
-/** Around a night plan the roads are Apple's neutral grey with pale names, not gold. */
-export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1 }
+/** Around a night plan the roads are Apple's neutral grey with pale names, not gold, and the walkways
+ *  that run through jet bridges and terminals aren't drawn. */
+export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1, showPedestrianRoads: false }
 /** What a floor plan replaces on the base map: buildings that would stand over it, and names (every
  *  floor's at once, and the terminal's own) that would double the plan's. */
 const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels']

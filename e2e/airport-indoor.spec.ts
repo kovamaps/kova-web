@@ -103,10 +103,15 @@ test('the floor button sits under the compass, Browse at the bottom centre', asy
   expect([f.x, f.width, f.height]).toEqual([c.x, c.width, c.height])
   expect(f.y - (c.y + c.height)).toBeGreaterThan(0)
   expect(f.y - (c.y + c.height)).toBeLessThan(16)
+  // One column with the map's other controls, all one width.
+  const rail = await page.locator('.rail-controls > *').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, width: r.width, bottom: r.bottom } }))
+  expect(rail).toHaveLength(3)
+  for (const r of rail) { expect([r.x, r.width]).toEqual([f.x, f.width]); expect(r.bottom).toBeLessThan(c.y) }
   await expect.poll(async () => { const b = await browse.boundingBox(); return b && Math.abs(b.x + b.width / 2 - 600) }).toBeLessThanOrEqual(1)
   // Floors go by the building's signs: 3A stands between 3 and 4.
+  // The gates' floor is "AL" on the signs, "2" in the tiles.
   await floor.click()
-  await expect(page.locator('.floor-list button')).toHaveText(['4', '3A', '3', '2', '1'])
+  await expect(page.locator('.floor-list button')).toHaveText(['4', '3A', '3', 'AL', '1'])
 })
 
 test('"Look Inside" on a terminal flies in to its plan', async ({ page }) => {
@@ -123,4 +128,17 @@ test('"Look Inside" on a terminal flies in to its plan', async ({ page }) => {
     await page.mouse.click(600, 400)
     await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /EWR Terminal B/, { timeout: 4000 })
   }).toPass({ timeout: 40_000 })
+})
+
+test('Newark Terminal C\'s gates are on L2, as its signs say', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.addInitScript(() => localStorage.setItem('kova.camera.v1', JSON.stringify({ latitude: 40.695734, longitude: -74.178269, zoom: 17 })))
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /EWR Terminal C/, { timeout: 30_000 })
+  await page.locator('.floor-button').click()
+  await expect(page.locator('.floor-list button')).toHaveText(['4', '3', 'L2', '2', '1'])
+  await page.getByRole('radio', { name: /^Floor L2/ }).click()
+  await expect(page.locator('.floor-button')).toHaveText('L2')
 })

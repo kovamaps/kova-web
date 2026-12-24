@@ -2,6 +2,7 @@
 // in and out, from OpenStreetMap (public/indoor/<code>.json, built by scripts/build-nyc-airports.ts),
 // merged with the labels Mapbox's floor plans carry. Matches the iPhone app's directory
 // (IndoorDirectoryListing, IndoorPOI.matches, IndoorViewModel.directoryRows).
+import { withSigns } from './airportSigns'
 import { DIRECTORY_ORDER, DIRECTORY_TITLES, metresBetween, type DirectoryCategory } from './mapboxIndoor'
 
 export interface AirportPlace {
@@ -240,7 +241,7 @@ export function addPlanLabels(known: PlanLabel[], fresh: PlanLabel[]): PlanLabel
  *  the floor), then the labels OpenStreetMap doesn't have (checkpoints, carousels). A label stands
  *  for the mapped place of its name it fits best, one each, so a second Hudson keeps its own row. */
 export function airportRows(data: AirportData | null, labels: PlanLabel[]): DirectoryItem[] {
-  const rows: DirectoryItem[] = (data?.places ?? []).map((p) => ({
+  const rows: DirectoryItem[] = (data?.places ?? []).map((p) => ({ ...p, signs: withSigns(`${data!.airport} ${p.terminal}`, p.floors, p.signs) })).map((p) => ({
     key: p.id, name: p.name, category: p.category, floorLabel: floorsLabel(p.floors, p.signs), latitude: p.latitude, longitude: p.longitude,
     terminal: p.terminal, serves: p.serves, detail: p.detail, kind: p.kind, floors: p.floors, signs: p.signs,
   }))

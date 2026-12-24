@@ -13,12 +13,15 @@ import { ensureStreetsProbe, isStandard, setPlanOver } from '../lib/mapStyle'
 import type { Place } from '../lib/types'
 import { samePlaces, syncStreetPlaceLabels, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
 import { airportFromStructureName, browseName, loadVenues, storedVenues, venueKeeping, type Venue } from '../lib/venues'
+import { createPortal } from 'react-dom'
 import { IndoorDirectory } from './IndoorDirectory'
 import { IndoorFloorPicker, type FloorChoice } from './IndoorFloorPicker'
 import { MapCompass } from './MapCompass'
 
 interface Props {
   map: MapboxMap | null
+  /** Where the compass and floor button go: under the map's other controls. */
+  rail: HTMLElement | null
   /** Tower's indoor_maps switch: when off, nothing new is drawn or fetched. */
   enabled: boolean
   dark: boolean
@@ -150,7 +153,7 @@ function pickMarker(item: DirectoryItem, onClick: () => void): HTMLElement {
  * OpenStreetMap plans inside stations and malls, a floor button for the building under the
  * camera, and a Browse button that opens the venue's directory.
  */
-export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, satellite = false, inset = 0, opened = null, onOpenPlace }: Props) {
+export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true, satellite = false, inset = 0, opened = null, onOpenPlace }: Props) {
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([])
   const [level, setLevel] = useState(0)
   const [venues, setVenues] = useState<Venue[]>(storedVenues)
@@ -270,7 +273,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
         // Asked where the row is on screen with its tiles whole, so which tile came first can't
         // decide between two labels of its name.
         if (row && model.current.wanted && map.isSourceLoaded(INDOOR_SOURCE) && map.getBounds()?.contains([row.longitude, row.latitude])) {
-          const now = rowNow.current(row, floors)
+          const now = rowNow.current(row, model.current.allFloors)
           setView(model.current.found(now?.floorId ? { floorId: now.floorId, latitude: now.latitude, longitude: now.longitude } : null))
         }
         // Once the flight has landed, the marker moves to where the plan draws the place, and the
@@ -642,7 +645,7 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.indoor-browse')?.focus({ preventScroll: true }))
   }, [])
 
-  if (!enabled) return <MapCompass map={map} pinned={false} />
+  if (!enabled) return rail && createPortal(<MapCompass map={map} pinned={false} />, rail)
   const { shown } = view
   const line = planVisible && structureName && shown
     ? [currentTerminal ?? browseName(structureName), `Level ${floorName(shown)}`, shown.description.trim()].filter(Boolean).join(' · ') : undefined
@@ -652,8 +655,10 @@ export function IndoorLayer({ map, enabled, dark, left, placeLabels = true, sate
     : osmHasPlaces ? 'Floor plans © OpenStreetMap contributors.' : 'Places © Mapbox © OpenStreetMap contributors.'
   return (
     <>
-      <MapCompass map={map} pinned={showPicker} />
-      {showPicker && <IndoorFloorPicker floors={choices} selected={chosen} building={(airportShowing ? structureName : venue?.name) || 'this building'} buildingId={(airportShowing ? view.structure?.id : venue?.shortName) ?? ''} onPick={pickFloor} />}
+      {rail && createPortal(<>
+        <MapCompass map={map} pinned={showPicker} />
+        {showPicker && <IndoorFloorPicker floors={choices} selected={chosen} building={(airportShowing ? structureName : venue?.name) || 'this building'} buildingId={(airportShowing ? view.structure?.id : venue?.shortName) ?? ''} onPick={pickFloor} />}
+      </>, rail)}
       {browse && !open && (
         <button className="indoor-browse glass" style={{ left: `calc(50% + ${inset / 2}px)`, maxWidth: `calc(100% - ${inset}px - ${inset ? 224 : 160}px)` }} onClick={() => setOpen(true)}>
           Browse {browse.short}
