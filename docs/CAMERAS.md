@@ -4,7 +4,7 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 
 ## Data
 
-`public/cameras/`: one file per 5° square and `index.json` with the count in each, the time of the OpenStreetMap snapshot (`osmBase`) and the day each city's list was read (`asOf`). A card gives its own source's day. The public Overpass servers answer too rarely to be asked on every pan. Only the squares on screen are downloaded, once per visit.
+`public/cameras/`: one file per 5° square and `index.json` with the count in each, the time of the OpenStreetMap snapshot (`osmBase`) and the day each city's list was read (`asOf`, from `scripts/camera-lists.json`). A card gives its own source's day. The public Overpass servers answer too rarely to be asked on every pan. Only the squares on screen are downloaded, once per visit.
 
 | Source | What |
 | --- | --- |
@@ -46,4 +46,8 @@ Both are on unless Tower says `false`, for everyone or in `platform_overrides.we
 
 ## Rebuild
 
-`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. `npm run data:rebuild -- cameras --only=cities` asks the cities that publish a list and not the world. A source it couldn't get keeps what is published, and its day. The fetcher writes the day it read each city's list in `fetched.json`, beside the answers, and the build takes `asOf` from there, never from the files' own times, which copying or restoring them changes. A list with no day in it stops the build with `public/cameras/` as it was: add the day it was read (`{"calgary.json": "2026-12-24"}`) or delete the list and fetch it again. A server whose copy of OpenStreetMap is over two weeks old is passed over. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.
+`npm run data:rebuild -- cameras` fetches everything (`scripts/fetch-map-data.mjs`), builds the files and checks them, including that the forbidden countries are empty. Run it again if a server was too busy: it goes on from there. `npm run data:rebuild -- cameras --only=cities` asks the cities that publish a list and not the world. A source it couldn't get keeps what is published, and its day.
+
+**Where the dates come from.** `scripts/camera-lists.json`, in git, has for each city's list the address it was read at, the day (`read`) and the SHA-256 of the answer. The fetcher writes it; the answers themselves stay out of git. The build takes `asOf` from it, never from the files' own times, which copying changes, and stops with `public/cameras/` as it was when an answer isn't the one recorded: delete that answer and fetch it again. `cameraTiles.test.ts` checks that every day in `index.json` is the record's. Commit the record with the cameras. To check a list, fetch its `url` and compare `shasum -a 256`: the same hash means the same list, and another only that the city has changed it since.
+
+A server whose copy of OpenStreetMap is over two weeks old is passed over. The world is asked for in 20 parts, and unless all have come OpenStreetMap's cameras stay as they are.

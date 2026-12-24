@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AirportFloors } from './airportFloors'
-import { KIND_RULES, directoryCategory, floorsOf, indoorKind, indoorName, isDirectoryPlace, isFacility, openingAtGates, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
+import { KIND_RULES, directoryCategory, floorsOf, floorsShown, indoorKind, indoorName, isDirectoryPlace, isFacility, openingAtGates, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 import { BUNDLED_VENUES, airportFromStructureName, browseName, mergeVenues, parseVenueRows, venueAt } from './venues'
 
 const floor = (id: string, structure: string, z: number, isDefault = false, extra: Partial<IndoorFloor> = {}): IndoorFloor => ({
@@ -108,6 +108,39 @@ describe('the floor a terminal opens on', () => {
     })
     it('drops the shared floor once both have a gates floor', () => {
       expect(opens([...floors, { ...at('bGates', 'Gates Level', 1), structureIds: ['B'] }])).toEqual(['gates', 'bGates'])
+    })
+  })
+  describe('where A shares its ground floor with B and its gates floor with C', () => {
+    const terminal = (id: string, longitude: number) => ({ id, name: `Terminal ${id}`, latitude: 0, longitude })
+    const [a, b, c] = [terminal('A', 0), terminal('B', 0.005), terminal('C', -0.005)]
+    const ground: IndoorFloor = { ...at('ground', 'Ground Floor', 0, true), structureIds: ['A', 'B'], conflictedFloorIds: ['gates'] }
+    const gates: IndoorFloor = { ...at('gates', 'Gates Level', 1), structureIds: ['A', 'C'], conflictedFloorIds: ['ground', 'cGround'] }
+    const cGround: IndoorFloor = { ...at('cGround', 'Baggage Claim', 0, true), structureIds: ['C'], conflictedFloorIds: ['gates'] }
+    const on = (floors: IndoorFloor[]) => { const m = new AirportFloors(); m.load(floors, [a, b, c]); return [a, b, c].map((t) => m.move(t).shown?.id) }
+    it('opens A and C on the gates and B on the ground, in whatever order the tiles have them', () => {
+      for (const floors of [[ground, gates, cGround], [cGround, gates, ground], [gates, ground, cGround]]) expect(on(floors)).toEqual(['gates', 'ground', 'gates'])
+      const shown = floorsShown(openingAtGates([ground, gates, cGround]), [])
+      expect(shown.visible).toEqual(['gates', 'ground'])
+      expect(shown.parts).toEqual([{ id: 'ground', on: ['B'], off: ['A'] }])
+    })
+    it('does so when Mapbox opens both floors, or C has gates of its own', () => {
+      expect(on([ground, { ...gates, isDefault: true }])).toEqual(['gates', 'ground', 'gates'])
+      const cGates: IndoorFloor = { ...at('cGates', 'Gates Level', 2, true), structureIds: ['C'], conflictedFloorIds: ['gates'] }
+      expect(on([ground, { ...gates, conflictedFloorIds: ['ground', 'cGates'] }, cGates])).toEqual(['gates', 'ground', 'cGates'])
+    })
+    it('puts A on the floor picked there, though it connects to one that would come first', () => {
+      const m = new AirportFloors()
+      m.load([ground, { ...gates, connectedFloorIds: ['ground'] }, cGround], [a, b, c])
+      m.move(a)
+      expect(m.pick('ground').shown?.id).toBe('ground')
+      expect(m.move(c).shown?.id).toBe('gates')
+      m.move(a)
+      expect(m.pick('gates').shown?.id).toBe('gates')
+      expect(m.move(b).shown?.id).toBe('ground')
+    })
+    it('keeps two parts of one level in a building', () => {
+      const wing = { ...at('wing', 'Gates Level', 1, true), structureIds: ['A'] }, other = { ...at('other', 'Offices', 1, true), structureIds: ['A'] }
+      expect(floorsShown(openingAtGates([wing, other]), [])).toMatchObject({ visible: ['other', 'wing'], parts: [] })
     })
   })
   it('gives way to a floor picked by hand', () => {

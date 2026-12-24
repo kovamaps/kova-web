@@ -1,0 +1,47 @@
+{
+  "calgary.json": {
+    "url": "https://data.calgary.ca/resource/dv2f-necx.json?%24limit=5000",
+    "read": "2026-12-24",
+    "sha256": "719cfd76b9b75115c61a1efe571494c6b4be6dcc2a61c5b21c7cb5cdfbc2b19b"
+  },
+  "canberra.json": {
+    "url": "https://www.data.act.gov.au/resource/426s-vdu4.json?%24limit=5000",
+    "read": "2026-12-24",
+    "sha256": "a84473971ba174b9ba6af3381c619b92de5041dcb114e31fcafb9db1056970b1"
+  },
+  "chicago-red.json": {
+    "url": "https://data.cityofchicago.org/resource/thvf-6diy.json?%24limit=5000",
+    "read": "2026-12-24",
+    "sha256": "fda280da21300760ddb624ccd90f35dfab9794ad94ef6c93c37280bd68d17093"
+  },
+  "chicago-speed.json": {
+    "url": "https://data.cityofchicago.org/resource/4i42-qv3h.json?%24limit=5000",
+    "read": "2026-12-24",
+    "sha256": "277a3710e031587f988f1fd89cd6addc3fbf7bfff882f676e1788ce057857f02"
+  },
+  "dc.json": {
+    "url": "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Public_Safety_WebMercator/MapServer/43/query?where=1%3D1&outFields=*&f=geojson",
+    "read": "2026-12-24",
+    "sha256": "8130cebc7ec4c7d7bf494b19b71554a3b28b882a916d077528f82058345e8266"
+  },
+  "edmonton.json": {
+    "url": "https://data.edmonton.ca/resource/7fnd-72gr.json?%24limit=5000",
+    "read": "2026-12-24",
+    "sha256": "feed60de7cb97eae41c888bfd12fa9c0a5d2d2f7063bb51ae8d713850614cb7e"
+  },
+  "nyc-red.json": {
+    "url": "https://data.cityofnewyork.us/resource/pvqr-7yc4.json?%24select=street_name%2Cintersecting_street%2Cviolation_county%2Ccount%28*%29+as+n%2Cmax%28issue_date%29+as+last&%24where=violation_code%3D%277%27&%24group=street_name%2Cintersecting_street%2Cviolation_county&%24limit=50000",
+    "read": "2026-12-24",
+    "sha256": "9b7e396cf85ba4835cd4aa1f5f34b45b6a08f23a3a7bbb7ece9aede48191ff30"
+  },
+  "nyc-speed.json": {
+    "url": "https://data.cityofnewyork.us/resource/pvqr-7yc4.json?%24select=street_name%2Cintersecting_street%2Cviolation_county%2Ccount%28*%29+as+n%2Cmax%28issue_date%29+as+last&%24where=violation_code%3D%2736%27&%24group=street_name%2Cintersecting_street%2Cviolation_county&%24limit=50000",
+    "read": "2026-12-24",
+    "sha256": "982b276e159a98f9e10418e0f2beba2dc2c8aac4bc2cfcc0bf196903fb75c55f"
+  },
+  "toronto.json": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/9fcff3e1-3737-43cf-b410-05acd615e27b/resource/7e4ac806-4e7a-49d3-81e1-7a14375c9025/download/red-light-cameras-data-4326.geojson",
+    "read": "2026-12-24",
+    "sha256": "1747ddcaf8fb816306f43d65f498f1fc8d0137add56cfe22945550d54d573538"
+  }
+}

@@ -135,6 +135,21 @@ function inkOf(id: (typeof PLAN_NAMES)[number], dark: boolean, satellite: boolea
   return [dark ? '#9a9a9a' : '#808080', halo]
 }
 
+const clipped = new WeakSet<MapboxMap>()
+/** Mapbox places names before it reads the clip, in the same frame. On a map that is still, no frame follows,
+ *  so when more of the plan loads (or a tile of the clip does) a name on its new ground would stay there until
+ *  the map next moved. One more frame lets the names go. */
+function placeNamesAgain(map: MapboxMap) {
+  if (clipped.has(map)) return
+  clipped.add(map)
+  let waiting = false
+  map.on('sourcedata', (e) => {
+    if (e.sourceId !== PLAN_CLIP || waiting) return
+    waiting = true
+    map.once('render', () => { waiting = false; map.triggerRepaint() })
+  })
+}
+
 /** The streets' names and house numbers around a plan and none on its ground, or, with null, nothing: the base map's own are
  *  back then (`setPlanOver`). `over` is the plan's first layer: the names lie under it, so one that starts
  *  beside a building doesn't run into it either. Run again after a style has loaded. */
@@ -146,6 +161,7 @@ export function syncPlanStreets(map: MapboxMap, ground: GeoJSON.FeatureCollectio
     source?.setData(NONE)
     return
   }
+  placeNamesAgain(map)
   if (source) source.setData(ground)
   else map.addSource(PLAN_CLIP, { type: 'geojson', data: ground })
   const streets = streetsSource(map), before = over && map.getLayer(over) ? over : undefined

@@ -22,6 +22,8 @@ export interface IndoorFloor {
   connectedFloorIds: string[]
   /** Floors this one replaces: the other levels of the same building. */
   conflictedFloorIds: string[]
+  /** The buildings that open on this floor, where that isn't all of them (`openingAtGates`). */
+  opens?: string[]
 }
 
 export interface IndoorStructure {
@@ -60,59 +62,82 @@ export function parseStructure(p: Props, names: Map<string, string> = new Map())
 export type FloorPick = string[]
 export const pickOf = (f: IndoorFloor): FloorPick => [f.id, ...f.connectedFloorIds]
 
+/** A floor some of its buildings are on (`on`) while the others show another of their levels (`off`). */
+export interface PartFloor { id: string; on: string[]; off: string[] }
+
 /**
  * Floors to draw, and which of them each building is on: the floor last picked for it, by hand there or
- * by way of a terminal it connects to, else its default. `picks` is newest first. The building under the
+ * by way of a terminal it connects to, else the one it opens on. `picks` is newest first. The building under the
  * camera makes no difference, so panning to the next terminal never changes a floor on screen. A floor two
- * buildings share stays for the one that nothing else covers.
+ * buildings share stays for the one that nothing else covers, and is in `parts`: it is drawn only there.
  */
-export function floorsShown(floors: IndoorFloor[], picks: FloorPick[]): { visible: string[]; byStructure: Map<string, string> } {
+export function floorsShown(floors: IndoorFloor[], picks: FloorPick[]): { visible: string[]; byStructure: Map<string, string>; parts: PartFloor[] } {
   const byId = new Map(floors.map((f) => [f.id, f]))
   const shown = new Set<string>(), replaced = new Set<string>(), byStructure = new Map<string, string>()
   const covered = (id: string) => byStructure.has(id)
+  const claim = (f: IndoorFloor, ids: string[]) => { for (const id of ids) if (!covered(id)) byStructure.set(id, f.id) }
   const show = (f: IndoorFloor) => {
     shown.add(f.id)
-    for (const id of f.structureIds) if (!covered(id)) byStructure.set(id, f.id)
+    claim(f, f.structureIds)
     f.conflictedFloorIds.forEach((id) => replaced.add(id))
   }
-  const add = (ids: (IndoorFloor | undefined)[]) => {
+  /** `own`: the buildings a floor is for before any other of the group, however many share it. */
+  const add = (ids: (IndoorFloor | undefined)[], own: (f: IndoorFloor) => string[]) => {
     const group = ids.filter((f): f is IndoorFloor => !!f)
-    // A building's own floor before one it shares.
-    group.filter((f) => !replaced.has(f.id) && !f.structureIds.some(covered))
-      .sort((a, b) => a.structureIds.length - b.structureIds.length || a.zIndex - b.zIndex).forEach(show)
+    const partly = group.filter((f) => f.structureIds.some(covered))
+    // Where neither is a building's own, the one fewer buildings share, then the lower.
+    const whole = group.filter((f) => !replaced.has(f.id) && !partly.includes(f)).sort((a, b) => a.structureIds.length - b.structureIds.length || a.zIndex - b.zIndex)
+    for (const f of [...whole, ...partly]) claim(f, own(f))
+    whole.forEach(show)
     // Replaced in one of its buildings is not replaced in the others.
-    for (const f of group) if (f.structureIds.some(covered) && !f.structureIds.every(covered)) show(f)
+    for (const f of group) if (!shown.has(f.id) && f.structureIds.some(covered) && f.structureIds.some((id) => (byStructure.get(id) ?? f.id) === f.id)) show(f)
   }
-  for (const pick of picks) add(pick.map((id) => byId.get(id)))
-  add(floors.filter((f) => f.isDefault))
-  return { visible: [...shown].sort(), byStructure }
+  for (const pick of picks) add(pick.map((id) => byId.get(id)), (f) => (f.id === pick[0] ? f.structureIds : []))
+  add(floors.filter((f) => f.isDefault), (f) => f.opens ?? [])
+  // Two parts of one level can both show in a building; two levels of it can't.
+  const parts = [...shown].sort().flatMap((id): PartFloor[] => {
+    const f = byId.get(id)!
+    const off = f.structureIds.filter((s) => {
+      const g = byId.get(byStructure.get(s)!)!
+      return g !== f && (g.zIndex !== f.zIndex || g.conflictedFloorIds.includes(id) || f.conflictedFloorIds.includes(g.id))
+    })
+    return off.length ? [{ id, on: f.structureIds.filter((s) => !off.includes(s)), off }] : []
+  })
+  const nowhere = new Set(parts.filter((p) => !p.on.length).map((p) => p.id))
+  return { visible: [...shown].filter((id) => !nowhere.has(id)).sort(), byStructure, parts: parts.filter((p) => p.on.length) }
 }
 export const visibleFloorIds = (floors: IndoorFloor[], picks: FloorPick[]): string[] => floorsShown(floors, picks).visible
 
 /**
  * The floors with each terminal opening on its gates, as Apple Maps opens it, rather than on Mapbox's
- * default: baggage claim or the street door, at JFK, LaGuardia and Newark. A building whose own default has
- * the gates, or with no floor described so, is left as it is, and so is a default it shares with a building
- * that has no gates floor of its own. Mirrors `openingAtGates` in the iPhone app.
+ * default: baggage claim or the street door, at JFK, LaGuardia and Newark. Settled building by building
+ * (`opens`): a floor it shares with a second terminal can be the one for it and not for the other. A
+ * building whose own default has the gates, or with no floor described so, is left as it is, and so is a
+ * default it shares with a building that has no gates floor of its own. Mirrors `openingAtGates` in the iPhone app.
  */
 export function openingAtGates(floors: IndoorFloor[]): IndoorFloor[] {
   // Not JFK Terminal 5's "Arrival Gates Level".
   const hasGates = (f: IndoorFloor) => /gates/i.test(f.description) && !/arrival/i.test(f.description)
   // "Baggage Claim & Gates Level" is the last choice: all LaGuardia Terminal B has, but JFK Terminal 4 has better.
   const rank = (f: IndoorFloor) => (/baggage/i.test(f.description) ? 1 : 0)
-  const settled = new Set(floors.filter((f) => f.isDefault && hasGates(f) && !rank(f)).flatMap((f) => f.structureIds))
-  const opened = new Set<string>(), chosen = new Set<string>()
-  // The plainest first: "Gates Level" before "Check-In & Gates Level". Of two alike the upper: Terminal 4's
-  // third floor has most of its gates, its second a few.
-  const order = floors.filter((f) => hasGates(f) && f.structureIds.length).sort((a, b) => rank(a) - rank(b) || a.description.length - b.description.length || b.zIndex - a.zIndex || (a.id < b.id ? -1 : 1))
-  for (const f of order) {
-    if (f.structureIds.some((id) => settled.has(id) || opened.has(id))) continue
-    chosen.add(f.id)
-    f.structureIds.forEach((id) => opened.add(id))
+  const settled = (f: IndoorFloor) => f.isDefault && !rank(f)
+  /** Which gates floor each building opens on, and the buildings Mapbox opens on another floor. */
+  const opensOn = new Map<string, string>(), moved = new Set<string>()
+  // A default with the gates, then the plainest: "Gates Level" before "Check-In & Gates Level". Of two alike the
+  // upper: Terminal 4's third floor has most of its gates, its second a few.
+  const order = floors.filter(hasGates).sort((a, b) => Number(settled(b)) - Number(settled(a)) || rank(a) - rank(b) || a.description.length - b.description.length || b.zIndex - a.zIndex || (a.id < b.id ? -1 : 1))
+  for (const f of order) for (const id of f.structureIds) {
+    if (opensOn.has(id)) continue
+    opensOn.set(id, f.id)
+    if (!settled(f)) moved.add(id)
   }
-  if (!chosen.size) return floors
-  const left = (f: IndoorFloor) => !f.structureIds.length || f.structureIds.some((id) => !opened.has(id))
-  return floors.map((f) => { const isDefault = chosen.has(f.id) || (f.isDefault && left(f)); return isDefault === f.isDefault ? f : { ...f, isDefault } })
+  if (!opensOn.size) return floors
+  const left = (f: IndoorFloor) => !f.structureIds.length || f.structureIds.some((id) => !moved.has(id))
+  return floors.map((f) => {
+    const gates = f.structureIds.some((id) => opensOn.get(id) === f.id), isDefault = gates || (f.isDefault && left(f))
+    if (!isDefault) return f.isDefault ? { ...f, isDefault } : f
+    return { ...f, isDefault, opens: f.structureIds.filter((id) => (opensOn.get(id) ?? f.id) === f.id) }
+  })
 }
 
 export function metresBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {

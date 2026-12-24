@@ -8,11 +8,13 @@
 //   chicago-speed.json, chicago-red.json, dc.json, edmonton.json, toronto.json, calgary.json,
 //   canberra.json   the cities' own lists
 //   nyc-speed.json, nyc-red.json, nyc-streets.json   New York's camera tickets by corner, and its streets
-//   fetched.json   the day each city's list was read, by file; never the files' own times, which a copy changes
+//
+// scripts/camera-lists.json, in git, has the day each city's list was read and the SHA-256 of what came.
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dayRead, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
+import { CITY_LISTS, dayRead, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, withoutBanned, type CameraLists, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
 import { decodeCameras, encodeCamera, tileKey, type CameraIndex, type CameraRow, type MapCamera } from '../src/lib/cameraTiles'
 
 /** How many parts the fetcher asks for the world in. */
@@ -25,16 +27,17 @@ const read = (name: string) => JSON.parse(readFileSync(join(source, name), 'utf8
 /** What is published now, for a source that could not be had this time. */
 const before: MapCamera[] = existsSync(out) ? readdirSync(out).filter((f) => f !== 'index.json').flatMap((f) => decodeCameras(JSON.parse(readFileSync(join(out, f), 'utf8')))) : []
 const published: CameraIndex | null = existsSync(join(out, 'index.json')) ? JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')) : null
-/** The day each city's list was read, which its cards give: the day fetched.json gives its answer, or, kept, as before. */
+/** The day each city's list was read, which its cards give: the day camera-lists.json gives this very answer, or, kept, as before. */
 const asOf: NonNullable<CameraIndex['asOf']> = {}
 const kept = (from: MapCamera['source']) => {
   console.log(`${from}: not fetched, kept as published`)
   if (published?.asOf?.[from]) asOf[from] = published.asOf[from]
   return before.filter((c) => c.source === from)
 }
-const fetched: Record<string, unknown> = has('fetched.json') ? read('fetched.json') : {}
-const fresh = (from: MapCamera['source'], files: string[], cameras: MapCamera[]) => {
-  asOf[from] = dayRead(fetched, files)
+const lists = JSON.parse(readFileSync(new URL('./camera-lists.json', import.meta.url), 'utf8')) as CameraLists
+const sha256 = (name: string) => createHash('sha256').update(readFileSync(join(source, name))).digest('hex')
+const fresh = (from: keyof typeof CITY_LISTS, cameras: MapCamera[]) => {
+  asOf[from] = dayRead(lists, CITY_LISTS[from], sha256)
   return cameras
 }
 
@@ -59,14 +62,14 @@ const nyc = () => {
   return found
 }
 const cities = [
-  ...(has('chicago-speed.json') && has('chicago-red.json') ? fresh('City of Chicago', ['chicago-speed.json', 'chicago-red.json'], [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight')]) : kept('City of Chicago')),
-  ...(has('dc.json') ? fresh('DC Open Data', ['dc.json'], parseDC(read('dc.json'))) : kept('DC Open Data')),
-  ...(has('edmonton.json') ? fresh('City of Edmonton', ['edmonton.json'], parseEdmonton(read('edmonton.json'))) : kept('City of Edmonton')),
-  ...(has('toronto.json') ? fresh('City of Toronto', ['toronto.json'], parseToronto(read('toronto.json'))) : kept('City of Toronto')),
-  ...(has('calgary.json') ? fresh('City of Calgary', ['calgary.json'], parseCalgary(read('calgary.json'))) : kept('City of Calgary')),
-  ...(has('canberra.json') ? fresh('ACT Government', ['canberra.json'], parseCanberra(read('canberra.json'))) : kept('ACT Government')),
+  ...(has('chicago-speed.json') && has('chicago-red.json') ? fresh('City of Chicago', [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight')]) : kept('City of Chicago')),
+  ...(has('dc.json') ? fresh('DC Open Data', parseDC(read('dc.json'))) : kept('DC Open Data')),
+  ...(has('edmonton.json') ? fresh('City of Edmonton', parseEdmonton(read('edmonton.json'))) : kept('City of Edmonton')),
+  ...(has('toronto.json') ? fresh('City of Toronto', parseToronto(read('toronto.json'))) : kept('City of Toronto')),
+  ...(has('calgary.json') ? fresh('City of Calgary', parseCalgary(read('calgary.json'))) : kept('City of Calgary')),
+  ...(has('canberra.json') ? fresh('ACT Government', parseCanberra(read('canberra.json'))) : kept('ACT Government')),
 ]
-const corners = has('nyc-speed.json') && has('nyc-red.json') && has('nyc-streets.json') ? fresh('NYC Open Data', ['nyc-speed.json', 'nyc-red.json'], nyc()) : kept('NYC Open Data')
+const corners = has('nyc-speed.json') && has('nyc-red.json') && has('nyc-streets.json') ? fresh('NYC Open Data', nyc()) : kept('NYC Open Data')
 const all = withoutBanned(mergeCameras(cities, osm, corners, !whole), read('countries.json') as Countries)
 
 const tiles = new Map<string, CameraRow[]>()

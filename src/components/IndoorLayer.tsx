@@ -1,8 +1,9 @@
 import mapboxgl, { type GeoJSONSource, type Map as MapboxMap } from 'mapbox-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, canHaveLabel, inRing, isFacilityRow, loadAirport, ownerOf, ringsMeet, terminalDesignation, type AirportData, type DirectoryItem, type PlanLabel } from '../lib/airportDirectory'
-import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
+import { AirportFloors, NO_FLOORS, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
 import { levelText } from '../lib/airportSigns'
+import { ALL_SHAPES, shapesOf, type FloorShapes } from '../lib/floorShapes'
 import { INDOOR_MIN_ZOOM, cellsIn, loadCell, mergeCells } from '../lib/indoor'
 import { AirportLayers, STRUCTURE, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
@@ -80,7 +81,6 @@ function middleOf(map: MapboxMap, inset: number): Center {
   const c = map.unproject([(w + inset) / 2, h / 2])
   return { latitude: c.lat, longitude: c.lng }
 }
-const NO_FLOORS: FloorView = { structure: null, floors: [], shown: null, visible: [] }
 
 /** The terminal a Mapbox building is, as the directory names it: by the building's own name
  *  ("JFK Terminal 4"), else by where its centre is. */
@@ -122,6 +122,11 @@ function wallsIn(map: MapboxMap): Walls[] {
     }
   }
   return out
+}
+/** What to draw of the floors only some of their buildings are on, from the loaded tiles. */
+function floorShapes(map: MapboxMap, view: FloorView, walls: Walls[]): FloorShapes {
+  if (!view.parts.length) return ALL_SHAPES
+  return shapesOf(view.parts, ['indoor_floorplan', 'indoor_label'].flatMap((sourceLayer) => map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer })), walls)
 }
 const wallsKey = (walls: Walls[]) => walls.map((w) => `${w.id},${w.ring.length},${w.west},${w.south}`).sort().join()
 /** Whether any building is on screen: a plan loads with the tiles for a mile around, and the streets
@@ -278,6 +283,8 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
         // A car park counts only when nothing else is near (structureNear), even from inside it.
         model.current.setOutlines((p) => walls.current.find((w) => terminals.has(w.id) && inRing(p, w.ring))?.id ?? null)
         take(floors.sort((a, b) => a.id.localeCompare(b.id)), structures.sort((a, b) => a.id.localeCompare(b.id)))
+        // The same floors can have more shapes with every tile.
+        if (model.current.view.parts.length) layers.current?.show(model.current.view.visible, model.current.allFloors, floorShapes(map, model.current.view, walls.current))
         const row = sought.current
         // Asked where the row is on screen with its tiles whole, so which tile came first can't
         // decide between two labels of its name.
@@ -360,7 +367,7 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
       // Throws on a map that has been removed, before addImage could give it a new, empty style.
       map.getSource(STATION_SRC)
       layers.current ??= new AirportLayers(map)
-      layers.current.install(live.current.dark, model.current.view.visible, true)
+      layers.current.install(live.current.dark, model.current.view.visible, true, floorShapes(map, model.current.view, walls.current))
       installStation(map, live.current.dark)
     }
     const safe = () => { try { setup() } catch { /* style still loading; style.load runs it again */ } }
@@ -377,11 +384,11 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
   useEffect(() => {
     if (!map) return
     try {
-      layers.current?.show(view.visible, model.current.allFloors)
+      layers.current?.show(view.visible, model.current.allFloors, floorShapes(map, view, walls.current))
       layers.current?.setVisible(enabled)
       for (const id of STATION_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none')
     } catch { /* style reloading; setup applies the current floors */ }
-  }, [map, view.visible, enabled])
+  }, [map, view.visible, view.parts, enabled])
 
   // Over the plan, the map's 3D buildings would hide it, and its own place names (every floor's at
   // once) would double the plan's. Both give way while it shows.

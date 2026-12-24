@@ -5,6 +5,7 @@
 // JFK, LaGuardia and Newark (December 2026), as in the iPhone app.
 import type { ExpressionSpecification, LayerSpecification, Map as MapboxMap } from 'mapbox-gl'
 import { FLOOR_FADE_MS, PLAN_FADE, swapsFloor } from './airportFloors'
+import { ALL_SHAPES, type FloorShapes } from './floorShapes'
 import { DIRECTORY_COLOR, GATE_INK, INDOOR_SOURCE, INDOOR_TILESET, KIND_RULES, NOT_PLACES, PLACE_SHAPES, indoorName, isFacility, type IndoorFloor, type IndoorKind } from './mapboxIndoor'
 import { isStandard, streetsSource } from './mapStyle'
 import type { Place } from './types'
@@ -69,7 +70,11 @@ const widened = (width: Exp, by: number): Exp => (width as unknown[]).map((v, i)
 const ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', ...LINKS, ...SMALL_LINKS, 'service']
 
 // ---------- filters
-const onFloor = (ids: string[]): Exp => ['in', ['get', 'floor_id'], ['literal', ids]]
+/** On one of these floors; of one that only some of its buildings are on, just the shapes that stand in those. */
+const onFloor = (ids: string[], { kept }: FloorShapes = ALL_SHAPES): Exp => {
+  const whole: Exp = ['in', ['get', 'floor_id'], ['literal', ids.filter((id) => !kept[id])]], parts = ids.filter((id) => kept[id])
+  return parts.length ? ['any', whole, ...parts.map((id): Exp => ['all', ['==', ['get', 'floor_id'], id], ['in', ['get', 'id'], ['literal', kept[id]]]])] : whole
+}
 const isOne = (key: string, values: string[]): Exp => ['match', ['get', key], values, true, false]
 const isNot = (key: string, values: string[]): Exp => ['match', ['get', key], values, false, true]
 const hasName: Exp = ['!=', ['coalesce', ['get', 'name'], ''], '']
@@ -91,14 +96,16 @@ const TIER_KINDS: Record<Tier, IndoorKind[]> = {
 
 /** One tier's places on the chosen floors, by the same test as the directory (isDirectoryPlace).
  *  Every place is in exactly one tier; one drawn as a badge alone needs no name. */
-export function tierFilter(tier: Tier, ids: string[]): Exp {
+export function tierFilter(tier: Tier, ids: string[], shapes?: FloorShapes): Exp {
   const named = TIERS.find((t) => t.id === tier)!.named
-  return ['all', onFloor(ids), isOne('shape_type', PLACE_SHAPES), isNot('class', NOT_PLACES), isNot('type', ['inaccessible']),
+  return ['all', onFloor(ids, shapes), isOne('shape_type', PLACE_SHAPES), isNot('class', NOT_PLACES), isNot('type', ['inaccessible']),
     ['!', ['all', isOne('class', ['security']), isExit]],
     ...(named ? [hasName] : []), ['match', kindOf, TIER_KINDS[tier], true, false]] as unknown as Exp
 }
-const gateFilter = (ids: string[]): Exp => ['all', onFloor(ids), ['==', ['get', 'shape_type'], 'gate'], hasName]
-const wallFilter = (ids: string[]): Exp => ['all', onFloor(ids), ['!=', ['get', 'shape_type'], 'area']]
+const gateFilter = (ids: string[], shapes?: FloorShapes): Exp => ['all', onFloor(ids, shapes), ['==', ['get', 'shape_type'], 'gate'], hasName]
+const wallFilter = (ids: string[], shapes: FloorShapes = ALL_SHAPES): Exp => ['all', onFloor(ids, shapes), ['!=', ['get', 'shape_type'], 'area'],
+  // Its outline would cross the next building's floor.
+  ...(shapes.spanning.length ? [['!', ['in', ['get', 'id'], ['literal', shapes.spanning]]] as Exp] : [])]
 
 /** A room's fill, by what it is. The class alone doesn't say: restrooms are "venue_services", and
  *  lounges and an airline's own rooms are "travel", as a baggage carousel is. */
@@ -114,6 +121,8 @@ const roomColor = (p: (typeof PALETTE)['dark' | 'light']): Exp => ['case',
 /** Concourses, the checkpoints standing in them (which would be hidden under them), the rooms along
  *  them, then baggage carousels. */
 const ROOM_ORDER: Exp = ['case', isOne('class', ['security']), 0.75, isOne('shape_type', ['area']), 0, isOne('class', ['corridor']), 0.5, isOne('shape_type', ['carousel']), 2, 1]
+/** A hall that runs on into a building on another floor lies under that floor. */
+const roomOrder = ({ spanning }: FloorShapes): Exp => (spanning.length ? ['case', ['in', ['get', 'id'], ['literal', spanning]], -1, ROOM_ORDER] : ROOM_ORDER)
 
 // ---------- badges
 /** Material Symbols shapes (Apache 2.0) on a 24-unit square. */
@@ -222,13 +231,16 @@ const planOpacity = (shown: boolean): Exp => ['interpolate', ['linear'], ['zoom'
 const fadeIn = (zoom: number): Exp => ['interpolate', ['linear'], ['zoom'], zoom, 0, zoom + 0.25, 1]
 export const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const shownKey = (ids: string[], shapes: FloorShapes) => (shapes === ALL_SHAPES ? ids.join() : JSON.stringify([ids, shapes]))
+
 /** The airport's layers on one map: two sets of plan layers take turns, so the floor left fades out
  *  while the new one fades in. */
 export class AirportLayers {
   private front: SetName = 'a'
   /** Floors each set holds. */
   private held: Record<SetName, string[]> = { a: [], b: [] }
-  private shown: string[] = []
+  private shown = ''
+  private shapes = ALL_SHAPES
   private cancelFlip: (() => void) | null = null
   private on = true
   private apron = false
@@ -237,13 +249,14 @@ export class AirportLayers {
   constructor(private map: MapboxMap) {}
 
   /** Puts the layers (back) on a style that has just loaded, or redraws them for day or night. */
-  install(dark: boolean, floorIds: string[], on: boolean) {
+  install(dark: boolean, floorIds: string[], on: boolean, shapes = ALL_SHAPES) {
     const { map } = this
     this.cancelFlip?.()
     this.on = on
     this.front = 'a'
     this.held = { a: floorIds, b: [] }
-    this.shown = floorIds
+    this.shown = shownKey(floorIds, shapes)
+    this.shapes = shapes
     addImages(map)
     if (!map.getSource(INDOOR_SOURCE)) map.addSource(INDOOR_SOURCE, { type: 'vector', url: INDOOR_TILESET })
     for (const id of AIRPORT_LAYERS) if (map.getLayer(id)) map.removeLayer(id)
@@ -290,15 +303,15 @@ export class AirportLayers {
     for (const set of ['a', 'b'] as const) {
       const transition = { duration: reducedMotion() ? 0 : FLOOR_FADE_MS, delay: 0 }
       addPlan({
-        id: plan(set), type: 'fill', 'source-layer': 'indoor_floorplan', minzoom: PLAN_FADE.start, filter: onFloor(this.held[set]),
-        layout: { visibility, 'fill-sort-key': ROOM_ORDER },
+        id: plan(set), type: 'fill', 'source-layer': 'indoor_floorplan', minzoom: PLAN_FADE.start, filter: onFloor(this.held[set], shapes),
+        layout: { visibility, 'fill-sort-key': roomOrder(shapes) },
         paint: {
           'fill-color': roomColor(p),
           'fill-opacity': planOpacity(set === this.front), 'fill-opacity-transition': transition, 'fill-emissive-strength': 1,
         },
       })
       addPlan({
-        id: walls(set), type: 'line', 'source-layer': 'indoor_floorplan', minzoom: PLAN_FADE.start, filter: wallFilter(this.held[set]),
+        id: walls(set), type: 'line', 'source-layer': 'indoor_floorplan', minzoom: PLAN_FADE.start, filter: wallFilter(this.held[set], shapes),
         paint: {
           'line-color': p.gap, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.5, 17, 1, 19, 1.5],
           'line-opacity': planOpacity(set === this.front), 'line-opacity-transition': transition, 'line-emissive-strength': 1,
@@ -310,7 +323,7 @@ export class AirportLayers {
     // A small dot for a place whose badge has no room yet; a placed badge covers its dot.
     for (const t of TIERS) {
       addTop({
-        id: dots(t.id), type: 'circle', minzoom: t.dots, filter: tierFilter(t.id, floorIds), layout: { visibility },
+        id: dots(t.id), type: 'circle', minzoom: t.dots, filter: tierFilter(t.id, floorIds, shapes), layout: { visibility },
         paint: {
           'circle-color': kindColor,
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 15.6, 2, 18, 3.5], 'circle-opacity': fadeIn(t.dots),
@@ -320,7 +333,7 @@ export class AirportLayers {
     }
     for (const t of TIERS) {
       addTop({
-        id: places(t.id), type: 'symbol', minzoom: t.minzoom, filter: tierFilter(t.id, floorIds),
+        id: places(t.id), type: 'symbol', minzoom: t.minzoom, filter: tierFilter(t.id, floorIds, shapes),
         layout: {
           visibility, 'icon-image': badge, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.8, 17, 0.95, 19, 1.1], 'icon-padding': 1,
           // The checkpoint and baggage claim before the desks and carousels in them.
@@ -341,7 +354,7 @@ export class AirportLayers {
       })
     }
     addTop({
-      id: GATES, type: 'symbol', minzoom: PLAN_FADE.start, filter: gateFilter(floorIds),
+      id: GATES, type: 'symbol', minzoom: PLAN_FADE.start, filter: gateFilter(floorIds, shapes),
       layout: {
         visibility, 'icon-image': GATE_PLATE, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 2, 1, 2], 'icon-padding': 1, 'text-padding': 1,
         // Neighbouring gates step aside for each other rather than one hiding the next.
@@ -366,10 +379,13 @@ export class AirportLayers {
   }
 
   /** Draws these floors. A building's floor swapped for another crossfades; terminals coming and
-   *  going with their tiles join or leave the set showing, so the whole airport doesn't blink. */
-  show(floorIds: string[], floors: IndoorFloor[]) {
-    if (floorIds.join() === this.shown.join() || !this.map.getLayer(GATES)) return
-    this.shown = floorIds
+   *  going with their tiles join or leave the set showing, so the whole airport doesn't blink. `shapes`
+   *  keeps a floor two terminals share to the one that is on it. */
+  show(floorIds: string[], floors: IndoorFloor[], shapes = ALL_SHAPES) {
+    const key = shownKey(floorIds, shapes)
+    if (key === this.shown || !this.map.getLayer(GATES)) return
+    this.shown = key
+    this.shapes = shapes
     this.cancelFlip?.()
     this.cancelFlip = null
     const onScreen = this.held[this.front]
@@ -393,8 +409,10 @@ export class AirportLayers {
 
   private hold(set: SetName, ids: string[]) {
     this.held[set] = ids
-    this.map.setFilter(plan(set), onFloor(ids))
-    this.map.setFilter(walls(set), wallFilter(ids))
+    this.map.setFilter(plan(set), onFloor(ids, this.shapes))
+    this.map.setFilter(walls(set), wallFilter(ids, this.shapes))
+    const order = roomOrder(this.shapes)
+    if (JSON.stringify(this.map.getLayoutProperty(plan(set), 'fill-sort-key')) !== JSON.stringify(order)) this.map.setLayoutProperty(plan(set), 'fill-sort-key', order)
   }
 
   private fade() {
@@ -405,8 +423,8 @@ export class AirportLayers {
   }
 
   private setLabels(ids: string[]) {
-    for (const t of TIERS) { this.map.setFilter(dots(t.id), tierFilter(t.id, ids)); this.map.setFilter(places(t.id), tierFilter(t.id, ids)) }
-    this.map.setFilter(GATES, gateFilter(ids))
+    for (const t of TIERS) { this.map.setFilter(dots(t.id), tierFilter(t.id, ids, this.shapes)); this.map.setFilter(places(t.id), tierFilter(t.id, ids, this.shapes)) }
+    this.map.setFilter(GATES, gateFilter(ids, this.shapes))
   }
 
   dispose() { this.cancelFlip?.() }

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { SAME_CAMERA_M } from './cameraBuild'
+import { CITY_LISTS, SAME_CAMERA_M, dayRead, type CameraLists } from './cameraBuild'
 import { distanceMeters } from './roadCameras'
 import { describe, expect, it } from 'vitest'
 import { cameraDate, TILE_DEG, decodeCameras, encodeCamera, facing, limitLabel, tileKey, tilesIn, type CameraIndex, type MapCamera } from './cameraTiles'
@@ -69,7 +69,11 @@ describe('the published snapshot', () => {
   })
   it('says when each source was read, a city\'s never by OpenStreetMap\'s date', () => {
     for (const source of new Set(cameras.map((c) => c.source))) expect(cameraDate(index, source), source).toMatch(/^[A-Z][a-z]{2} \d{1,2}, 20\d\d$/)
-    for (const day of Object.values(index.asOf ?? {})) expect(day).toMatch(/^20\d\d-\d\d-\d\d$/)
+    // Each city's by the record beside the scripts, which has the address it was read at and what came.
+    const lists = JSON.parse(readFileSync('scripts/camera-lists.json', 'utf8')) as CameraLists
+    expect(index.asOf).toEqual(Object.fromEntries(Object.entries(CITY_LISTS).map(([source, files]) => [source, dayRead(lists, files)])))
+    expect(Object.keys(lists).sort()).toEqual(Object.values(CITY_LISTS).flat().sort())
+    for (const [file, { url, sha256 }] of Object.entries(lists)) { expect(new URL(url).protocol, file).toBe('https:'); expect(sha256, file).toMatch(/^[0-9a-f]{64}$/) }
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', asOf: { 'City of Calgary': '2026-12-24' }, tiles: {} }, 'City of Calgary')).toBe('Dec 24, 2026')
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'OpenStreetMap')).toBe('Dec 20, 2026')
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'City of Calgary')).toBeNull()

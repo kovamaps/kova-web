@@ -40,14 +40,19 @@ function standard() {
   type Layer = { id: string; paint?: Record<string, unknown> }
   const layers: Layer[] = [{ id: 'indoor-fill' }], sources: Record<string, unknown> = { composite: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } }
   const place = (l: Layer, before?: string) => { const i = before ? layers.findIndex((x) => x.id === before) : -1; layers.splice(i < 0 ? layers.length : i, 0, l) }
+  const heard = new Map<string, Set<(e: object) => void>>(), frames = { asked: 0 }
+  const fire = (type: string, e: object = {}) => { for (const f of [...(heard.get(type) ?? [])]) f(e) }
   const map = {
+    on: (type: string, f: (e: object) => void) => { heard.set(type, (heard.get(type) ?? new Set()).add(f)) },
+    once: (type: string, f: (e: object) => void) => { const g = (e: object) => { heard.get(type)!.delete(g); f(e) }; map.on(type, g) },
+    triggerRepaint: () => { frames.asked++ },
     getStyle: () => ({ imports: [{}], sources, layers }), getSource: (id: string) => sources[id] && { ...(sources[id] as object), setData: (data: unknown) => { (sources[id] as { data: unknown }).data = data } },
     addSource: (id: string, s: unknown) => { sources[id] = s }, getLayer: (id: string) => layers.find((l) => l.id === id), addLayer: place,
     removeLayer: (id: string) => { layers.splice(layers.findIndex((l) => l.id === id), 1) },
     moveLayer: (id: string, before: string) => { const [l] = layers.splice(layers.findIndex((x) => x.id === id), 1); place(l, before) },
     setPaintProperty: (id: string, k: string, v: unknown) => { layers.find((l) => l.id === id)!.paint![k] = v },
   }
-  return { layers, sources, map: map as unknown as MapboxMap }
+  return { layers, sources, fire, frames, map: map as unknown as MapboxMap }
 }
 
 describe('street names around a plan', () => {
@@ -64,5 +69,19 @@ describe('street names around a plan', () => {
     expect(layers).toHaveLength(PLAN_NAMES.length + 2)
     syncPlanStreets(map, null, { dark: true, satellite: false })
     expect(layers.map((l) => l.id)).toEqual(['indoor-fill'])
+  })
+  it('are placed once more after more of the plan has loaded, though the map is still', () => {
+    const { map, fire, frames } = standard(), look = { over: 'indoor-fill', dark: true, satellite: false }
+    syncPlanStreets(map, groundOf([square(50)]), look)
+    syncPlanStreets(map, groundOf([square(90)]), look)
+    fire('sourcedata', { sourceId: 'composite' }); fire('render')
+    expect(frames.asked).toBe(0)
+    // A tile each: the frame that takes them in, then one that places the names by them, and no more.
+    fire('sourcedata', { sourceId: PLAN_CLIP }); fire('sourcedata', { sourceId: PLAN_CLIP })
+    expect(frames.asked).toBe(0)
+    fire('render'); fire('render')
+    expect(frames.asked).toBe(1)
+    fire('sourcedata', { sourceId: PLAN_CLIP }); fire('render')
+    expect(frames.asked).toBe(2)
   })
 })

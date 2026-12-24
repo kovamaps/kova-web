@@ -119,3 +119,24 @@ for (const [what, latitude, longitude, zoom, floor, dark] of [
     expect(theirs.on).toBeGreaterThan(150)
   })
 })
+
+// Mapbox places names before it reads the clip, so on a map nobody touches a number on ground that came last
+// stayed on the plan ("35", beside the Oculus) until something else drew a frame.
+test.describe('the Oculus, when more of its plan loads on a still map', () => {
+  test.use({ colorScheme: 'dark' })
+  test('loses the house numbers on the new ground', async ({ page }) => {
+    await openPlan(page, { latitude: 40.7116, longitude: -74.011, zoom: 17.4 }, /Westfield/)
+    await expect(async () => { await settled(page); expect((await names(page)).around['kova-plan-numbers']).toBeGreaterThan(3) }).toPass({ timeout: 30_000 })
+    const ground = (some: 'none' | 'all') => page.evaluate((some) => {
+      const w = window as never as { planMap: import('mapbox-gl').Map; whole?: GeoJSON.FeatureCollection }
+      w.whole ??= (w.planMap.getStyle().sources['kova-plan-clip'] as { data: GeoJSON.FeatureCollection }).data
+      w.planMap.getSource<import('mapbox-gl').GeoJSONSource>('kova-plan-clip')!.setData(some === 'all' ? w.whole : { type: 'FeatureCollection', features: [] })
+    }, some)
+    await ground('none')
+    await settled(page)
+    await ground('all')
+    expect((await names(page)).onPlan.length).toBeGreaterThan(3)
+    // `settled` would ask for the very frame this is about.
+    await expect.poll(async () => (await names(page)).onPlan, { timeout: 6000 }).toEqual([])
+  })
+})

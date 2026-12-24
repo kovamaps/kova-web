@@ -97,12 +97,22 @@ export const sameKind = (city: CameraKind, osm: CameraKind) => osm === city || (
 /** A ticket names a corner, and the pole is up to half a block from it. */
 const SAME_CORNER_M = 80
 
-/** The day a city's list was read, "2026-12-24": the oldest of its files, by the dates the fetcher wrote down. */
-export function dayRead(fetched: Record<string, unknown>, files: string[]): string {
+/** What scripts/camera-lists.json says of each list, by file: where and on which day it was read, and its SHA-256. */
+export type CameraLists = Record<string, { url: string; read: string; sha256: string }>
+/** The files each city's cameras come from. */
+export const CITY_LISTS = {
+  'City of Chicago': ['chicago-speed.json', 'chicago-red.json'], 'DC Open Data': ['dc.json'], 'City of Edmonton': ['edmonton.json'], 'City of Toronto': ['toronto.json'],
+  'City of Calgary': ['calgary.json'], 'ACT Government': ['canberra.json'], 'NYC Open Data': ['nyc-speed.json', 'nyc-red.json'],
+} satisfies Partial<Record<MapCamera['source'], string[]>>
+
+/** The day a city's list was read, "2026-12-24": the oldest of its files, by the record in git. `hashOf`
+ *  gives the SHA-256 of the file at hand, which has to be the one recorded. */
+export function dayRead(lists: CameraLists, files: string[], hashOf?: (file: string) => string): string {
   const days = files.map((f) => {
-    const day = fetched[f]
-    if (typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) && new Date(`${day}T00:00:00Z`).toJSON()?.startsWith(day)) return day
-    throw new Error(`fetched.json has no day for ${f}: add the day it was read, or delete ${f} and fetch it again`)
+    const { read: day, sha256 } = lists[f] ?? {}
+    if (!day || !/^\d{4}-\d\d-\d\d$/.test(day) || !new Date(`${day}T00:00:00Z`).toJSON()?.startsWith(day)) throw new Error(`camera-lists.json has no day for ${f}: delete ${f} and fetch it again`)
+    if (hashOf && hashOf(f) !== sha256) throw new Error(`${f} is not the one camera-lists.json has: delete it and fetch it again`)
+    return day
   })
   return days.sort()[0]
 }

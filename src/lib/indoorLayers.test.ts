@@ -4,7 +4,8 @@ import type { Map as MapboxMap } from 'mapbox-gl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AIRPORT_LAYERS, AirportLayers, INDOOR_TAP_LAYERS, PALETTE, TIERS, describeIndoorPlaces, indoorPlaceAt, tierFilter } from './indoorLayers'
 import { FLOOR_FADE_MS } from './airportFloors'
-import { indoorKind, type IndoorFloor } from './mapboxIndoor'
+import { shapesOf } from './floorShapes'
+import { floorsShown, indoorKind, openingAtGates, type IndoorFloor } from './mapboxIndoor'
 
 /** Just enough of a map to hold layers and hand out frames. */
 function fakeMap(imports = true) {
@@ -22,6 +23,7 @@ function fakeMap(imports = true) {
     setFilter: (id: string, f: unknown) => { layers.get(id).filter = f },
     setPaintProperty: (id: string, k: string, v: unknown) => { layers.get(id).paint[k] = v },
     setLayoutProperty: (id: string, k: string, v: unknown) => { (layers.get(id).layout ??= {})[k] = v },
+    getLayoutProperty: (id: string, k: string) => layers.get(id).layout?.[k],
     on: (e: string, f: () => void) => { on.set(e, (on.get(e) ?? new Set()).add(f)) }, off: (e: string, f: () => void) => { on.get(e)?.delete(f) },
     isSourceLoaded: () => loaded, triggerRepaint: () => {},
     queryRenderedFeatures: () => map.hits,
@@ -183,6 +185,70 @@ describe('changing floors', () => {
     expect(map.listeners()).toBe(0)
     vi.advanceTimersByTime(1000)
     expect(drawn(map).join()).toContain('t1')
+  })
+})
+
+describe('a floor two terminals share, with only one of them on it', () => {
+  // A stands west of longitude 0, B east of it. Both have the ground floor; A is on its gates.
+  const box = (w: number, e: number, s = 0, n = 10): GeoJSON.Polygon => ({ type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] })
+  const walls = [{ id: 'A', ring: box(-10, 0).coordinates[0] as [number, number][] }, { id: 'B', ring: box(0, 10).coordinates[0] as [number, number][] }]
+  const level = (id: string, structureIds: string[], zIndex: number, description: string, conflictedFloorIds: string[], isDefault = false): IndoorFloor => ({ id, name: String(zIndex), description, structureIds, zIndex, isDefault, connectedFloorIds: [], conflictedFloorIds })
+  const both = [level('ground', ['A', 'B'], 0, 'Ground Floor', ['gates'], true), level('gates', ['A'], 1, 'Gates Level', ['ground'])]
+  const shape = (id: string, floor_id: string, geometry: GeoJSON.Geometry, more: object = {}) => ({ properties: { id, floor_id, shape_type: 'room', class: 'retail', name: id, ...more }, geometry })
+  const pin = (x: number): GeoJSON.Point => ({ type: 'Point', coordinates: [x, 5] })
+  const rooms = [
+    // Its wall is the wall between the two, and a hair over it.
+    shape('ground in A', 'ground', box(-5, 0.01)), shape('ground in B', 'ground', box(0, 5)), shape('ground hall', 'ground', box(-8, 8, 4, 6), { class: 'corridor' }), shape('ground outside', 'ground', box(11, 12)),
+    shape('gates in A', 'gates', box(-5, 0)), shape('gates hall', 'gates', box(-9, 0, 3, 7), { class: 'corridor' }),
+  ]
+  const labels = [shape('shop on ground in A', 'ground', pin(-3)), shape('shop on ground in B', 'ground', pin(3)), shape('shop on gates in A', 'gates', pin(-3)), shape('A1', 'gates', pin(-6), { shape_type: 'gate' }), shape('G1', 'ground', pin(-6), { shape_type: 'gate' }), shape('B1', 'ground', pin(6), { shape_type: 'gate' })]
+  const evaluate = (e: unknown, f: { properties: object }, type: string) => {
+    const made = expression.createExpression(e, { type, 'property-type': 'data-driven', expression: { interpolated: false, parameters: ['zoom', 'feature'] } })
+    if (made.result !== 'success') throw new Error(JSON.stringify(made.value))
+    return made.value.evaluate({ zoom: 18 }, { type: 1, properties: f.properties })
+  }
+  /** What the layers that aren't faded out draw, by layer. */
+  const rendered = (map: ReturnType<typeof fakeMap>) => {
+    const of = (ids: RegExp, features: typeof rooms) => [...new Set([...map.layers.values()].filter((l) => ids.test(l.id) && !(l.paint['fill-opacity'] ?? l.paint['line-opacity'])?.slice(-1).includes(0)).flatMap((l) => features.filter((f) => evaluate(l.filter, f, 'boolean')).map((f) => f.properties.id)))].sort()
+    return { fills: of(/floorplan/, rooms), walls: of(/walls/, rooms), labels: of(/places|gates/, labels), dots: of(/dots/, labels) }
+  }
+  const alone = {
+    fills: ['gates hall', 'gates in A', 'ground hall', 'ground in B', 'ground outside'], walls: ['gates hall', 'gates in A', 'ground in B', 'ground outside'],
+    labels: ['A1', 'B1', 'shop on gates in A', 'shop on ground in B'], dots: ['shop on gates in A', 'shop on ground in B'],
+  }
+  const opened = openingAtGates(both), now = floorsShown(opened, [])
+  const shapes = shapesOf(now.parts, [...rooms, ...labels], walls)
+
+  it('draws each terminal on its own floor and neither on two', () => {
+    const map = fakeMap(), l = new AirportLayers(map as unknown as MapboxMap)
+    expect(now).toMatchObject({ visible: ['gates', 'ground'], parts: [{ id: 'ground', on: ['B'], off: ['A'] }] })
+    l.install(false, now.visible, true, shapes)
+    expect(rendered(map)).toEqual(alone)
+    const style = { version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: Object.fromEntries(map.sources), layers: [...map.layers.values()].map(({ slot: _, ...x }) => x) }
+    expect(validate(style).map((e: { message: string }) => e.message)).toEqual([])
+  })
+  it('lays a hall both share under the floor of the terminal that is on another', () => {
+    const map = fakeMap()
+    new AirportLayers(map as unknown as MapboxMap).install(false, now.visible, true, shapes)
+    const at = (id: string) => evaluate(plans(map)[0].layout['fill-sort-key'], rooms.find((r) => r.properties.id === id)!, 'number')
+    for (const id of ['gates hall', 'gates in A', 'ground in B']) expect(at('ground hall'), id).toBeLessThan(at(id))
+  })
+  it('goes over to it when a floor is picked, takes in shapes as tiles load, and is whole again after', () => {
+    const { map, l } = setup()
+    const show = (picks: string[][], seen = [...rooms, ...labels]) => { const s = floorsShown(opened, picks); l.show(s.visible, both, shapesOf(s.parts, seen, walls)); vi.advanceTimersByTime(1000) }
+    show([['ground']])
+    expect(rendered(map).fills).toEqual(['ground hall', 'ground in A', 'ground in B', 'ground outside'])
+    show([['gates'], ['ground']], rooms.slice(0, 2))
+    expect(rendered(map).fills).toEqual(['gates hall', 'gates in A', 'ground in B'])
+    show([['gates'], ['ground']])
+    expect(rendered(map)).toEqual(alone)
+    show([['ground'], ['gates']])
+    expect(rendered(map).fills).toEqual(['ground hall', 'ground in A', 'ground in B', 'ground outside'])
+    expect(map.layers.get('kova-indoor-floorplan-a').layout['fill-sort-key']).toBeDefined()
+  })
+  it('counts a shape cut by a tile\'s edge once, by all its pieces', () => {
+    const cut = [shape('cut', 'ground', box(-6, -4)), shape('cut', 'ground', box(-4, -1)), shape('across', 'ground', box(-4, 0)), shape('across', 'ground', box(0, 4))]
+    expect(shapesOf(now.parts, cut, walls)).toEqual({ kept: { ground: ['across'] }, spanning: ['across'] })
   })
 })
 

@@ -2,7 +2,7 @@
 // does to both. Plain state, no map and no React, so it can be tested. Mirrors the iPhone app's
 // MapboxIndoorViewModel and MapboxIndoorPhase.
 import { floorLabels } from './airportSigns'
-import { floorsOf, floorsShown, metresBetween, openingAtGates, pickOf, structureNear, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
+import { floorsOf, floorsShown, metresBetween, openingAtGates, pickOf, structureNear, type FloorPick, type IndoorFloor, type IndoorStructure, type PartFloor } from './mapboxIndoor'
 
 interface LatLon { latitude: number; longitude: number }
 
@@ -87,8 +87,10 @@ export interface FloorView {
   shown: IndoorFloor | null
   /** Every floor drawn, neighbouring buildings' included. */
   visible: string[]
+  /** Those of them that only some of their buildings are on, and so are drawn only there. */
+  parts: PartFloor[]
 }
-const EMPTY: FloorView = { structure: null, floors: [], shown: null, visible: [] }
+export const NO_FLOORS: FloorView = { structure: null, floors: [], shown: null, visible: [], parts: [] }
 
 export class AirportFloors {
   private floors: IndoorFloor[] = []
@@ -107,7 +109,7 @@ export class AirportFloors {
    *  another building's centre is nearer: a gate at the end of a pier often is nearer the next
    *  terminal's. */
   private anchor: (LatLon & { structureId: string; arrived: boolean; expires: number }) | null = null
-  view: FloorView = EMPTY
+  view: FloorView = NO_FLOORS
 
   get allFloors(): IndoorFloor[] { return this.floors }
   get allStructures(): IndoorStructure[] { return this.structures }
@@ -183,11 +185,11 @@ export class AirportFloors {
     const under = this.center && this.inside(this.center)
     this.structure = held ?? this.structures.find((s) => s.id === under) ?? (this.center ? structureNear(this.center, this.structures) : null)
     const { structure } = this
-    const { visible, byStructure } = floorsShown(this.floors, this.picks)
+    const { visible, byStructure, parts } = floorsShown(this.floors, this.picks)
     const seen = new Set<string>()
     const shownFirst = structure ? floorsOf(structure, this.floors).sort((a, b) => a.zIndex - b.zIndex || Number(visible.includes(b.id)) - Number(visible.includes(a.id))) : []
     const floors = shownFirst.filter((f) => !seen.has(floorName(f)) && seen.add(floorName(f)))
-    const next: FloorView = { structure, floors, visible, shown: shownFirst.find((f) => f.id === byStructure.get(structure!.id)) ?? null }
+    const next: FloorView = { structure, floors, visible, parts, shown: shownFirst.find((f) => f.id === byStructure.get(structure!.id)) ?? null }
     // The same object while nothing changed, so a camera move doesn't redraw anything.
     if (!sameView(this.view, next)) this.view = next
     return this.view
@@ -246,6 +248,7 @@ function nearest(p: LatLon, structures: IndoorStructure[]): IndoorStructure | nu
 }
 
 const floorsKey = (v: FloorView) => v.floors.map((f) => f.id + floorName(f) + f.description).join()
+const partsKey = (v: FloorView) => v.parts.map((p) => `${p.id}:${p.on.join()}:${p.off.join()}`).join(';')
 const sameView = (a: FloorView, b: FloorView) =>
   a.structure?.id === b.structure?.id && a.structure?.name === b.structure?.name && a.shown?.id === b.shown?.id &&
-  a.visible.join() === b.visible.join() && floorsKey(a) === floorsKey(b)
+  a.visible.join() === b.visible.join() && partsKey(a) === partsKey(b) && floorsKey(a) === floorsKey(b)
