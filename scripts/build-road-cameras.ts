@@ -32,14 +32,16 @@ if (!whole && !before.length) throw new Error(`${answers.length} of ${WORLD_PART
 const osmBase: string = whole ? answers.map((a) => a.osm3s.timestamp_osm_base as string).sort()[0] : JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')).osmBase
 const osm = whole ? osmMapCameras(answers.flatMap((a) => a.elements)) : kept('OpenStreetMap')
 const nyc = () => {
-  const streets = read('nyc-streets.json')
-  return ([['nyc-speed.json', 'fixedRadar'], ['nyc-red.json', 'redLight']] as const).flatMap(([file, kind]) => {
+  const streets = read('nyc-streets.json'), review: string[] = []
+  const found = ([['nyc-speed.json', 'fixedRadar'], ['nyc-red.json', 'redLight']] as const).flatMap(([file, kind]) => {
     const { cameras, unplaced, read: alike } = parseNYC(read(file), streets, kind)
     console.log(`New York ${kind}: ${cameras.length} corners, ${unplaced.length} not found, ${alike.length} read by likeness`)
-    // To look over: which streets each was taken for, and what is left.
-    writeFileSync(join(source, `${file.replace('.json', '')}-corners.txt`), [...alike, '', 'NOT FOUND', ...unplaced].join('\n') + '\n')
+    review.push(`${file.replace('.json', '')}: read by likeness`, ...alike.sort(), '', `${file.replace('.json', '')}: not found`, ...unplaced.sort(), '')
     return cameras
   })
+  // To look over, and to see in a diff what a rebuild changed: which streets each was taken for, and what is left.
+  writeFileSync(fileURLToPath(new URL('./nyc-corners.txt', import.meta.url)), review.join('\n'))
+  return found
 }
 const cities = [
   ...(has('chicago-speed.json') && has('chicago-red.json') ? [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight')] : kept('City of Chicago')),
@@ -47,7 +49,7 @@ const cities = [
   ...(has('edmonton.json') ? parseEdmonton(read('edmonton.json')) : kept('City of Edmonton')),
 ]
 const corners = has('nyc-speed.json') && has('nyc-red.json') && has('nyc-streets.json') ? nyc() : kept('NYC Open Data')
-const all = withoutBanned(mergeCameras(cities, osm, corners), read('countries.json') as Countries)
+const all = withoutBanned(mergeCameras(cities, osm, corners, !whole), read('countries.json') as Countries)
 
 const tiles = new Map<string, CameraRow[]>()
 for (const c of all) {

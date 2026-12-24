@@ -99,6 +99,8 @@ test('the floor button sits under the compass, Browse at the bottom centre', asy
   test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
   const floor = page.locator('.floor-button'), compass = page.getByRole('button', { name: 'Face north' }), browse = page.getByRole('button', { name: 'Browse LGA' })
   await expect(floor).toHaveAttribute('aria-label', /LGA Terminal B/, { timeout: 30_000 })
+  // Both grow into place as they appear, and are measured when they have.
+  await page.locator('.rail-indoor').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))))
   const [f, c] = [(await floor.boundingBox())!, (await compass.boundingBox())!]
   expect([f.x, f.width, f.height]).toEqual([c.x, c.width, c.height])
   expect(f.y - (c.y + c.height)).toBeGreaterThan(0)

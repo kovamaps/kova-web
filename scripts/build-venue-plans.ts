@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { toFeatures } from '../src/lib/indoor'
 import { metresBetween } from '../src/lib/mapboxIndoor'
 import { isPlan, metresTo, onLevel, openingLevel, planOf } from '../src/lib/venuePlan'
+import { withFloors, type FloorRule } from '../src/lib/venueFloors'
 import type { WorldVenue } from '../src/lib/worldVenues'
 
 const [folder] = process.argv.slice(2)
@@ -33,8 +34,8 @@ function concourse(e: El): El {
   const t = e.tags!
   return t.man_made === 'tunnel' && t.level && /concourse/i.test(t.description ?? '') ? { ...e, tags: { indoor: 'area', level: t.level, name: t.name ?? t.description } } : e
 }
-/** Places whose floor we know though nobody has tagged it, with why. */
-const FLOORS = JSON.parse(readFileSync(new URL('./venue-floors.json', import.meta.url), 'utf8')) as Record<string, { level: string; nodes: number[] }[]>
+/** Floors for places nobody has given one, each with what it rests on. */
+const FLOORS = JSON.parse(readFileSync(new URL('./venue-floors.json', import.meta.url), 'utf8')) as Record<string, FloorRule[]>
 const corners = (e: El) => (e.type === 'node' ? [{ lat: e.lat!, lon: e.lon! }] : (e.geometry ?? e.members?.flatMap((m) => m.geometry ?? []) ?? [])).filter((p) => !!p)
 
 const out = 'public/venues'
@@ -53,11 +54,8 @@ for (const [id, name, shortName, lat, lon, radius, kind] of list) {
   }
   const answer = JSON.parse(readFileSync(join(folder, `venue-${id}.json`), 'utf8')) as Answer
   const osmBase = answer.postpass_properties?.timestamp ?? ''
-  const all = answer.features.flatMap(toElement).map(concourse).map((e) => {
-    const known = e.type === 'node' && !e.tags!.level ? FLOORS[id]?.find((f) => f.nodes.includes(e.id)) : undefined
-    // "Tracks 9/10": where a lift goes is the only name it has.
-    return known ? { ...e, tags: { ...e.tags, level: known.level, ...(e.tags!.highway === 'elevator' && !e.tags!.name && e.tags!.description ? { name: e.tags!.description } : {}) } } : e
-  })
+  const { elements: all, dropped } = withFloors(answer.features.flatMap(toElement).map(concourse), FLOORS[id])
+  for (const d of dropped) console.warn('   no floor for', d)
   // A stadium's outline is marked as its walls here and not in the app: Madison Square Garden's would
   // hide Penn Station under it.
   const walls = kind === 'other' ? all.filter((e) => isStadium(e.tags!) && corners(e).some((p) => metresBetween(venue, { latitude: p.lat, longitude: p.lon }) <= venue.radius)) : []

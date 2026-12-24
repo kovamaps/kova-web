@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixtures'
+import { expect, openLayers, test, type Page } from './fixtures'
 import { readFileSync } from 'node:fs'
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
@@ -121,8 +121,7 @@ test('web override disables speed, traffic and transit controls and provider wor
   await expect(page.locator('.announce')).toContainText('Web switches active')
   await expect(page.locator('html')).toHaveAttribute('data-voice-cancelled', 'true')
   await expect(page.getByRole('button', { name: 'Posted limits', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: /Layers: show/ }).hover()
-  await expect(page.getByRole('button', { name: 'Traffic', exact: true })).toHaveCount(0)
+  await expect((await openLayers(page)).getByRole('button', { name: 'Traffic', exact: true })).toHaveCount(0)
   await page.goto('/?from=40.750504,-73.993439&to=40.748441,-73.985664&q=Madison%20Square%20Garden|Empire%20State%20Building')
   await expect(page.locator('.announce')).toContainText('Web switches active')
   await expect(page.getByRole('tab', { name: 'Transit', exact: true })).toHaveCount(0)

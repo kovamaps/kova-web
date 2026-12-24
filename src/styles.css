@@ -325,7 +325,8 @@ p { margin: 0; }
 .mapboxgl-ctrl-scale { background: transparent; border-color: var(--muted); color: var(--text); }
 
 /* ---------- layers ---------- */
-.layers-wrap { position: absolute; z-index: 3; bottom: 24px; transition: left 0.2s; }
+/* Its menu opens under the pointer, so the tile never slides: it would leave the pointer behind and close. */
+.layers-wrap { position: absolute; z-index: 3; bottom: 24px; }
 .layers { position: relative; display: flex; align-items: flex-end; gap: 8px; }
 .layers-tile { width: 80px; height: 80px; border-radius: 10px; border: 2px solid #fff; box-shadow: var(--shadow-lg); background-size: cover; background-position: center; position: relative; overflow: hidden; }
 .layers-label { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 6px 5px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.65)); color: #fff; font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 4px; }

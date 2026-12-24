@@ -1,4 +1,4 @@
-import { test as base, expect, type BrowserContext, type Route } from '@playwright/test'
+import { test as base, expect, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 
 // Every spec imports `test` from here, so no test reaches the real Google proxy
 // (supabase/functions/google): each call is a billed Google request. The one deliberate real
@@ -104,6 +104,20 @@ export const test = base.extend<{ sortPhotos: boolean; googleMock: void }>({
     }
   }, { auto: true }],
 })
+
+/** Opens the Layers menu, which stays open only while the pointer is on it. */
+export async function openLayers(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: /Layers: show/ }).hover()
+  const menu = page.locator('.layers-panel')
+  await expect(menu).toBeVisible()
+  return menu
+}
+/** Takes the pointer off the menu and waits for it to go, so that it can't take a tap meant for the map. */
+export async function leaveLayers(page: Page): Promise<void> {
+  const { width, height } = page.viewportSize()!
+  await page.mouse.move(width / 2, height / 2)
+  await expect(page.locator('.layers-panel')).toHaveCount(0)
+}
 
 export { expect }
 export type { Page } from '@playwright/test'

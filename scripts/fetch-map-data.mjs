@@ -3,6 +3,8 @@
 //
 //   node scripts/fetch-map-data.mjs <folder> [cameras] [transit] [buses] [venues] [--only=houston,milan]
 //
+// `cameras --only=cities` asks the cities that publish a list and not the whole world.
+//
 // OpenStreetMap comes from the public Overpass servers (route members, enforcement relations) and from
 // Postpass, Geofabrik's SQL service (shapes: bus routes, floor plans). Both are free and shared, so
 // this asks for one thing at a time, waits between questions and backs off when told to.
@@ -100,6 +102,7 @@ async function cameras() {
     job('nyc-red.json', () => tries(3, 5000, () => text(violations('7')))),
     job('nyc-streets.json', () => tries(3, 5000, () => text(soda('data.cityofnewyork.us', 'inkn-q76z', { $select: 'full_street_name,boroughcode,posted_speed,the_geom', $limit: '200000' }), {}, 300_000))),
   ])
+  if (only?.includes('cities')) return
   for (const [i, box] of WORLD.entries()) await job(`cam${i + 1}.json`, () => overpass(`[out:json][timeout:120];node["highway"="speed_camera"](${box})->.n;rel["type"="enforcement"](${box})->.e;(.n;.e;node(r.e:"device"););out body qt;`))
 }
 

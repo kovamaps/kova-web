@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Polish and steadier tests** (#68):
+  - **The Layers menu no longer closes by itself** when it is opened just as a place's panel closes: its button now stays put instead of sliding out from under the pointer.
+  - **New York's ticket cameras are more careful:** where two streets meet at two places, the corner is left out (about 40); a pin read from a misspelt ticket says "closest match"; a speed limit shows only where the city's records agree. A rebuild gives the same pins every time, and one corner no longer gets two pins. 1,994 speed and 565 red-light corners, from 2,029 and 608.
+  - **Penn Station's B1:** each floor we worked out now rests on the station's deeds and is checked on every build. Two shop names are spelt right.
+  - **Ferry and tram colours** say whose they are. Toronto's ferries are plain again, as their blue had no operator behind it.
 - **Map gaps** (#66):
   - **Bus routes stand out from the subway:** teal dashes on a pale band with square route plates, under solid rail lines and their round bullets, by day and night.
   - **Penn Station's B1** has the NJ Transit concourse, its shops and food, ticket office and machines, and the lifts to Tracks 1 to 10. Floors for 20 of them are our reading (`scripts/venue-floors.json`); the shops are pins, as nobody has mapped their walls.

@@ -12,14 +12,16 @@ export const TILE_KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcemen
 export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data', 'City of Edmonton', 'NYC Open Data'] as const
 
 /** lat and lon in 1e-5 degrees, kind, limit (km/h; mph when negative; 0 unknown), heading (-1 unknown),
- *  then a name (a street) and a source where there is one. */
-export type CameraRow = [lat: number, lon: number, kind: number, limit: number, heading: number, name?: string, source?: number]
+ *  then a name (a street) and a source where there is one, and 1 where the place is a best match. */
+export type CameraRow = [lat: number, lon: number, kind: number, limit: number, heading: number, name?: string, source?: number, approx?: number]
 export interface CameraIndex { osmBase: string; tiles: Record<string, number> }
 
 export interface MapCamera extends RoadCamera {
   /** The posted number is in miles per hour. */
   mph?: boolean
   source: (typeof TILE_SOURCES)[number]
+  /** Its record names no place that exists as written: this is the nearest to it. */
+  approx?: boolean
 }
 
 export const KPH_PER_MPH = 1.609344
@@ -42,6 +44,7 @@ export function encodeCamera(c: MapCamera): CameraRow {
   const source = TILE_SOURCES.indexOf(c.source)
   if (c.name || source > 0) row.push(c.name ?? '')
   if (source > 0) row.push(source)
+  if (source > 0 && c.approx) row.push(1)
   return row
 }
 
@@ -53,7 +56,7 @@ export function decodeCameras(json: unknown): MapCamera[] {
   if (!Array.isArray(rows)) return []
   return rows.flatMap((r: unknown) => {
     if (!Array.isArray(r)) return []
-    const [lat, lon, k, limit, heading, name, source] = r as unknown[]
+    const [lat, lon, k, limit, heading, name, source, approx] = r as unknown[]
     const kind = whole(k) ? TILE_KINDS[k] : undefined
     if (!kind || !whole(lat) || !whole(lon) || Math.abs(lat) > 90e5 || Math.abs(lon) > 180e5) return []
     return [{
@@ -62,6 +65,7 @@ export function decodeCameras(json: unknown): MapCamera[] {
       ...(whole(limit) && limit !== 0 ? { maxSpeedKph: limit < 0 ? Math.round(-limit * KPH_PER_MPH) : limit, mph: limit < 0 } : {}),
       ...(typeof name === 'string' && name ? { name } : {}),
       source: (whole(source) && TILE_SOURCES[source]) || 'OpenStreetMap',
+      ...(approx === 1 ? { approx: true } : {}),
     }]
   })
 }

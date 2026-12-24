@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { toFeatures } from './indoor'
 import { STATION_LAYERS, STATION_SRC, installStation } from './stationLayers'
-import { isPlan, onLevel, openingLevel, planOf } from './venuePlan'
+import { metresTo, isPlan, onLevel, openingLevel, planOf } from './venuePlan'
 import type { Venue } from './venues'
 import { withWorld, type WorldVenue } from './worldVenues'
 
@@ -75,6 +75,16 @@ describe('what is drawn', () => {
     const { elements } = JSON.parse(readFileSync('public/venues/penn-station.json', 'utf8')) as { elements: El[] }
     const names = onLevel(planOf(toFeatures(elements), { ...venue, latitude: 40.7506, longitude: -73.9935 }), -1).map((f) => String(f.properties?.name ?? ''))
     for (const n of ['East End Concourse (NJ Transit)', 'Primo! Cappuccino', 'Tickets', 'Ticket machine', 'Tracks 1/2', 'Tracks 9/10']) expect(names).toContain(n)
+  })
+  it('Penn Station\'s lifts stand by the platforms of the tracks they name', () => {
+    const { elements } = JSON.parse(readFileSync('public/venues/penn-station.json', 'utf8')) as { elements: El[] }
+    const lifts = elements.filter((e) => e.type === 'node' && /^Tracks \d/.test(e.tags?.name ?? ''))
+    expect(lifts).toHaveLength(5)
+    const ring = (e: El) => (e.geometry ?? []).flatMap((p) => (p ? [[p.lon, p.lat] as [number, number]] : []))
+    for (const lift of lifts) {
+      const [, platform] = elements.filter((e) => e.tags?.railway === 'platform' && e.tags.level === '-3').map((e) => [metresTo(lift.lat!, lift.lon!, ring(e)), e.tags!.ref] as const).sort((a, b) => a[0] - b[0])[0]
+      expect(`${lift.tags!.name}: platform ${platform}`).toBe(`${lift.tags!.name}: platform ${Number(/\/(\d+)/.exec(lift.tags!.name)![1]) / 2}`)
+    }
   })
   it('reads a platform\'s tracks', () => {
     expect(toFeatures([rect(0.0001, { indoor: 'area', ref: '32;33', level: '0' })])[0].properties!.name).toBe('32 · 33')

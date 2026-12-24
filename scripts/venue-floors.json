@@ -2,6 +2,12 @@
   "penn-station": [
     {
       "level": "-1",
+      "in": {
+        "relation/12080180": "-1"
+      },
+      "notIn": {
+        "way/886918521": "-2"
+      },
       "nodes": [
         13781081392,
         13781081393,
@@ -19,10 +25,20 @@
         13781153307,
         13781153309
       ],
-      "why": "Shops, ticket office and ticket machines surveyed on April 30, 2026 (OpenStreetMap changeset 182034999) along the NJ Transit concourse. The places at the other end of the same row have since been tagged level=-1, these not yet."
+      "names": {
+        "13781153306": "Krispy Kreme",
+        "13781153304": "Penn Shoe Repair-Shoe Shine"
+      },
+      "why": "All stand inside NJ Transit's concourse as its deed draws it on -1 (relation 12080180, ACRIS FT_1300005983730); the same deed's lower floor of that concourse (way 886918521, -2) lies elsewhere, by 28 metres or more. NJ Transit's station page puts its ticket windows and machines in this concourse (njtransit.com/station/new-york-penn-station, read December 24, 2026). Mapped as surveyed (source=survey) in changeset 182034999, April 30, 2026; the rest of that walk, nodes 13781153310 to 13781153317, has since been tagged level=-1 by others. Not confirmed on site."
     },
     {
       "level": "-3;-1",
+      "in": {
+        "relation/12080180": "-1"
+      },
+      "notIn": {
+        "way/886918521": "-2"
+      },
       "nodes": [
         8247192832,
         8247185100,
@@ -30,7 +46,7 @@
         8247192862,
         8247192846
       ],
-      "why": "Lifts described as \"Tracks 1/2\" to \"Tracks 9/10\", standing in the NJ Transit concourse, which the owners' deeds put on -1. The tracks and platforms are on -3."
+      "why": "Lifts described as \"Tracks 1/2\" to \"Tracks 9/10\". Each stands inside the same concourse on -1, within about 3 metres of the platform between those very tracks (platforms 1 to 5, on -3), and NJ Transit lists an elevator for each pair of tracks. The same deed's lower floor of that concourse (way 886918521, -2) lies elsewhere, by 28 metres or more. Whether any also stops at -2 isn't known, so that floor isn't given."
     }
   ]
 }

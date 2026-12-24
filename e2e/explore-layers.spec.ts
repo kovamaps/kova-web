@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, leaveLayers, openLayers, test } from './fixtures'
 
-test.describe.configure({ mode: 'parallel' })
+// A map takes software WebGL up to half a minute to draw, and each wait below allows for that: the test's own
+// limit has to hold them all.
+test.describe.configure({ mode: 'parallel', timeout: 120_000 })
 
 // The camera, transit and venue layers on the real map. Their data is our own published files, except
 // Mapbox's tiles, as in the other map tests.
@@ -11,6 +13,8 @@ declare global { interface Window { testMap?: Hook } }
 
 /** The app's map, found through React, moved to a place. */
 async function openAt(page: Page, center: [number, number], zoom: number) {
+  // The app starts there, rather than drawing somewhere else first.
+  await page.addInitScript(([[longitude, latitude], z]) => localStorage.setItem('kova.camera.v1', JSON.stringify({ longitude, latitude, zoom: z })), [center, zoom] as const)
   await page.goto('/')
   const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
   test.skip(!webgl, 'No WebGL in this browser, so the map cannot render')
@@ -20,7 +24,7 @@ async function openAt(page: Page, center: [number, number], zoom: number) {
     const find = (f?: Fiber): Hook | undefined => { for (; f; f = f.sibling) { const m = f.memoizedProps?.map; if (m?.jumpTo) return m; const x = find(f.child); if (x) return x } }
     window.testMap = find((root as unknown as Record<string, Fiber>)[Object.keys(root).find((k) => k.startsWith('__reactContainer'))!])
     return !!window.testMap
-  }, undefined, { timeout: 30_000 })
+  }, undefined, { timeout: 60_000 })
   await page.evaluate(([c, z]) => window.testMap!.jumpTo({ center: c, zoom: z }), [center, zoom] as const)
 }
 /** Where a layer has drawn something containing `text`, clear of the controls; null until it has. */
@@ -45,19 +49,25 @@ test('a speed camera on the map says what it is, and the layer turns off', async
   await expect(card).toContainText('35')
   await expect(card).toContainText('Faces east')
   await expect(card).toContainText('OpenStreetMap contributors')
-  await page.getByRole('button', { name: /layers/i }).first().hover()
-  await page.getByRole('button', { name: 'Cameras' }).click()
+  await (await openLayers(page)).getByRole('button', { name: 'Cameras' }).click()
   await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
 })
 
-test('the Transit layer names a station\'s lines, and is remembered', async ({ page }) => {
+test('the Transit layer names a station\'s lines', async ({ page }) => {
   await openAt(page, [-73.9874, 40.7553], 15)
-  await page.getByRole('button', { name: /layers/i }).first().hover()
-  await page.getByRole('button', { name: 'Transit', exact: true }).click()
-  await page.mouse.move(640, 400)
+  await (await openLayers(page)).getByRole('button', { name: 'Transit', exact: true }).click()
+  await leaveLayers(page)
   await tap(page, 'kova-city-badges', 'Times Sq-42 St')
   const card = page.getByRole('group', { name: 'Times Sq-42 St station' })
   for (const line of ['1', '7', 'N']) await expect(card.getByText(line, { exact: true })).toBeVisible()
+})
+
+// Its own test: each draws a map, and two don't always fit in one test's minute.
+test('the Transit layer is remembered, and is there in London', async ({ page }) => {
+  await openAt(page, [-73.9874, 40.7553], 15)
+  const transit = (await openLayers(page)).getByRole('button', { name: 'Transit', exact: true })
+  await transit.click()
+  await expect(transit).toHaveAttribute('aria-pressed', 'true')
   await openAt(page, [-0.1246, 51.508], 14)
   await expect.poll(() => spot(page, 'kova-city-beads'), { timeout: 30_000 }).not.toBeNull()
 })
@@ -95,9 +105,9 @@ test('Tower turns the live cameras off and leaves the rest', async ({ page }) =>
 test('Tower turns the whole camera layer off, button and all', async ({ page }) => {
   await tower(page, { map_cameras: false })
   await openAt(page, [-73.985, 40.74], 12.6)
-  await page.getByRole('button', { name: /layers/i }).first().hover()
-  await expect(page.getByRole('button', { name: 'Transit', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cameras' })).toHaveCount(0)
+  const menu = await openLayers(page)
+  await expect(menu.getByRole('button', { name: 'Transit', exact: true })).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Cameras' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
 })
 

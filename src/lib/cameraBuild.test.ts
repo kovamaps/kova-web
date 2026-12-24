@@ -63,12 +63,33 @@ describe('building the camera files', () => {
     const got = place([carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.66]])], 'EB CARROL ST @ NEW YORK AVE')
     expect(got.cameras).toMatchObject([{ lat: 40.66, lon: -73.94 }])
     expect(got.read).toHaveLength(1)
+    // Carrol for Carroll is a guess, and says so, until a ticket names the corner as it is.
+    expect(got.cameras[0].approx).toBe(true)
+    const roads = [carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.66]])]
+    expect(parseNYC([ticket('EB CARROL ST @ NEW YORK AVE'), ticket('EB CARROLL ST @ NEW YORK AVE')], roads, 'fixedRadar').cameras).toMatchObject([{ lat: 40.66 }])
+    expect(parseNYC([ticket('EB CARROL ST @ NEW YORK AVE'), ticket('EB CARROLL ST @ NEW YORK AVE')], roads, 'fixedRadar').cameras[0].approx).toBeUndefined()
+    // A loop meets the street twice, 850 m apart: which end isn't in the ticket.
+    expect(place([carroll, street('CARVER LOOP', [[-73.95, 40.66], [-73.95, 40.65], [-73.94, 40.65], [-73.94, 40.66]])], 'EB CARROLL ST @ CARVER LOOP')).toMatchObject({ cameras: [], unplaced: [expect.stringContaining('meets twice')] })
+    // Streets that stop 140 m apart have no corner.
+    expect(place([carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.65874]])], 'EB CARROLL ST @ NEW YORK AVE').cameras).toEqual([])
     // East and West 5th both cross it, a mile apart: which one was meant isn't known.
     expect(place([carroll, street('E 5 ST', [[-73.95, 40.65], [-73.95, 40.66]]), street('W 5 ST', [[-73.93, 40.65], [-73.93, 40.66]])], 'EB CARROL ST @ 5TH ST')).toMatchObject({ cameras: [], unplaced: [expect.any(String)] })
     // East New York Avenue is a street of its own, even if only New York Avenue is met here.
     expect(place([carroll, street('NEW YORK AVE', [[-73.94, 40.65], [-73.94, 40.66]]), street('E NEW YORK AVE', [[-73.9, 40.7], [-73.89, 40.7]])], 'EB CARROLL ST @ E NEW YORK AVE').cameras).toEqual([])
     const block = place([carroll, street('1 AVE', [[-73.95, 40.65], [-73.95, 40.66]]), street('2 AVE', [[-73.94, 40.65], [-73.94, 40.66]])], 'EB CARROLL ST. 1 AVE - 2 AVE')
     expect(block.cameras).toMatchObject([{ name: 'Carroll St from 1 Ave to 2 Ave', headings: [270] }])
+  })
+  it('places New York\'s corners the same whatever order the city sends its rows in', () => {
+    const street = (full_street_name: string, posted_speed: string, coordinates: [number, number][]) => ({ full_street_name, boroughcode: '4', posted_speed, the_geom: { coordinates: [coordinates] } })
+    const road = (lat: number, mph: string) => street('GRAND CENTRAL PKWY', mph, [[-73.81, lat], [-73.8, lat], [-73.79, lat]])
+    const cross = street('168 ST', '25', [[-73.8, 40.71], [-73.8, 40.7171], [-73.8, 40.7173], [-73.8, 40.72]])
+    const tickets = [{ street_name: 'EB GRAND CENTRAL PKW', intersecting_street: 'Y @ 168TH ST', violation_county: 'QN', n: '40', last: '2026-12-01' }]
+    const both = (a: string, b: string) => { const s = [road(40.7171, a), road(40.7173, b), cross]; return [s, [...s].reverse()].map((x) => parseNYC(tickets, x, 'fixedRadar').cameras) }
+    const [one, other] = both('50', '30')
+    expect(one).toEqual(other)
+    // 50 on the parkway, 30 beside it: which one the camera watches isn't in the ticket.
+    expect(one[0].maxSpeedKph).toBeUndefined()
+    expect(both('30', '30')[1][0].maxSpeedKph).toBe(48)
   })
   it('leaves out countries that forbid marking them, and 2 km over their border', () => {
     const others = BANNED.filter((c) => c !== 'FR').map((c, i) => ({ properties: { ISO_A2_EH: c }, geometry: square(100 + i, -60, 0.5) }))

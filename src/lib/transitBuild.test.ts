@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTransit, colourOf, parseMTA, simplify, type RouteElement } from './transitBuild'
+import { PLAIN, KNOWN, OFFICIAL, WHOLE_NETWORK, buildTransit, colourOf, parseMTA, simplify, type RouteElement } from './transitBuild'
 import { decodePolyline } from './polyline'
 
 const box = { south: 40, west: -74, north: 41, east: -73 }
@@ -34,9 +34,20 @@ describe('a city\'s lines', () => {
     expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14' })).toBe('#f38230')
     expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Vallejo Ferry' })).toBe('#008c99')
     expect(colourFor({ route: 'ferry', ref: 'PH-HT-M' })).toBe('#ff0000')
+    expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Oakland Alameda Water Shuttle' })).toBe('#ffd400')
     // A colour mapped on the route itself still wins, and a company that publishes none stays plain.
     expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14', colour: '#00ff00' })).toBe('#00ff00')
     expect(colourFor({ route: 'ferry', operator: 'Golden Gate Ferry', name: 'Sausalito' })).toBe(colourFor({ route: 'ferry', name: 'Nobody\'s' }))
+  })
+  it('only an operator\'s own colour goes over one OpenStreetMap has', () => {
+    const track1 = track(40.5)
+    // Amsterdam is the one whole network taken from elsewhere.
+    expect(Object.keys(WHOLE_NETWORK)).toEqual(['Stadsvervoer Amsterdam'])
+    expect(Object.keys(OFFICIAL)).not.toContain('Stadsvervoer Amsterdam')
+    for (const [, , , colour, source] of KNOWN) { expect(colour).toMatch(/^#[0-9A-F]{6}$/); expect(['gtfs', 'wikipedia', 'wikidata']).toContain(source) }
+    // Nobody but a Wikipedia editor gives Toronto's ferries a colour.
+    const line = (tags: Record<string, string>) => buildTransit([track1, route(tags, [track1])], city).lines[0].colour
+    expect(line({ route: 'ferry', operator: 'City of Toronto', name: 'Centre Island' })).toBe(PLAIN.ferry)
   })
   it('intercity trains are not a city\'s transit', () => {
     const a = track(40.5)

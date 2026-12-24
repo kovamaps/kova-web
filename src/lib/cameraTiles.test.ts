@@ -12,6 +12,8 @@ describe('camera files', () => {
     expect(back[0]).toMatchObject({ lat: 40.7128, lon: -74.006, kind: 'fixedRadar', headings: [180], name: 'Canal St', source: 'OpenStreetMap' })
     expect(back[2]).toMatchObject({ kind: 'redLight', headings: [], source: 'City of Chicago' })
     expect(back[2].name).toBeUndefined()
+    const nyc = decodeCameras({ cameras: [true, false].map((approx) => encodeCamera(camera({ source: 'NYC Open Data', approx }))) })
+    expect(nyc.map((c) => c.approx)).toEqual([true, undefined])
   })
   it('leave out rows that are not cameras', () => {
     expect(decodeCameras(null)).toEqual([])

@@ -91,8 +91,9 @@ export function osmMapCameras(elements: OverpassElement[]): MapCamera[] {
 export const SAME_CAMERA_M = 60
 /** A ticket names a corner, and the pole is up to half a block from it. */
 const SAME_CORNER_M = 80
-/** `corners` are New York's: known only to the corner, so a camera somebody mapped there wins. */
-export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: MapCamera[] = []): MapCamera[] {
+/** `corners` are New York's: known only to the corner, so a camera somebody mapped there wins. `settled`:
+ *  OpenStreetMap's come from the published files and were gone through already. */
+export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: MapCamera[] = [], settled = false): MapCamera[] {
   const cell = (lat: number, lon: number) => `${Math.floor(lat * 1000)},${Math.floor(lon * 1000)}`
   const near = new Map<string, MapCamera[]>()
   const put = (c: MapCamera) => { const k = cell(c.lat, c.lon); near.set(k, [...(near.get(k) ?? []), c]) }
@@ -105,7 +106,7 @@ export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: Map
     out.push(c)
   }
   for (const c of osm) {
-    if (around(c).some((o) => o.kind === c.kind && (o.source !== 'OpenStreetMap' ? distanceMeters(o, c) < SAME_CAMERA_M : distanceMeters(o, c) < 3 && o.headings[0] === c.headings[0]))) continue
+    if (around(c).some((o) => o.kind === c.kind && (o.source !== 'OpenStreetMap' ? distanceMeters(o, c) < SAME_CAMERA_M : !settled && distanceMeters(o, c) < 3 && o.headings[0] === c.headings[0]))) continue
     put(c)
     out.push(c)
   }
@@ -239,10 +240,15 @@ export function streetSlip(ticket: string, street: string, cut = false): number 
 /** Tickets fewer than this are a camera on trial, or a slip. */
 export const NYC_MIN_TICKETS = 20
 const NYC_QUIET_DAYS = 45
-/** Two streets named rightly that stop short of each other: a ramp's end, a wide junction. */
-const NEAR_MISS_M = 170
+/** Two streets named rightly that stop short of each other: a ramp's end, a wide junction. Any further
+ *  and a pin on one is no longer at the other. */
+const NEAR_MISS_M = 100
+/** They meet, for the map's purposes. */
+const MEET_M = 40
 /** The two lines of a ticket hold this many letters: a name that fills them may go on. */
 const CUT_AT = 38
+/** As far apart as two halves of one road. Two streets that meet further apart than this meet twice. */
+const JUNCTION_M = 100
 const MAX_SLIPS = 3
 /** Longer than this and "between" says too little to put a pin on. */
 const BLOCK_M = 900
@@ -253,7 +259,9 @@ type Hit = [lon: number, lat: number, mph: number, gap: number]
 export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: CameraKind): { cameras: MapCamera[]; unplaced: string[]; read: string[] } {
   interface Line { points: [number, number][]; mph: number }
   const named = new Map<string, Line[]>()
-  for (const s of streets) {
+  // The city's rows come in any order, and nothing here may go by it.
+  const sorted = streets.map((s) => ({ s, k: `${s.full_street_name}|${s.boroughcode}|${JSON.stringify(s.the_geom?.coordinates)}|${s.posted_speed}` })).sort((a, b) => (a.k < b.k ? -1 : 1))
+  for (const { s } of sorted) {
     if (!s.full_street_name || !s.the_geom) continue
     const k = `${s.boroughcode}|${streetKey(s.full_street_name)}`
     const list = named.get(k) ?? []
@@ -261,17 +269,30 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     named.set(k, list)
   }
   const KX = 111_320 * Math.cos((40.7 * Math.PI) / 180), KY = 111_320
-  /** Where two streets meet, or come within `reach` metres: [lon, lat, posted mph on the first, gap]. */
-  const meet = (a: Line[], b: Line[], reach = 40): Hit | null => {
-    let best = reach, at: Hit | null = null
-    for (const l of a) for (const [x, y] of l.points) for (const m of b) for (let i = 1; i < m.points.length; i++) {
-      const [p, q] = [m.points[i - 1], m.points[i]], ax = (p[0] - x) * KX, ay = (p[1] - y) * KY
-      if (Math.abs(ax) > 2000 || Math.abs(ay) > 2000) continue
-      const dx = (q[0] - p[0]) * KX, dy = (q[1] - p[1]) * KY, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
-      const d = Math.hypot(ax + t * dx, ay + t * dy)
-      if (d < best - 0.01 || (d <= best && at && !at[2] && l.mph)) { best = Math.min(best, d); at = [x, y, l.mph, best] }
+  /** Where two streets meet, or come within `reach` metres: [lon, lat, posted mph on the first, gap].
+   *  Two halves of a wide road, or its main and service roads, meet the other side by side: then it's the one
+   *  nearest their middle, and there is a limit only if they all post the same. Two that meet twice (a loop, a
+   *  street that turns) have no one corner, and the ticket doesn't say which. */
+  const meet = (a: Line[], b: Line[], reach = MEET_M): Hit | 'twice' | null => {
+    const found: Hit[] = []
+    for (const l of a) for (const [x, y] of l.points) {
+      let gap = reach
+      for (const m of b) for (let i = 1; i < m.points.length; i++) {
+        const [p, q] = [m.points[i - 1], m.points[i]], ax = (p[0] - x) * KX, ay = (p[1] - y) * KY
+        if (Math.abs(ax) > 2000 || Math.abs(ay) > 2000) continue
+        const dx = (q[0] - p[0]) * KX, dy = (q[1] - p[1]) * KY, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
+        gap = Math.min(gap, Math.hypot(ax + t * dx, ay + t * dy))
+      }
+      if (gap < reach) found.push([x, y, l.mph, gap])
     }
-    return at
+    if (!found.length) return null
+    const least = Math.min(...found.map((h) => h[3]))
+    const best = found.filter((h) => h[3] <= least + 1).sort((p, q) => p[0] - q[0] || p[1] - q[1])
+    if (best.some((h) => metres(h, best[0]) > JUNCTION_M)) return 'twice'
+    const mid: Hit = [best.reduce((n, h) => n + h[0], 0) / best.length, best.reduce((n, h) => n + h[1], 0) / best.length, 0, 0]
+    const at = best.reduce((p, h) => (metres(h, mid) < metres(p, mid) - 0.01 ? h : p))
+    const limits = new Set(best.map((h) => h[2]).filter(Boolean))
+    return [at[0], at[1], limits.size === 1 ? [...limits][0] : 0, least]
   }
   const metres = (a: Hit, b: Hit) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY)
   const inBorough = new Map<string, string[]>()
@@ -305,38 +326,45 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
   }
   /** Where two names nobody could match as written meet: the reading with the fewest slips, unless two
    *  as good are in different places. */
-  const likely = (boro: string, on: string, by: string, cut: boolean, bound?: string): { hit: Hit; as: string } | null => {
-    const hits: { hit: Hit; slips: number; as: string }[] = []
+  const likely = (boro: string, on: string, by: string, cut: boolean, bound?: string): { hit: Hit; as: string; guess: boolean } | null => {
+    const hits: { hit: Hit | null; slips: number; as: string; guess: boolean }[] = []
     for (const [a, i] of streetsLike(boro, on, false)) for (const [b, j] of streetsLike(boro, by, cut)) {
       if (a === b || i + j > MAX_SLIPS) continue
-      const near = meet(named.get(`${boro}|${a}`)!, named.get(`${boro}|${b}`)!, i + j <= 1 ? NEAR_MISS_M : 40)
-      if (near) hits.push({ hit: near, slips: i + j + (sideOf(a, on, bound) + sideOf(b, by)) / 4, as: `${a} x ${b}` })
+      const near = meet(named.get(`${boro}|${a}`)!, named.get(`${boro}|${b}`)!, i + j <= 1 ? NEAR_MISS_M : MEET_M)
+      if (near) hits.push({ hit: near === 'twice' ? null : near, slips: i + j + (sideOf(a, on, bound) + sideOf(b, by)) / 4, as: `${a} x ${b}`, guess: i > 1 || j > 1 || (near !== 'twice' && near[3] > MEET_M) })
     }
-    const least = Math.min(...hits.map((h) => h.slips)), best = hits.filter((h) => h.slips === least).sort((a, b) => a.hit[3] - b.hit[3])
+    const least = Math.min(...hits.map((h) => h.slips)), best = hits.filter((h) => h.slips === least).flatMap((h) => (h.hit ? [{ ...h, hit: h.hit }] : []))
+    if (best.length < hits.filter((h) => h.slips === least).length) return null
+    best.sort((a, b) => a.hit[3] - b.hit[3])
     return best.length && best.every((h) => metres(h.hit, best[0].hit) <= NEAR_MISS_M) ? best[0] : null
   }
   const latest = Math.max(...tickets.map((t) => Date.parse(t.last)))
-  const spots = new Map<string, { at: Hit; name: string; bounds: Set<string> }>()
+  const spots = new Map<string, { at: Hit; name: string; bounds: Set<string>; guess: boolean }>()
   /** `read`: the tickets placed by likeness, and as which streets, to look over after a rebuild. */
   const unplaced: string[] = [], read: string[] = []
-  for (const t of tickets) {
+  const order = (t: NYCTickets) => `${t.street_name}|${t.intersecting_street ?? ''}|${t.violation_county ?? ''}`
+  for (const t of [...tickets].sort((a, b) => (order(a) < order(b) ? -1 : 1))) {
     if (Number(t.n) < NYC_MIN_TICKETS || latest - Date.parse(t.last) > NYC_QUIET_DAYS * 86_400_000) continue
     const label = `${t.street_name}|${t.intersecting_street ?? ''} ${t.n}`, cut = `${t.street_name}${t.intersecting_street ?? ''}`.length >= CUT_AT
     const corner = ticketCorner(t.street_name ?? '', t.intersecting_street), own = BOROUGH[t.violation_county ?? '']
-    let hit: Hit | null = null, names: string[] | null = null
+    let hit: Hit | null = null, names: string[] | null = null, guess = false, twice = false
     // The county is missing or wrong on some: then any borough that has both streets, if they meet.
     for (const boro of own ? [own, ...'12345'.replace(own, '')] : '12345') {
       for (const [on, by] of corner?.ways ?? []) {
         const [a, b] = [on, by].map((n) => { const k = `${boro}|${streetKey(n)}`; return named.get(ALSO[k] ? `${boro}|${ALSO[k]}` : k) })
-        hit = a && b ? meet(a, b) : null
+        const met = a && b ? meet(a, b) : null
+        twice = met === 'twice'
+        hit = met === 'twice' ? null : met
+        if (twice) break
         if (hit) { names = [on, by]; break }
       }
-      if (hit) break
+      if (hit || twice) break
     }
+    if (twice) { unplaced.push(`${label}, meets twice`); continue }
     // Then as it might have been meant, in its own borough only.
     if (!hit && own) for (const way of corner?.ways ?? []) {
       const found = likely(own, ...way, cut, corner?.bound)
-      if (found) { hit = found.hit; names = way; read.push(`${label} => ${found.as}, ${Math.round(hit[3])} m apart, ${hit[1].toFixed(5)},${hit[0].toFixed(5)}`); break }
+      if (found) { hit = found.hit; names = way; guess = found.guess; read.push(`${label} => ${found.as}, ${Math.round(hit[3])} m apart, ${hit[1].toFixed(5)},${hit[0].toFixed(5)}${guess ? ', best match' : ''}`); break }
     }
     const block = hit ? null : ticketBlock(t.street_name ?? '', t.intersecting_street)
     if (block && own) {
@@ -352,14 +380,16 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     }
     if (!hit || !names) { unplaced.push(label); continue }
     const key = `${hit[0].toFixed(4)},${hit[1].toFixed(4)}`
-    const spot = spots.get(key) ?? { at: hit, name: names.map((n) => plain(n.replace(/\s*\(.*$/, '')).replace(/\b(\d+)(St|Nd|Rd|Th)\b|(?<= )(From|To)(?= )/g, (x) => x.toLowerCase())).join(' at '), bounds: new Set<string>() }
+    const spot = spots.get(key) ?? { at: hit, name: names.map((n) => plain(n.replace(/\s*\(.*$/, '')).replace(/\b(\d+)(St|Nd|Rd|Th)\b|(?<= )(From|To)(?= )/g, (x) => x.toLowerCase())).join(' at '), bounds: new Set<string>(), guess }
+    // One ticket that names it as written settles it.
+    spot.guess &&= guess
     const bound = corner?.bound ?? block?.bound
     if (bound) spot.bounds.add(bound)
     spots.set(key, spot)
   }
   return {
-    cameras: [...spots.values()].map(({ at: [lon, lat, mph], name, bounds }) => ({
-      id: '', lat, lon, kind, headings: bounds.size === 1 ? facingTraffic([...bounds][0]) : [], name, source: 'NYC Open Data' as const,
+    cameras: [...spots.values()].map(({ at: [lon, lat, mph], name, bounds, guess }) => ({
+      id: '', lat, lon, kind, headings: bounds.size === 1 ? facingTraffic([...bounds][0]) : [], name, source: 'NYC Open Data' as const, ...(guess ? { approx: true } : {}),
       ...(kind === 'fixedRadar' && mph ? { maxSpeedKph: parseMaxspeed(`${mph} mph`), mph: true } : {}),
     })),
     unplaced, read,
