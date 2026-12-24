@@ -9,11 +9,11 @@ export const TILE_DEG = 5
 /** Kinds in the files, by position: append only. */
 export const TILE_KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcement'] as const satisfies readonly CameraKind[]
 /** Who else than OpenStreetMap a camera can come from, by position: append only. */
-export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data', 'City of Edmonton', 'NYC Open Data'] as const
+export const TILE_SOURCES = ['OpenStreetMap', 'City of Chicago', 'DC Open Data', 'City of Edmonton', 'NYC Open Data', 'City of Toronto', 'City of Calgary', 'ACT Government'] as const
 
-/** lat and lon in 1e-5 degrees, kind, limit (km/h; mph when negative; 0 unknown), heading (-1 unknown),
- *  then a name (a street) and a source where there is one, and 1 where the place is a best match. */
-export type CameraRow = [lat: number, lon: number, kind: number, limit: number, heading: number, name?: string, source?: number, approx?: number]
+/** lat and lon in 1e-5 degrees, kind, limit (km/h; mph when negative; 0 unknown), heading (-1 unknown;
+ *  a list where it watches several approaches), then a name (a street) and a source where there is one, and 1 where the place is a best match. */
+export type CameraRow = [lat: number, lon: number, kind: number, limit: number, heading: number | number[], name?: string, source?: number, approx?: number]
 export interface CameraIndex { osmBase: string; tiles: Record<string, number> }
 
 export interface MapCamera extends RoadCamera {
@@ -40,7 +40,8 @@ export function tilesIn(b: { south: number; west: number; north: number; east: n
 
 export function encodeCamera(c: MapCamera): CameraRow {
   const limit = c.maxSpeedKph === undefined ? 0 : c.mph ? -Math.round(c.maxSpeedKph / KPH_PER_MPH) : c.maxSpeedKph
-  const row: CameraRow = [Math.round(c.lat * 1e5), Math.round(c.lon * 1e5), TILE_KINDS.indexOf(c.kind as (typeof TILE_KINDS)[number]), limit, c.headings.length ? Math.round(c.headings[0]) % 360 : -1]
+  const round = (h: number) => Math.round(h) % 360
+  const row: CameraRow = [Math.round(c.lat * 1e5), Math.round(c.lon * 1e5), TILE_KINDS.indexOf(c.kind as (typeof TILE_KINDS)[number]), limit, c.headings.length > 1 ? c.headings.map(round) : c.headings.length ? round(c.headings[0]) : -1]
   const source = TILE_SOURCES.indexOf(c.source)
   if (c.name || source > 0) row.push(c.name ?? '')
   if (source > 0) row.push(source)
@@ -61,7 +62,7 @@ export function decodeCameras(json: unknown): MapCamera[] {
     if (!kind || !whole(lat) || !whole(lon) || Math.abs(lat) > 90e5 || Math.abs(lon) > 180e5) return []
     return [{
       id: `${lat},${lon},${k},${heading}`, lat: lat / 1e5, lon: lon / 1e5, kind,
-      headings: whole(heading) && heading >= 0 ? [heading] : [],
+      headings: (Array.isArray(heading) ? heading : [heading]).filter((h): h is number => whole(h) && h >= 0),
       ...(whole(limit) && limit !== 0 ? { maxSpeedKph: limit < 0 ? Math.round(-limit * KPH_PER_MPH) : limit, mph: limit < 0 } : {}),
       ...(typeof name === 'string' && name ? { name } : {}),
       source: (whole(source) && TILE_SOURCES[source]) || 'OpenStreetMap',
@@ -77,8 +78,11 @@ export function limitLabel(c: { maxSpeedKph?: number; mph?: boolean }): string |
 }
 
 const WINDS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
-/** "Faces northeast". */
-export const facing = (heading: number) => `Faces ${WINDS[Math.round((((heading % 360) + 360) % 360) / 45) % 8]}`
+/** "Faces northeast", "Faces north and west". */
+export function facing(...headings: number[]): string {
+  const ways = [...new Set(headings.map((h) => WINDS[Math.round((((h % 360) + 360) % 360) / 45) % 8]))]
+  return `Faces ${ways.length > 1 ? `${ways.slice(0, -1).join(', ')} and ${ways[ways.length - 1]}` : ways[0]}`
+}
 
 const BASE = '/cameras'
 let index: Promise<CameraIndex | null> | null = null

@@ -100,10 +100,12 @@ export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: Map
   const around = (c: MapCamera) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].flatMap((x) => near.get(cell(c.lat + y / 1000, c.lon + x / 1000)) ?? []))
   const out: MapCamera[] = []
   for (const c of cities) {
-    // One site can be listed once per lane or approach.
-    if (around(c).some((o) => o.kind === c.kind && o.name === c.name && distanceMeters(o, c) < 5)) continue
-    put(c)
-    out.push(c)
+    // One site can be listed once per lane or approach: it is one pin, facing all of them.
+    const same = around(c).find((o) => o.kind === c.kind && o.name === c.name && distanceMeters(o, c) < 5)
+    if (same) { same.headings = [...new Set([...same.headings, ...c.headings])].sort((a, b) => a - b); continue }
+    const own = { ...c }
+    put(own)
+    out.push(own)
   }
   for (const c of osm) {
     if (around(c).some((o) => o.kind === c.kind && (o.source !== 'OpenStreetMap' ? distanceMeters(o, c) < SAME_CAMERA_M : !settled && distanceMeters(o, c) < 3 && o.headings[0] === c.headings[0]))) continue
@@ -114,9 +116,10 @@ export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: Map
 }
 
 /** The way a camera faces that checks traffic going this way: towards it. */
-const COURSE: Record<string, number> = { N: 0, E: 90, S: 180, W: 270 }
+const COURSE: Record<string, number> = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }
 export function facingTraffic(bound: string | undefined): number[] {
-  const course = COURSE[bound?.trim()[0]?.toUpperCase() ?? '']
+  // "NB", "SEB", "Northbound".
+  const course = COURSE[/^([NS]?[EW]|[NS])(?=B?$|orth|outh|ast|est)/i.exec(bound?.trim() ?? '')?.[1].toUpperCase() ?? '']
   return course === undefined ? [] : [(course + 180) % 360]
 }
 
@@ -127,13 +130,14 @@ const at = (lat: unknown, lon: unknown) => {
   return lat != null && lon != null && Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.lat !== 0 && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? p : null
 }
 /** "5700 BLK MACARTHUR BLVD NW N/B" to "5700 Blk Macarthur Blvd NW". */
-const plain = (s: string) => s.replace(/\s+[NSEW]\/?B$/i, '').toLowerCase().replace(/(^|[\s/&-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se)\b/g, (x) => x.toUpperCase())
+const SMALL = /\b(And|At|Between|Near|Of|Westbound|Eastbound|Northbound|Southbound)\b/g
+const plain = (s: string) => s.replace(/\s+(?:[NS]?[EW]|[NS])\/?B$/i, '').toLowerCase().replace(/(^|[\s/&-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se|Dc(?=-?\d+))(?![a-z])/g, (x) => x.toUpperCase())
 
 /** data.cityofchicago.org 4i42-qv3h (speed) and thvf-6diy (red light). */
 export function parseChicago(rows: unknown, kind: CameraKind): MapCamera[] {
   return (rows as Row[]).flatMap((r) => {
     const p = at(r.latitude, r.longitude)
-    return p ? [{ id: '', ...p, kind, headings: facingTraffic(text(r.first_approach)), name: text(r.address) ?? text(r.intersection), source: 'City of Chicago' as const }] : []
+    return p ? [{ id: '', ...p, kind, headings: [r.first_approach, r.second_approach, r.third_approach].flatMap((a) => facingTraffic(text(a))).sort((a, b) => a - b), name: text(r.address) ?? text(r.intersection), source: 'City of Chicago' as const }] : []
   })
 }
 /** opendata.dc.gov "Automated Safety Cameras"; only those that are on. */
@@ -141,20 +145,49 @@ export function parseDC(json: unknown): MapCamera[] {
   return ((json as { features: { properties: Row }[] }).features).flatMap(({ properties: r }) => {
     const p = at(r.CAMERA_LATITUDE, r.CAMERA_LONGITUDE), type = text(r.ENFORCEMENT_TYPE)
     if (!p || !type || r.ACTIVE_STATUS !== 'Active') return []
-    const place = text(r.LOCATION_DESCRIPTION), bound = /\s([NSEW])\/?B$/i.exec(place ?? '')?.[1]
+    const place = text(r.LOCATION_DESCRIPTION), bound = /\s([NS]?[EW]|[NS])\/?B$/i.exec(place ?? '')?.[1]
     const kind: CameraKind = type === 'Speed' ? 'fixedRadar' : type === 'Red Light' ? 'redLight' : 'enforcement'
     const limit = kind === 'fixedRadar' ? parseMaxspeed(`${Number(r.SPEED_LIMIT)} mph`) : undefined
     const street = place && plain(place)
     return [{ id: '', ...p, kind, headings: facingTraffic(bound), ...(limit ? { maxSpeedKph: limit, mph: true } : {}), name: kind === 'enforcement' ? [type, street].filter(Boolean).join(' · ') : street, source: 'DC Open Data' as const }]
   })
 }
-/** data.edmonton.ca 7fnd-72gr: intersection devices, which check speed and the lights. */
+/** data.edmonton.ca 7fnd-72gr: intersection devices. Alberta has let them watch only the lights since
+ *  April 2025, so the speed posted beside each is not one they check, and is not shown. */
 export function parseEdmonton(rows: unknown): MapCamera[] {
   return (rows as Row[]).flatMap((r) => {
     const p = at(r.latitude, r.longitude)
     if (!p) return []
-    const limit = parseMaxspeed(text(r.posted_speed))
-    return [{ id: '', ...p, kind: 'redLight' as const, headings: facingTraffic(text(r.travel_direction)), ...(limit ? { maxSpeedKph: limit } : {}), name: [text(r.approach), text(r.cross_street)].filter(Boolean).join(' '), source: 'City of Edmonton' as const }]
+    return [{ id: '', ...p, kind: 'redLight' as const, headings: facingTraffic(text(r.travel_direction)), name: [text(r.approach), text(r.cross_street)].filter(Boolean).join(' '), source: 'City of Edmonton' as const }]
+  })
+}
+
+/** data.calgary.ca dv2f-necx: "Macleod Trail and 12 Avenue S.E.\nDirection: Northbound", also with no line
+ *  break, with no "Direction", or as "52 ST & Peigan TR SE SB". They watch the lights, as in Edmonton. */
+export function parseCalgary(rows: unknown): MapCamera[] {
+  return (rows as Row[]).flatMap((r) => {
+    const [lon, lat] = ((r.point as { coordinates?: unknown[] } | undefined)?.coordinates ?? []), p = at(lat, lon), said = text(r.description)
+    if (!p || !said) return []
+    const way = /(?:\s*Direction\s*:\s*|\s+)((?:north|south|east|west)bound|[NSEW]B)$/i.exec(said)
+    return [{ id: '', ...p, kind: 'redLight' as const, headings: facingTraffic(way?.[1]), name: (way ? said.slice(0, way.index) : said).replace(/\s+/g, ' ').trim(), source: 'City of Calgary' as const }]
+  })
+}
+/** open.toronto.ca "Red Light Cameras". The city's speed cameras went when Ontario forbade them in
+ *  November 2025. Which approach a camera watches isn't in the file. */
+export function parseToronto(json: unknown): MapCamera[] {
+  return (json as { features: { properties: Row; geometry: { coordinates: unknown[][] } | null }[] }).features.flatMap(({ properties: r, geometry }) => {
+    const [lon, lat] = geometry?.coordinates[0] ?? [], p = at(lat, lon)
+    return p ? [{ id: '', ...p, kind: 'redLight' as const, headings: [], name: text(r.NAME)?.replace(/ And /, ' & ').replace(/ \/ Private Access.*$/, ''), source: 'City of Toronto' as const }] : []
+  })
+}
+/** data.act.gov.au 426s-vdu4: Canberra's fixed cameras. The list also has the places a van may stop at,
+ *  which are no cameras, and fixed ones since taken down. */
+const ACT_KINDS: Record<string, CameraKind> = { 'RED LIGHT AND SPEED CAMERA': 'redLight', 'FIXED ONLY SPEED CAMERA': 'fixedRadar', 'POINT TO POINT CAMERA': 'averageSpeed' }
+export function parseCanberra(rows: unknown): MapCamera[] {
+  return (rows as Row[]).flatMap((r) => {
+    const p = at(r.latitude, r.longitude), kind = ACT_KINDS[text(r.camera_type) ?? ''], place = text(r.location_description)
+    if (!p || !kind || r.decommissioned_camera_date) return []
+    return [{ id: '', ...p, kind, headings: facingTraffic(/\b(north|south|east|west)bound\b/i.exec(place ?? '')?.[0]), name: place && plain(place).replace(SMALL, (x) => x.toLowerCase()).replaceAll('/', ' / '), source: 'ACT Government' as const }]
   })
 }
 

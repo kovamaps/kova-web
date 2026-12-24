@@ -5,12 +5,13 @@
 //
 //   cam*.json      Overpass: highway=speed_camera and type=enforcement, one file per part of the world
 //   countries.json Natural Earth 1:10m countries (public domain), to leave out those that forbid this
-//   chicago-speed.json, chicago-red.json, dc.json, edmonton.json   the cities' own lists
+//   chicago-speed.json, chicago-red.json, dc.json, edmonton.json, toronto.json, calgary.json,
+//   canberra.json   the cities' own lists
 //   nyc-speed.json, nyc-red.json, nyc-streets.json   New York's camera tickets by corner, and its streets
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mergeCameras, osmMapCameras, parseChicago, parseDC, parseEdmonton, parseNYC, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
+import { mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
 import { decodeCameras, encodeCamera, tileKey, type CameraIndex, type CameraRow, type MapCamera } from '../src/lib/cameraTiles'
 
 /** How many parts the fetcher asks for the world in. */
@@ -48,6 +49,9 @@ const cities = [
   ...(has('chicago-speed.json') && has('chicago-red.json') ? [...parseChicago(read('chicago-speed.json'), 'fixedRadar'), ...parseChicago(read('chicago-red.json'), 'redLight')] : kept('City of Chicago')),
   ...(has('dc.json') ? parseDC(read('dc.json')) : kept('DC Open Data')),
   ...(has('edmonton.json') ? parseEdmonton(read('edmonton.json')) : kept('City of Edmonton')),
+  ...(has('toronto.json') ? parseToronto(read('toronto.json')) : kept('City of Toronto')),
+  ...(has('calgary.json') ? parseCalgary(read('calgary.json')) : kept('City of Calgary')),
+  ...(has('canberra.json') ? parseCanberra(read('canberra.json')) : kept('ACT Government')),
 ]
 const corners = has('nyc-speed.json') && has('nyc-red.json') && has('nyc-streets.json') ? nyc() : kept('NYC Open Data')
 const all = withoutBanned(mergeCameras(cities, osm, corners, !whole), read('countries.json') as Countries)

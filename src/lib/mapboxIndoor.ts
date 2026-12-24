@@ -82,6 +82,30 @@ export function visibleFloorIds(floors: IndoorFloor[], picks: FloorPick[]): stri
   return [...new Set(shown.map((f) => f.id))].sort()
 }
 
+/**
+ * The floors with each terminal opening on its gates, as Apple Maps opens it, rather than on Mapbox's
+ * default: baggage claim or the street door, at JFK, LaGuardia and Newark. A building whose own default has
+ * the gates, or with no floor described so, is left as it is. Mirrors `openingAtGates` in the iPhone app.
+ */
+export function openingAtGates(floors: IndoorFloor[]): IndoorFloor[] {
+  // Not JFK Terminal 5's "Arrival Gates Level".
+  const hasGates = (f: IndoorFloor) => /gates/i.test(f.description) && !/arrival/i.test(f.description)
+  // "Baggage Claim & Gates Level" is the last choice: all LaGuardia Terminal B has, but JFK Terminal 4 has better.
+  const rank = (f: IndoorFloor) => (/baggage/i.test(f.description) ? 1 : 0)
+  const settled = new Set(floors.filter((f) => f.isDefault && hasGates(f) && !rank(f)).flatMap((f) => f.structureIds))
+  const opened = new Set<string>(), chosen = new Set<string>()
+  // The plainest first: "Gates Level" before "Check-In & Gates Level". Of two alike the upper: Terminal 4's
+  // third floor has most of its gates, its second a few.
+  const order = floors.filter((f) => hasGates(f) && f.structureIds.length).sort((a, b) => rank(a) - rank(b) || a.description.length - b.description.length || b.zIndex - a.zIndex || (a.id < b.id ? -1 : 1))
+  for (const f of order) {
+    if (f.structureIds.some((id) => settled.has(id) || opened.has(id))) continue
+    chosen.add(f.id)
+    f.structureIds.forEach((id) => opened.add(id))
+  }
+  if (!chosen.size) return floors
+  return floors.map((f) => { const isDefault = chosen.has(f.id) || (f.isDefault && !f.structureIds.some((id) => opened.has(id))); return isDefault === f.isDefault ? f : { ...f, isDefault } })
+}
+
 export function metresBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
   const rad = Math.PI / 180
   const dLat = (b.latitude - a.latitude) * rad, dLon = (b.longitude - a.longitude) * rad

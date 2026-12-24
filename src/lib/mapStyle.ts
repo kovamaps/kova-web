@@ -27,9 +27,10 @@ const ownStations = new WeakSet<GLMap>()
 /** Around a night plan the roads are Apple's neutral grey with pale names, not gold, and the walkways
  *  that run through jet bridges and terminals aren't drawn. */
 export const PLAN_ROADS: Record<string, unknown> = { colorRoads: '#545556', colorMotorways: '#545556', colorTrunks: '#545556', colorRoadLabels: '#d5dcea', roadsBrightness: 1, showPedestrianRoads: false }
-/** What a floor plan replaces on the base map: buildings that would stand over it, and names (every
- *  floor's at once, and the terminal's own) that would double the plan's. */
-const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels']
+/** What a floor plan replaces on the base map: buildings that would stand over it, names (every floor's
+ *  at once, and the terminal's own) that would double the plan's, and street names and house numbers
+ *  (which go by `showPlaceLabels`), which would cross it. planStreets.ts names the streets around it. */
+const HIDDEN = ['show3dObjects', 'showPointOfInterestLabels', 'showTransitLabels', 'showRoadLabels', 'showPlaceLabels']
 
 /** The Standard style's settings for this map. While a floor plan shows, its 3D objects lie flat (they
  *  would stand over it) and its place names go: they are every floor's at once, over the plan's own. */
@@ -38,7 +39,7 @@ export function configFor(map: GLMap, dark: boolean, satellite = false): Record<
   const plan = planOver.get(map)
   if (ownStations.has(map)) config.showTransitLabels = false
   if (!plan) return config
-  return { ...config, showPointOfInterestLabels: false, showTransitLabels: false, ...(satellite ? {} : { show3dObjects: false, ...(plan.night && dark ? PLAN_ROADS : {}) }) }
+  return { ...config, showPointOfInterestLabels: false, showTransitLabels: false, showRoadLabels: false, showPlaceLabels: false, ...(satellite ? {} : { show3dObjects: false, ...(plan.night && dark ? PLAN_ROADS : {}) }) }
 }
 
 function setBasemap(map: GLMap, key: string, value: unknown) {

@@ -88,7 +88,7 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
     head.append(plate)
   }
   el.append(head)
-  const facts = [c.headings.length ? facing(c.headings[0]) : null, c.name && street && !c.name.toLowerCase().includes(street.toLowerCase()) ? street : null].filter(Boolean)
+  const facts = [c.headings.length ? facing(...c.headings) : null, c.name && street && !c.name.toLowerCase().includes(street.toLowerCase()) ? street : null].filter(Boolean)
   if (facts.length) el.append(line('camera-card-fact', facts.join(' · ')))
   // New York publishes its tickets, not its cameras: the corner is as near as they say.
   if (c.source === 'NYC Open Data') el.append(line('camera-card-note', / from .+ to /i.test(c.name ?? '') ? 'Placed mid-block: its tickets name only the stretch' : c.approx ? 'Placed at the closest match to the corner its tickets name' : 'Placed at the corner its tickets name'))

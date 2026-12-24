@@ -21,7 +21,7 @@ const out = resolve(folder), here = (p) => fileURLToPath(new URL(p, import.meta.
 mkdirSync(out, { recursive: true })
 
 const UA = { 'User-Agent': 'osm-data-build/1.0' }
-const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+const OVERPASS = ['https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const failed = []
@@ -100,6 +100,9 @@ async function cameras() {
     job('chicago-red.json', () => text(soda('data.cityofchicago.org', 'thvf-6diy', { $limit: '5000' }))),
     job('dc.json', () => text('https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Public_Safety_WebMercator/MapServer/43/query?where=1%3D1&outFields=*&f=geojson')),
     job('edmonton.json', () => text(soda('data.edmonton.ca', '7fnd-72gr', { $limit: '5000' }))),
+    job('toronto.json', () => text('https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/9fcff3e1-3737-43cf-b410-05acd615e27b/resource/7e4ac806-4e7a-49d3-81e1-7a14375c9025/download/red-light-cameras-data-4326.geojson')),
+    job('calgary.json', () => text(soda('data.calgary.ca', 'dv2f-necx', { $limit: '5000' }))),
+    job('canberra.json', () => text(soda('www.data.act.gov.au', '426s-vdu4', { $limit: '5000' }))),
     job('countries.json', () => text('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson')),
     job('nyc-speed.json', () => tries(3, 5000, () => text(violations('36')))),
     job('nyc-red.json', () => tries(3, 5000, () => text(violations('7')))),

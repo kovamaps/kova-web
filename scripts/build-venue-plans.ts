@@ -74,8 +74,8 @@ for (const [id, name, shortName, lat, lon, radius, kind] of list) {
   const drawn = near.filter((e) => toFeatures([e]).length)
   const plan = planOf(toFeatures(drawn), venue)
   // Only a venue whose plan holds up on its opening floor is offered.
-  const ok = plan.levels.length > 0 && isPlan(onLevel(plan, openingLevel(plan)))
-  console.log(ok ? 'yes' : 'no ', id, drawn.length, `opens ${plan.nameOf(openingLevel(plan))}`, plan.levels.map((l) => `${plan.nameOf(l)}:${onLevel(plan, l).length}`).join(' '))
+  const ok = plan.levels.length > 0 && isPlan(onLevel(plan, openingLevel(plan, venue.kind)))
+  console.log(ok ? 'yes' : 'no ', id, drawn.length, `opens ${plan.nameOf(openingLevel(plan, venue.kind))}`, plan.levels.map((l) => `${plan.nameOf(l)}:${onLevel(plan, l).length}`).join(' '))
   if (!ok) continue
   venues.push(venue)
   bases.push(osmBase)

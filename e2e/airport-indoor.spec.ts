@@ -144,3 +144,17 @@ test('every floor of Newark Terminal C is named one way', async ({ page }) => {
   await page.getByRole('radio', { name: /^Floor M\b/ }).click()
   await expect(page.locator('.floor-button')).toHaveText('M')
 })
+
+// As in Apple Maps: a terminal opens on its gates, not on baggage claim, and a mall among its shops.
+for (const [what, latitude, longitude, floor] of [
+  ['JFK Terminal 4', 40.6437, -73.7823, /^Floor 3, Gates Level, JFK Terminal 4/],
+  ['LaGuardia Terminal B', 40.7753, -73.8722, /^Floor AL, Baggage Claim & Gates Level, LGA Terminal B/],
+  ['Newark Terminal A', 40.6838, -74.1815, /^Floor L2, Gates Level, EWR Terminal A/],
+  ['Tysons Corner Center', 38.9177, -77.2225, /^Floor 1, Tysons Corner Center/],
+] as const) test(`${what} opens on its main floor`, async ({ page }) => {
+  await page.addInitScript((c) => localStorage.setItem('kova.camera.v1', JSON.stringify(c)), { latitude, longitude, zoom: 17 })
+  await page.goto('/')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
+  await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', floor, { timeout: 30_000 })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries, type NYCPlace } from './cameraBuild'
+import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries, type NYCPlace } from './cameraBuild'
 import type { MapCamera } from './cameraTiles'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node' as const, id, lat, lon, tags })
@@ -25,10 +25,45 @@ describe('building the camera files', () => {
   })
   it('a camera checking eastbound traffic faces west', () => {
     expect([facingTraffic('EB'), facingTraffic('NB'), facingTraffic(undefined)]).toEqual([[270], [180], []])
+    expect(['SEB', 'NWB', 'Northbound', 'Eastbound', 'W', 'Sideways'].map((x) => facingTraffic(x)[0])).toEqual([315, 135, 180, 270, 90, undefined])
   })
   it('reads the cities\' files', () => {
     expect(parseChicago([{ latitude: '41.9', longitude: '-87.7', address: '4909 N Cicero Ave', first_approach: 'NB' }, { address: 'nowhere' }], 'fixedRadar')).toMatchObject([{ lat: 41.9, name: '4909 N Cicero Ave', headings: [180] }])
     expect(parseDC({ features: [{ properties: { CAMERA_LATITUDE: 38.9, CAMERA_LONGITUDE: -77, ENFORCEMENT_TYPE: 'Speed', ACTIVE_STATUS: 'Inactive' } }] })).toEqual([])
+    expect(parseDC({ features: [{ properties: { CAMERA_LATITUDE: 38.8, CAMERA_LONGITUDE: -77, ENFORCEMENT_TYPE: 'Speed', ACTIVE_STATUS: 'Active', SPEED_LIMIT: 30, LOCATION_DESCRIPTION: '400 BLK SOUTHERN AVE SE SW/B' } }] })).toMatchObject([{ name: '400 Blk Southern Ave SE', headings: [45], maxSpeedKph: 48, mph: true }])
+  })
+  it('reads Edmonton\'s and Calgary\'s as watching the lights only, as Alberta has them do', () => {
+    const [e] = parseEdmonton([{ latitude: '53.45', longitude: '-113.42', approach: '50 Street', cross_street: 'at 23 Avenue', travel_direction: 'Northbound', posted_speed: '60 km/h' }])
+    expect(e).toMatchObject({ kind: 'redLight', name: '50 Street at 23 Avenue', headings: [180] })
+    expect(e.maxSpeedKph).toBeUndefined()
+    const calgary = (description: string) => parseCalgary([{ description, point: { type: 'Point', coordinates: [-114.06, 51.04] } }]).map((c) => [c.name, c.headings[0], c.kind])[0]
+    expect(calgary('Macleod Trail and 12 Avenue S.E.\nDirection: Northbound')).toEqual(['Macleod Trail and 12 Avenue S.E.', 180, 'redLight'])
+    expect(calgary('9 Avenue and 11 Street S.W.Direction: Eastbound')).toEqual(['9 Avenue and 11 Street S.W.', 270, 'redLight'])
+    expect(calgary('11 Avenue & 4 Street SW Westbound')).toEqual(['11 Avenue & 4 Street SW', 90, 'redLight'])
+    expect(calgary('52 ST & Peigan TR SE SB')).toEqual(['52 ST & Peigan TR SE', 0, 'redLight'])
+    expect(parseCalgary([{ description: 'Nowhere' }, {}])).toEqual([])
+  })
+  it('reads Toronto\'s and Canberra\'s', () => {
+    const at = { type: 'MultiPoint', coordinates: [[-79.51, 43.74]] }
+    expect(parseToronto({ features: [{ properties: { NAME: 'Jane St And Clair Rd / Spenvalley Dr' }, geometry: at }, { properties: { NAME: 'Nowhere' }, geometry: null }] })).toMatchObject([{ lat: 43.74, lon: -79.51, kind: 'redLight', name: 'Jane St & Clair Rd / Spenvalley Dr', headings: [], source: 'City of Toronto' }])
+    const act = (camera_type: string, location_description: string, more = {}) => ({ camera_type, location_description, latitude: '-35.3', longitude: '149.1', ...more })
+    expect(parseCanberra([
+      act('RED LIGHT AND SPEED CAMERA', 'NORTHBOURNE AVENUE/LONDON CIRCUIT'), act('FIXED ONLY SPEED CAMERA', 'TUGGERANONG PARKWAY NEAR COTTER ROAD OVERPASS, NORTHBOUND'),
+      act('POINT TO POINT CAMERA', 'HINDMARSH DRIVE WESTBOUND BETWEEN MUGGA LANE AND TYAGARAH STREET'),
+      // Taken down, a place for a van, and an empty row.
+      act('POINT TO POINT CAMERA', 'ATHLLON DRIVE', { decommissioned_camera_date: '2016-11-01T00:00:00.000' }), act('MOBILE SPEED CAMERA', 'SOMEWHERE'), {},
+    ]).map((c) => [c.kind, c.name, c.headings])).toEqual([
+      ['redLight', 'Northbourne Avenue / London Circuit', []], ['fixedRadar', 'Tuggeranong Parkway near Cotter Road Overpass, northbound', [180]],
+      ['averageSpeed', 'Hindmarsh Drive westbound between Mugga Lane and Tyagarah Street', [90]],
+    ])
+  })
+  it('a site listed once per approach is one pin that faces them all', () => {
+    const row = (first_approach: string, second_approach?: string) => ({ latitude: '41.9', longitude: '-87.7', intersection: 'Main & 1st', first_approach, second_approach })
+    const list = parseChicago([row('NB'), row('WB')], 'redLight')
+    expect(mergeCameras(list, []).map((c) => c.headings)).toEqual([[90, 180]])
+    // The same twice over, and the answer the same: nothing it was given has changed.
+    expect(mergeCameras(list, []).map((c) => c.headings)).toEqual([[90, 180]])
+    expect(parseChicago([row('WB', 'EB')], 'fixedRadar')[0].headings).toEqual([90, 270])
   })
   it('places New York\'s cameras at the corner its tickets name', () => {
     const street = (full_street_name: string, coordinates: [number, number][], posted_speed = '') => ({ full_street_name, boroughcode: '2', posted_speed, the_geom: { coordinates: [coordinates] } })

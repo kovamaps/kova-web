@@ -15,7 +15,7 @@ type SetName = 'a' | 'b'
 const APRON = 'kova-indoor-apron'
 const BUILDINGS = 'kova-indoor-buildings'
 const ROADS = 'kova-indoor-roads'
-const STRUCTURE = 'kova-indoor-structure'
+export const STRUCTURE = 'kova-indoor-structure'
 const EDGE = 'kova-indoor-edge'
 const plan = (set: SetName) => `kova-indoor-floorplan-${set}`
 const walls = (set: SetName) => `kova-indoor-walls-${set}`

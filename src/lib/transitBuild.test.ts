@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLAIN, KNOWN, OFFICIAL, WHOLE_NETWORK, buildTransit, colourOf, parseMTA, simplify, type RouteElement } from './transitBuild'
+import { PLAIN, KNOWN, OFFICIAL, buildTransit, colourOf, parseMTA, simplify, type RouteElement } from './transitBuild'
 import { decodePolyline } from './polyline'
 
 const box = { south: 40, west: -74, north: 41, east: -73 }
@@ -30,8 +30,15 @@ describe('a city\'s lines', () => {
   })
   it('trams and ferries with no colour of their own wear their operator\'s', () => {
     const colourFor = (tags: Record<string, string>) => { const a = track(40.5); return buildTransit([a, route(tags, [a])], city).lines[0].colour }
-    expect(colourFor({ route: 'tram', network: 'Stadsvervoer Amsterdam', ref: '2', colour: '#123456' })).toBe('#3ab54a')
-    expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14' })).toBe('#f38230')
+    expect(colourFor({ route: 'tram', network: 'Stadsvervoer Amsterdam', ref: '2', colour: '#123456' })).toBe('#3aaa35')
+    expect(colourFor({ route: 'tram', network: 'STIBM', operator: 'ATM', ref: '14' })).toBe('#00abe4')
+    expect(colourFor({ route: 'tram', network: 'HSL', ref: '4' })).toBe('#00985f')
+    expect(colourFor({ route: 'ferry', network: 'Translink', ref: 'SeaBus', colour: 'brown' })).toBe('#746661')
+    expect(colourFor({ route: 'ferry', operator: 'Transtejo', name: 'Cacilhas - Cais do Sodré' })).toBe('#fab900')
+    expect(colourFor({ route: 'ferry', network: 'BKK', ref: 'D14' })).toBe('#d0033f')
+    expect(colourFor({ route: 'train', network: 'SEPTA', name: 'Airport Line' })).toBe('#4f758b')
+    expect(colourFor({ route: 'train', operator: 'Iarnród Éireann', name: 'DART: Howth - Greystones' })).toBe('#00bb00')
+    expect(colourFor({ route: 'train', operator: 'Iarnród Éireann', network: 'Commuter', ref: 'NC (SB)' })).toBe('#00a550')
     expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Vallejo Ferry' })).toBe('#008c99')
     expect(colourFor({ route: 'ferry', ref: 'PH-HT-M' })).toBe('#ff0000')
     expect(colourFor({ route: 'ferry', operator: 'San Francisco Bay Ferry', name: 'Oakland Alameda Water Shuttle' })).toBe('#ffd400')
@@ -51,6 +58,11 @@ describe('a city\'s lines', () => {
   it('ships abroad, sightseeing cruises and named stretches of track are no city line', () => {
     const a = track(40.5), refs = (tags: Record<string, string>, ...more: Record<string, string>[]) => buildTransit([a, route(tags, [a]), ...more.map((t) => route(t, [a]))], city).lines.map((l) => l.refs)
     expect(refs({ route: 'ferry', operator: 'Viking Line', name: 'Helsinki - Tallinn' })).toEqual([])
+    const abroad: Record<string, string>[] = [{ operator: 'Grimaldi Lines' }, { name: 'Barcelona - Palma' }, { operator: 'Twin City Liner' }, { operator: 'Victoria Clipper' }, { operator: 'Cotai Water Jet' }, { name: '香港機場 - 澳門 (氹仔) Hong Kong Airport - Macau (Taipa)' }, { name: '深圳蛇口 - 桂山' }, { operator: '東海汽船' }, { network: 'e-road', ref: 'E 20' }]
+    for (const t of abroad) expect(refs({ route: 'ferry', ...t }), JSON.stringify(t)).toEqual([])
+    const local: Record<string, string>[] = [{ name: '長洲至中環 Cheung Chau - Central' }, { operator: 'Alsa', name: 'Bus Nàutic' }, { network: 'Waxholmsbolaget', ref: '12' }]
+    for (const t of local) expect(refs({ route: 'ferry', ...t }), JSON.stringify(t)).toHaveLength(1)
+    expect(refs({ route: 'subway', name: 'Line C construction' })).toEqual([])
     expect(refs({ route: 'ferry', operator: 'Suomenlinnan Liikenne Oy', name: 'Suomenlinna' })).toHaveLength(1)
     expect(refs({ route: 'subway', network: 'Ruter', name: 'Fornebubanen' })).toEqual([])
     expect(refs({ route: 'subway', network: 'Ruter', name: 'T-bane 4', ref: '4' })).toEqual([['4']])
@@ -62,9 +74,11 @@ describe('a city\'s lines', () => {
   })
   it('only an operator\'s own colour goes over one OpenStreetMap has', () => {
     const track1 = track(40.5)
-    // Amsterdam is the one whole network taken from elsewhere.
-    expect(Object.keys(WHOLE_NETWORK)).toEqual(['Stadsvervoer Amsterdam'])
-    expect(Object.keys(OFFICIAL)).not.toContain('Stadsvervoer Amsterdam')
+    for (const lines of Object.values(OFFICIAL)) for (const colour of Object.values(lines)) expect(colour).toMatch(/^#[0-9A-F]{6}$/i)
+    // The trams of Milan, Amsterdam and Helsinki are their operators' word, not Wikipedia's or Wikidata's.
+    const whose = (network: string) => KNOWN.find(([mode, who]) => mode === 'tram' && who.test(network))?.[4]
+    expect([whose('STIBM'), whose('HSL'), whose('ZTM Warszawa')]).toEqual(['operator', 'operator', 'community'])
+    expect(Object.keys(OFFICIAL['Stadsvervoer Amsterdam'])).toHaveLength(16)
     for (const [, , , colour, source] of KNOWN) { expect(colour).toMatch(/^#[0-9A-F]{6}$/); expect(['gtfs', 'operator', 'community', 'wikipedia', 'wikidata']).toContain(source) }
     // Nobody but a Wikipedia editor gives Toronto's ferries a colour.
     const line = (tags: Record<string, string>) => buildTransit([track1, route(tags, [track1])], city).lines[0].colour
@@ -78,6 +92,21 @@ describe('a city\'s lines', () => {
     const a = track(40.5), s = [stop('Main Street', 40.5, -73.55), stop('Main St', 40.5005, -73.55), stop('Main St', 40.6, -73.55)]
     const c = buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city)
     expect(c.stations.map((x) => x.lines.length)).toEqual([1, 1])
+  })
+  it('a station is one, whatever order its platforms come in and whoever lists it', () => {
+    const a = track(40.5), far = (m: number) => -73.55 + m / 84_650
+    // 0, 400 and 200 m along: the third stands near both.
+    const s = [0, 400, 200].map((m) => stop('Grand', 40.5, far(m)))
+    expect(buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city).stations).toHaveLength(1)
+    // The MTA's Clifton, and OpenStreetMap's on the same platform. Two of the MTA's own stay two.
+    const official = parseMTA(['1', '2'].map((complex_id, i) => ({ stop_name: 'Clifton', daytime_routes: 'SIR', complex_id, gtfs_latitude: '40.5', gtfs_longitude: String(far(i * 140)) })))
+    const c = stop('Clifton', 40.5, far(-1))
+    const { stations } = buildTransit([a, c, route({ route: 'subway', network: 'Staten Island Railway', ref: 'SIR', colour: '#0039a6' }, [a], [c])], city, official)
+    expect(stations.map((x) => x.lines.length)).toEqual([1, 1])
+  })
+  it('a stop past the edge counts only where a line still reaches it', () => {
+    const a = track(40.5, -73.05, -72.99), s = [stop('Edge', 40.5, -72.992), stop('Beyond', 40.52, -72.99), stop('In', 40.7, -73.2)]
+    expect(buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city).stations.map((x) => x.name)).toEqual(['Edge', 'In'])
   })
   it('platforms of a station are the station, by its English name where one of them has it', () => {
     const a = track(40.5), s = [stop('Lewisham Platform 5', 40.5, -73.55), stop('Lewisham Station, Platform 6', 40.5003, -73.55), stop('경복궁', 40.55, -73.55), stop('경복궁', 40.5502, -73.55)]

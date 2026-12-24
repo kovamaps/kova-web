@@ -17,7 +17,7 @@ describe('the base map under a floor plan', () => {
     const { config, map } = standard()
     const before = { ...config }
     setPlanOver(map, true, true)
-    expect(config).toMatchObject({ ...PLAN_ROADS, show3dObjects: false, showPointOfInterestLabels: false, showTransitLabels: false })
+    expect(config).toMatchObject({ ...PLAN_ROADS, show3dObjects: false, showPointOfInterestLabels: false, showTransitLabels: false, showRoadLabels: false, showPlaceLabels: false })
     setPlanOver(map, false)
     expect(config).toEqual(before)
   })
@@ -33,6 +33,8 @@ describe('the base map under a floor plan', () => {
   it('is remembered for the next style load, but not on satellite', () => {
     const { map } = standard()
     setPlanOver(map, true, true)
+    // Street names and house numbers cross a plan on satellite as well.
+    for (const satellite of [false, true]) expect(configFor(map, true, satellite)).toMatchObject({ showRoadLabels: false, showPlaceLabels: false })
     expect(configFor(map, true)).toMatchObject(PLAN_ROADS)
     expect(configFor(map, false).colorRoads).toBeUndefined()
     expect(configFor(map, true, true).colorRoads).toBeUndefined()

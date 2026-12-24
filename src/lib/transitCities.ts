@@ -17,7 +17,8 @@ export interface CityLine {
   path: string
 }
 export interface CityStation { name: string; lat: number; lon: number; mode: TransitMode; networks: string[]; lines: [ref: string, colour: string][] }
-export interface TransitCity { id: string; osmBase: string; lines: CityLine[]; stations: CityStation[] }
+/** `colours`: whose word each colour is (transitBuild.ts, COLOUR_SOURCES). The map doesn't read it. */
+export interface TransitCity { id: string; osmBase: string; colours: Record<string, string[]>; lines: CityLine[]; stations: CityStation[] }
 export interface CityEntry { id: string; name: string; box: [south: number, west: number, north: number, east: number] }
 
 const BASE = '/transit'

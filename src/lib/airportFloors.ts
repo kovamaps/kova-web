@@ -2,7 +2,7 @@
 // does to both. Plain state, no map and no React, so it can be tested. Mirrors the iPhone app's
 // MapboxIndoorViewModel and MapboxIndoorPhase.
 import { floorLabels } from './airportSigns'
-import { floorsOf, metresBetween, pickOf, structureNear, visibleFloorIds, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
+import { floorsOf, metresBetween, openingAtGates, pickOf, structureNear, visibleFloorIds, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 
 interface LatLon { latitude: number; longitude: number }
 
@@ -121,7 +121,7 @@ export class AirportFloors {
   /** New tiles. */
   load(floors: IndoorFloor[], structures: IndoorStructure[], now = Date.now()): FloorView {
     const labels = new Map(structures.map((s) => [s.id, floorLabels(s.name, [...new Set(floorsOf(s, floors).map((f) => f.name.trim()).filter(Boolean))])]))
-    this.floors = floors.map((f) => {
+    this.floors = openingAtGates(floors).map((f) => {
       const name = f.name.trim(), label = f.structureIds.map((id) => labels.get(id)?.get(name)).find((l) => l && l !== name)
       return label ? { ...f, label } : f
     })

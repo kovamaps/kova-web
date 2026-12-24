@@ -40,6 +40,17 @@ describe('a venue\'s floors', () => {
     expect(openingLevel(planOf(toFeatures([...many(15, '0'), ...many(15, '-1')]), venue))).toBe(0)
     expect(openingLevel(planOf(toFeatures([...many(4, '0'), ...many(15, '-1')]), venue))).toBe(-1)
   })
+  it('of a mall are never its car park, nor a street floor with a few of its shops', () => {
+    const mall: Venue = { ...venue, kind: 'mall' }, opens = (els: El[], v = mall) => openingLevel(planOf(toFeatures(els), v), v.kind)
+    const parking = (level: string): El[] => Array.from({ length: 20 }, (_, i) => rect(0.0001 + i / 1e6, { amenity: 'parking', name: `Parking P${i}`, indoor: 'room', level }))
+    expect(opens([...parking('0'), ...many(30, '1'), ...many(14, '2')])).toBe(1)
+    expect(opens([...parking('-1'), ...many(3, '0'), ...many(30, '1')])).toBe(1)
+    // Les 4 Temps: a street floor mapped as a plan, with a few of the shops.
+    const rooms = Array.from({ length: 16 }, (_, i) => rect(0.0002 + i / 1e6, { indoor: 'room', level: '0' }))
+    expect([opens([...rooms, ...many(4, '0'), ...many(60, '1')]), opens([...rooms, ...many(4, '0'), ...many(60, '1')], venue)]).toEqual([1, 0])
+    // Shops on the street's floor, if not as many as upstairs: that is where people come in.
+    expect(opens([...many(20, '0'), ...many(40, '1')])).toBe(0)
+  })
 })
 
 describe('what is drawn', () => {
@@ -125,7 +136,13 @@ describe('the published venues', () => {
   it.each(venues.map((v) => [v.id, v] as const))('%s opens on a plan', (vid, v) => {
     expect(existsSync(`public/venues/${vid}.json`)).toBe(true)
     const plan = planOf(toFeatures(JSON.parse(readFileSync(`public/venues/${vid}.json`, 'utf8')).elements), v)
-    expect(isPlan(onLevel(plan, openingLevel(plan)))).toBe(true)
+    const opens = onLevel(plan, openingLevel(plan, v.kind))
+    expect(isPlan(opens)).toBe(true)
+    if (v.kind === 'mall') {
+      const shops = (list: GeoJSON.Feature[]) => list.filter((f) => f.properties!.point && ['shop', 'books', 'food', 'coffee', 'bar'].includes(f.properties!.badge)).length
+      expect(shops(opens), 'shops where it opens').toBeGreaterThanOrEqual(Math.max(1, Math.max(...plan.levels.map((l) => shops(onLevel(plan, l)))) / 4))
+      expect(opens.filter((f) => f.properties!.point && f.properties!.badge === 'parking').length).toBeLessThan(shops(opens))
+    }
     expect(new Set(plan.levels.map(plan.nameOf)).size).toBe(plan.levels.length)
   })
   it('give way to Tower\'s own, which gets their plan', () => {

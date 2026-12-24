@@ -106,21 +106,39 @@ export const onLevel = (plan: VenuePlan, level: number): GeoJSON.Feature[] => pl
   return levels.length ? levels.includes(level) : kind === 'footprint' || !plan.levels.length
 })
 
+/** A garage, by its badge or its name: "Parking P2", "Parkhaus", "Garage". */
+const isCarPark = (p: Props) => p.badge === 'parking' || /^(?:car ?park|parking|garage|parkhaus|tiefgarage|parkeer|estacionamento|estacionamiento|aparcamiento|parcheggio)(?![a-z])/i.test(p.name ?? '')
+
 /** Whether a floor is mapped well enough to stand in for the base map there: rooms, or places by the
- *  dozen, or a station's platforms. Three shops tagged with a level aren't a plan. */
+ *  dozen, or a station's platforms. Three shops tagged with a level aren't a plan, nor is a car park. */
 export function isPlan(features: GeoJSON.Feature[]): boolean {
   let rooms = 0, places = 0, platforms = 0
   for (const f of features) {
     const p = props(f)
+    if (isCarPark(p)) continue
     if (p.point) places += p.name && p.kind !== 'entrance' ? 1 : 0
     else if (f.geometry.type === 'Polygon' && p.kind !== 'footprint') { rooms++; if (p.kind === 'platform') platforms++ }
   }
   return rooms >= 15 || places >= 12 || platforms >= 4
 }
 
+/** Shops and places to eat, each once: a shop drawn as a shape has a label too. */
+const SHOPPING = new Set(['shop', 'books', 'food', 'coffee', 'bar'])
+const shopsOn = (features: GeoJSON.Feature[]) => features.filter((f) => props(f).point && SHOPPING.has(props(f).badge ?? '')).length
+/** A mall's floor with fewer than this share of its busiest floor's shops is a way in, not where it is. */
+const MAIN_SHARE = 0.25
+
 /** The floor a venue opens on: the street's, or the one nearest to it that is mapped as a plan (the
- *  Oculus's shops are all below ground). */
-export function openingLevel(plan: VenuePlan): number {
+ *  Oculus's shops are all below ground). A mall opens among its shops, never on a car park or a street
+ *  floor with a few of them (Les 4 Temps in Paris). */
+export function openingLevel(plan: VenuePlan, kind?: Venue['kind']): number {
   const nearest = [...plan.levels].sort((a, b) => Math.abs(a) - Math.abs(b) || b - a)
-  return nearest.find((l) => isPlan(onLevel(plan, l))) ?? nearest[0] ?? 0
+  const plans = nearest.filter((l) => isPlan(onLevel(plan, l)))
+  if (kind === 'mall') {
+    const shops = new Map(nearest.map((l) => [l, shopsOn(onLevel(plan, l))])), least = Math.max(1, Math.max(0, ...shops.values()) * MAIN_SHARE)
+    const main = (l: number) => shops.get(l)! >= least
+    const at = plans.find(main) ?? nearest.find(main)
+    if (at !== undefined) return at
+  }
+  return plans[0] ?? nearest[0] ?? 0
 }

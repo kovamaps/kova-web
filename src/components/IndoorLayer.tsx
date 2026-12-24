@@ -4,13 +4,14 @@ import { DIRECTORY_AIRPORTS, addPlanLabels, airportRows, canHaveLabel, inRing, i
 import { AirportFloors, floorName, markerState, mayBeOn, planShown, type FloorView } from '../lib/airportFloors'
 import { levelText } from '../lib/airportSigns'
 import { INDOOR_MIN_ZOOM, cellsIn, loadCell, mergeCells } from '../lib/indoor'
-import { AirportLayers, describeIndoorPlaces } from '../lib/indoorLayers'
+import { AirportLayers, STRUCTURE, describeIndoorPlaces } from '../lib/indoorLayers'
 import {
   DIRECTORY_COLOR, INDOOR_SOURCE, INDOOR_TILE_MIN_ZOOM, directoryCategory, isDirectoryPlace, isFacility, metresBetween, parseFloor, placeLabel, parseStructure, uniqueById,
   type DirectoryCategory, type IndoorFloor, type IndoorStructure,
 } from '../lib/mapboxIndoor'
 import { syncLookInside } from '../lib/lookInside'
 import { ensureStreetsProbe, setPlanOver } from '../lib/mapStyle'
+import { groundOf, groundOfPlan, syncPlanStreets } from '../lib/planStreets'
 import type { Place } from '../lib/types'
 import { samePlaces, syncStreetPlaceLabels, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
 import { onOwnTap } from '../lib/ownTaps'
@@ -122,6 +123,7 @@ function wallsIn(map: MapboxMap): Walls[] {
   }
   return out
 }
+const wallsKey = (walls: Walls[]) => walls.map((w) => `${w.id},${w.ring.length},${w.west},${w.south}`).sort().join()
 /** Whether any building is on screen: a plan loads with the tiles for a mile around, and the streets
  *  next to an airport keep their own names and buildings. */
 function anyInView(map: MapboxMap, walls: Walls[]): boolean {
@@ -169,6 +171,8 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
   const [hasFloors, setHasFloors] = useState(false)
   /** The buildings with a plan in the tiles around, for their "Look Inside". */
   const [structures, setStructures] = useState<IndoorStructure[]>([])
+  /** The walls of those buildings: the ground their plans cover. */
+  const [terminals, setTerminals] = useState<Walls[]>([])
   const [center, setCenter] = useState<Center | null>(null)
   const [open, setOpen] = useState(false)
   /** The row picked, by which pick; `there` when its marker only moved to the plan's spot for it,
@@ -256,7 +260,7 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
     const read = () => {
       clearTimeout(timer)
       timer = undefined
-      if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) { walls.current = []; setInView(false); return take([], []) }
+      if (!live.current.enabled || map.getZoom() < INDOOR_TILE_MIN_ZOOM - 0.2 || !sourceIn(map, INDOOR_SOURCE)) { walls.current = []; setInView(false); setTerminals((cur) => (cur.length ? [] : cur)); return take([], []) }
       // A tapped row waits up to 15 s for its building: let the clock run even when nothing loads.
       setView(model.current.move(middleOf(map, live.current.inset)))
       try {
@@ -266,6 +270,7 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
           if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name) names.set(p.id, p.name)
         }
         walls.current = wallsIn(map)
+        setTerminals((cur) => (wallsKey(cur) === wallsKey(walls.current) ? cur : walls.current))
         setInView(anyInView(map, walls.current))
         const floors = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_floor_metadata' }).map((f) => parseFloor(f.properties)).filter((f): f is IndoorFloor => !!f))
         const structures = uniqueById(map.querySourceFeatures(INDOOR_SOURCE, { sourceLayer: 'indoor_structure_metadata' }).map((f) => parseStructure(f.properties, names)).filter((s): s is IndoorStructure => !!s))
@@ -339,7 +344,7 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
   const plan = useMemo(() => planOf(airportShowing || atAirport ? [] : features, venue, venues), [airportShowing, atAirport, features, venue, venues])
   const { features: osmFeatures, levels, nameOf: signOf } = plan
   const place0 = venue?.shortName ?? ''
-  const opening = useMemo(() => openingLevel(plan), [plan])
+  const opening = useMemo(() => openingLevel(plan, venue?.kind), [plan, venue?.kind])
   const active = level?.venue === place0 && levels.includes(level.at) ? level.at : opening
   const drawn = useMemo(() => onLevel(plan, active), [plan, active])
   // A floor someone chose is drawn whole, however little is mapped on it: Grand Central's dining level
@@ -400,6 +405,16 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
     map.on('style.load', apply)
     return () => { map.off('style.load', apply); if (planVisible) { setPlanOver(map, false); names(true) } }
   }, [map, planVisible, placeLabels, satellite, dark])
+
+  // Street names and house numbers go from the ground the plan covers, and only there.
+  const ground = useMemo(() => (!planVisible ? null : airportShowing ? groundOf(terminals.map((w) => w.ring)) : groundOfPlan(drawn)), [planVisible, airportShowing, terminals, drawn])
+  useEffect(() => {
+    if (!map) return
+    const apply = () => { try { syncPlanStreets(map, ground, { over: airportShowing ? STRUCTURE : 'indoor-fill', dark, satellite }) } catch { /* style loading; style.load runs it again */ } }
+    apply()
+    map.on('style.load', apply)
+    return () => { map.off('style.load', apply) }
+  }, [map, ground, airportShowing, dark, satellite])
 
   // Push the OpenStreetMap features for the active floor (footprints always shown).
   useEffect(() => {

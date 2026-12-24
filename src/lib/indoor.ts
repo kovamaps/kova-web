@@ -109,6 +109,8 @@ function kindFor(tags: Record<string, string>, closed: boolean): IndoorKind | nu
   if (tags.highway === 'steps') return 'stairs'
   if (tags.highway === 'elevator') return closed ? 'amenity' : null
   if (tags.shop) return closed ? 'shop' : null
+  // A garage's two thousand spaces, one by one, are neither rooms nor places.
+  if (tags.amenity === 'parking_space') return null
   if (tags.amenity) return closed ? 'amenity' : null
   if (tags.railway === 'platform') return closed ? 'platform' : null
   if ((tags.railway === 'rail' || tags.railway === 'subway') && tags.level) return 'track'

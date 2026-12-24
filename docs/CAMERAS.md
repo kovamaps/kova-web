@@ -11,11 +11,14 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 | OpenStreetMap (ODbL) | `highway=speed_camera` and `type=enforcement` relations |
 | data.cityofchicago.org `4i42-qv3h`, `thvf-6diy` | Speed and red-light cameras |
 | opendata.dc.gov, Automated Safety Cameras | Active ones only |
-| data.edmonton.ca, intersection safety cameras | |
+| data.edmonton.ca `7fnd-72gr` | Intersection cameras. Red light only: Alberta has had them watch nothing else since April 2025, so the speed posted beside each is not shown |
+| data.calgary.ca `dv2f-necx` (Open Government Licence – City of Calgary) | Red light |
+| open.toronto.ca, Red Light Cameras (Open Government Licence – Toronto) | Red light. Ontario ended its speed cameras in November 2025. The file doesn't say which approach each one watches |
+| data.act.gov.au `426s-vdu4` (CC BY 4.0) | Canberra's fixed, average-speed and red-light cameras, the last of which check speed too. Not the places a van may stop at, nor ones taken down |
 | data.cityofnewyork.us `pvqr-7yc4`, `inkn-q76z` | New York's speed and red-light cameras, from their tickets (below) |
 | NYC DOT, through our `google` function's `/nyc/cameras` | Live pictures, not enforcement |
 
-A city's own record replaces OpenStreetMap's copy within 60 m, except in New York, where a camera somebody mapped wins over a corner within 80 m.
+On December 24, 2026: Chicago 509 sites, Washington DC 333, Toronto 295, Edmonton 68, Calgary 57 and Canberra 28. A site listed once per approach is one pin, and its card names every way it faces ("Faces east and west"). A city's own record replaces OpenStreetMap's copy within 60 m, except in New York, where a camera somebody mapped wins over a corner within 80 m.
 
 **New York** publishes no list of its cameras, but every ticket names the corner ("EB E 149TH ST @ MORRIS AVE"). `parseNYC` finds each corner on the city's own street centerlines, for corners with at least 20 tickets in the last half year and one in the last 45 days, and takes the posted limit from there. On December 24, 2026: 2,024 speed and 581 red-light corners. 22 more entries in the tickets (a corner and a direction) are left out: the streets named don't meet, or meet at places too far apart to choose between.
 

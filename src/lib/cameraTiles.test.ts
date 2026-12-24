@@ -14,6 +14,7 @@ describe('camera files', () => {
     expect(back[2].name).toBeUndefined()
     const nyc = decodeCameras({ cameras: [true, false].map((approx) => encodeCamera(camera({ source: 'NYC Open Data', approx }))) })
     expect(nyc.map((c) => c.approx)).toEqual([true, undefined])
+    expect(decodeCameras({ cameras: [encodeCamera(camera({ headings: [90, 270] }))] })[0].headings).toEqual([90, 270])
   })
   it('leave out rows that are not cameras', () => {
     expect(decodeCameras(null)).toEqual([])
@@ -25,7 +26,8 @@ describe('camera files', () => {
     expect(tilesIn({ south: 20, west: -130, north: 50, east: -60 })).toEqual([])
   })
   it('says which way one faces', () => {
-    expect([0, 44, 180, 359].map(facing)).toEqual(['Faces north', 'Faces northeast', 'Faces south', 'Faces north'])
+    expect([0, 44, 180, 359].map((h) => facing(h))).toEqual(['Faces north', 'Faces northeast', 'Faces south', 'Faces north'])
+    expect([facing(90, 270), facing(0, 90, 180), facing(0, 2)]).toEqual(['Faces east and west', 'Faces north, east and south', 'Faces north'])
   })
 })
 
@@ -38,6 +40,25 @@ describe('the published snapshot', () => {
     expect(cameras.filter((c) => tileKey(c.lat, c.lon) !== c.k)).toEqual([])
     expect(TILE_DEG).toBe(5)
     expect(cameras.length).toBeGreaterThan(50_000)
+  })
+  // The cities' own lists, about as long as they were on December 24, 2026, each inside its city.
+  it.each([
+    ['City of Chicago', 509, [41.6, -87.95, 42.05, -87.5], ['fixedRadar', 'redLight']],
+    ['DC Open Data', 333, [38.79, -77.12, 39, -76.9], ['enforcement', 'fixedRadar', 'redLight']],
+    ['City of Edmonton', 68, [53.38, -113.75, 53.72, -113.25], ['redLight']],
+    ['City of Toronto', 295, [43.55, -79.65, 43.86, -79.1], ['redLight']],
+    ['City of Calgary', 57, [50.84, -114.32, 51.22, -113.85], ['redLight']],
+    ['ACT Government', 28, [-35.6, 148.9, -35.1, 149.25], ['averageSpeed', 'fixedRadar', 'redLight']],
+  ] as const)('has %s\'s cameras', (source, count, [s, w, n, e], kinds) => {
+    const own = cameras.filter((c) => c.source === source)
+    expect(own.length).toBeGreaterThan(count * 0.8)
+    expect(own.length).toBeLessThan(count * 1.4)
+    expect(own.filter((c) => c.lat < s || c.lat > n || c.lon < w || c.lon > e)).toEqual([])
+    expect(own.filter((c) => !c.name).length).toBeLessThan(count * 0.05)
+    expect([...new Set(own.map((c) => c.kind))].sort()).toEqual([...kinds])
+    // The city's word stands alone: no copy of the same camera from OpenStreetMap beside it.
+    const copies = own.filter((c) => cameras.some((o) => o.source === 'OpenStreetMap' && o.kind === c.kind && Math.abs(o.lat - c.lat) < 0.0002 && Math.abs(o.lon - c.lon) < 0.0002))
+    expect(copies).toEqual([])
   })
   it('covers New York and has none where the law forbids it', () => {
     const near = (lat: number, lon: number, deg: number) => cameras.filter((c) => Math.abs(c.lat - lat) < deg && Math.abs(c.lon - lon) < deg).length

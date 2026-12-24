@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { KIND_RULES, directoryCategory, floorsOf, indoorKind, indoorName, isDirectoryPlace, isFacility, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor } from './mapboxIndoor'
+import { AirportFloors } from './airportFloors'
+import { KIND_RULES, directoryCategory, floorsOf, indoorKind, indoorName, isDirectoryPlace, isFacility, openingAtGates, parseFloor, parseStructure, structureNear, visibleFloorIds, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 import { BUNDLED_VENUES, airportFromStructureName, browseName, mergeVenues, parseVenueRows, venueAt } from './venues'
 
 const floor = (id: string, structure: string, z: number, isDefault = false, extra: Partial<IndoorFloor> = {}): IndoorFloor => ({
@@ -58,6 +59,34 @@ describe('Mapbox indoor floors', () => {
     expect(isDirectoryPlace({ name: 'Elevator', shape_type: 'poi', class: 'connector', type: 'elevator' })).toBe(false)
     expect(isDirectoryPlace({ name: '', shape_type: 'room', class: 'retail' })).toBe(false)
     expect(isDirectoryPlace({ name: 'Level 1', shape_type: 'floor' })).toBe(false)
+  })
+})
+
+describe('the floor a terminal opens on', () => {
+  const at = (id: string, description: string, z: number, isDefault = false) => floor(id, id[0], z, isDefault, { description })
+  const opens = (floors: IndoorFloor[]) => openingAtGates(floors).filter((f) => f.isDefault).map((f) => f.id)
+  // As the iPhone app's testATerminalOpensOnItsGates has them.
+  it('is the one with its gates', () => {
+    expect(opens([
+      at('a1', 'Baggage Claim & Gates Level', 0, true), at('a2', 'Check-In & Gates Level', 1), at('a3', 'Gates Level', 2),
+      at('b1', 'Baggage Claim', 0, true), at('b2', '', 1),
+      at('c1', 'Gates Level', 0), at('c2', 'Gates Level', 1, true),
+    ])).toEqual(['a3', 'b1', 'c2'])
+  })
+  it('is JFK Terminal 4\'s third, LaGuardia B\'s arrivals level and Newark\'s second', () => {
+    expect(opens([at('d1', 'Baggage Claim & Gates Level', 0, true), at('d2', 'Gates Level', 1), at('d3', 'Gates Level', 2), at('d4', 'Check-In & Lounge Level', 3)])).toEqual(['d3'])
+    expect(opens([at('e1', 'Ground Floor Entrance', 0, true), at('e2', 'Baggage Claim & Gates Level', 1), at('e3', 'Check-In Level', 2)])).toEqual(['e2'])
+    expect(opens([at('f1', 'Baggage Claim', 0, true), at('f2', 'Gates Level', 1), at('f3', 'Check-In Level', 2)])).toEqual(['f2'])
+    // Not JFK Terminal 5's way out.
+    expect(opens([at('g1', 'Arrival Gates Level', 0), at('g2', 'Departures', 1, true)])).toEqual(['g2'])
+  })
+  it('gives way to a floor picked by hand', () => {
+    const terminal = { id: 'd', name: 'JFK Terminal 4', center: { latitude: 40.64, longitude: -73.78 } } as unknown as IndoorStructure
+    const own = [at('d1', 'Baggage Claim', 0, true), at('d3', 'Gates Level', 2)].map((f, _, all) => ({ ...f, conflictedFloorIds: all.filter((x) => x !== f).map((x) => x.id) }))
+    const model = new AirportFloors()
+    model.load(own, [terminal])
+    expect(visibleFloorIds(openingAtGates(own), [])).toEqual(['d3'])
+    expect(visibleFloorIds(openingAtGates(own), [['d1']])).toEqual(['d1'])
   })
 })
 
