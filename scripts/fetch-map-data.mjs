@@ -131,7 +131,7 @@ relation["type"="route"]["route"="train"]["service"!~"long_distance|high_speed|n
 
 /** Every bus route's streets, uncut and unsimplified: routes that share a street share its points. */
 async function buses() {
-  for (const { id, box } of cities) await job(`bus-${id}.json`, () => postpass(`SELECT osm_id, tags->>'ref' AS ref, tags->>'colour' AS colour, tags->>'network' AS network, tags->>'operator' AS operator, tags->>'name' AS name, tags->>'service' AS service, tags->>'by_night' AS by_night, tags->>'bus' AS bus, tags->>'state' AS state, ST_SnapToGrid(ST_ClipByBox2D(geom, ${envelope(box)}), 0.00001) AS geom FROM postpass_line WHERE osm_type='R' AND tags->>'route' IN ('bus','trolleybus') AND geom && ${envelope(box)}`))
+  for (const { id, box } of cities) await job(`bus-${id}.json`, () => postpass(`SELECT osm_id, tags->>'ref' AS ref, tags->>'network' AS network, tags->>'operator' AS operator, tags->>'name' AS name, tags->>'service' AS service, tags->>'by_night' AS by_night, tags->>'bus' AS bus, tags->>'state' AS state, ST_SnapToGrid(ST_ClipByBox2D(geom, ${envelope(box)}), 0.00001) AS geom FROM postpass_line WHERE osm_type='R' AND tags->>'route' IN ('bus','trolleybus') AND geom && ${envelope(box)}`))
 }
 
 // ---------- venues

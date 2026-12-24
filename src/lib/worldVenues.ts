@@ -1,5 +1,6 @@
 // Stations, malls and stadiums Kova's own nightly plans (kovamaps.com/indoor) don't cover, and Penn
-// Station, whose platforms, tracks and entrances those leave out: a snapshot of what OpenStreetMap has, in public/venues/, built by scripts/build-venue-plans.ts.
+// Station, whose platforms, tracks and entrances those leave out: a snapshot of what OpenStreetMap has,
+// in public/venues/, built by scripts/build-venue-plans.ts.
 import { toFeatures, type LoadedCell } from './indoor'
 import { metresBetween } from './mapboxIndoor'
 import type { Venue } from './venues'

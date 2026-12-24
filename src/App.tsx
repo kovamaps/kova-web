@@ -135,7 +135,7 @@ export default function App() {
   const ruralOn = can('ruralDetail')
   const treesOn = can('mapTrees')
   const camerasOn = can('mapCameras')
-  // Tower's switch for toll points and New York's live cameras; these ask no Kova server, so maintenance leaves it alone.
+  // Tower's switch for toll points and New York's live cameras. By its contract maintenance doesn't change it.
   const tollsOn = remote.config.features.tollTrafficCameras
   useEffect(() => {
     if (!voiceOn) window.speechSynthesis?.cancel()

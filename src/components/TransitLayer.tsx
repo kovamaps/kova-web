@@ -147,7 +147,7 @@ export function TransitLayer({ map, enabled, dark, onOpenPlace }: { map: MapboxM
       if (!live) return
       if (running.includes(null)) { clearTimeout(retry); retry = setTimeout(run, 31_000) }
       for (const c of running) if (c && !buses.has(c.id)) buses.set(c.id, busFeatures(c))
-      while (buses.size > 3) buses.delete([...buses.keys()].find((id) => !wanted.some((c) => c.id === id)) ?? buses.keys().next().value!)
+      while (buses.size > 4) buses.delete([...buses.keys()].find((id) => !wanted.some((c) => c.id === id)) ?? buses.keys().next().value!)
       const drawn = [...buses.keys()].sort().join()
       if (drawn !== busesShown) { busesShown = drawn; pushBuses() }
     }
