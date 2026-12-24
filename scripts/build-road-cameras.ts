@@ -8,10 +8,11 @@
 //   chicago-speed.json, chicago-red.json, dc.json, edmonton.json, toronto.json, calgary.json,
 //   canberra.json   the cities' own lists
 //   nyc-speed.json, nyc-red.json, nyc-streets.json   New York's camera tickets by corner, and its streets
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+//   fetched.json   the day each city's list was read, by file; never the files' own times, which a copy changes
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
+import { dayRead, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
 import { decodeCameras, encodeCamera, tileKey, type CameraIndex, type CameraRow, type MapCamera } from '../src/lib/cameraTiles'
 
 /** How many parts the fetcher asks for the world in. */
@@ -24,17 +25,16 @@ const read = (name: string) => JSON.parse(readFileSync(join(source, name), 'utf8
 /** What is published now, for a source that could not be had this time. */
 const before: MapCamera[] = existsSync(out) ? readdirSync(out).filter((f) => f !== 'index.json').flatMap((f) => decodeCameras(JSON.parse(readFileSync(join(out, f), 'utf8')))) : []
 const published: CameraIndex | null = existsSync(join(out, 'index.json')) ? JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')) : null
-/** The day each city's list was read, which its cards give: the day its answer was saved, or, kept, as before. */
+/** The day each city's list was read, which its cards give: the day fetched.json gives its answer, or, kept, as before. */
 const asOf: NonNullable<CameraIndex['asOf']> = {}
 const kept = (from: MapCamera['source']) => {
   console.log(`${from}: not fetched, kept as published`)
   if (published?.asOf?.[from]) asOf[from] = published.asOf[from]
   return before.filter((c) => c.source === from)
 }
-/** The oldest of its files, by the calendar here. */
+const fetched: Record<string, unknown> = has('fetched.json') ? read('fetched.json') : {}
 const fresh = (from: MapCamera['source'], files: string[], cameras: MapCamera[]) => {
-  const day = new Date(Math.min(...files.map((f) => statSync(join(source, f)).mtimeMs)))
-  asOf[from] = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+  asOf[from] = dayRead(fetched, files)
   return cameras
 }
 

@@ -80,6 +80,36 @@ describe('the floor a terminal opens on', () => {
     // Not JFK Terminal 5's way out.
     expect(opens([at('g1', 'Arrival Gates Level', 0), at('g2', 'Departures', 1, true)])).toEqual(['g2'])
   })
+  describe('where terminals A and B share their default and only A has a gates floor', () => {
+    const shared = at('shared', 'Ground Floor', 0, true), gates = at('gates', 'Gates Level', 1), upper = at('upper', 'Lounges', 2)
+    const a = { id: 'A', name: 'Terminal A', latitude: 0, longitude: 0 }, b = { id: 'B', name: 'Terminal B', latitude: 0, longitude: 0.005 }
+    // As the tiles have them: every floor of a building conflicts with its others.
+    const floors: IndoorFloor[] = [
+      { ...shared, structureIds: ['A', 'B'], conflictedFloorIds: ['gates', 'upper'] },
+      { ...gates, structureIds: ['A'], conflictedFloorIds: ['shared', 'upper'] },
+      { ...upper, structureIds: ['A'], conflictedFloorIds: ['shared', 'gates'] },
+    ]
+    const start = () => { const m = new AirportFloors(); m.load(floors, [a, b]); return m }
+    it('opens A on its gates and keeps B on the shared floor', () => {
+      expect(opens(floors)).toEqual(['shared', 'gates'])
+      expect(visibleFloorIds(openingAtGates(floors), [])).toEqual(['gates', 'shared'])
+      const m = start()
+      expect(m.move(a).shown?.id).toBe('gates')
+      expect(m.move(b).shown?.id).toBe('shared')
+    })
+    it('keeps B\'s floor when another is picked in A, and moves both when the shared one is', () => {
+      const m = start()
+      m.move(a)
+      expect(m.pick('upper')).toMatchObject({ shown: { id: 'upper' }, visible: ['shared', 'upper'] })
+      expect(m.move(b).shown?.id).toBe('shared')
+      m.move(a)
+      expect(m.pick('shared')).toMatchObject({ shown: { id: 'shared' }, visible: ['shared'] })
+      expect(m.pick('gates')).toMatchObject({ shown: { id: 'gates' }, visible: ['gates', 'shared'] })
+    })
+    it('drops the shared floor once both have a gates floor', () => {
+      expect(opens([...floors, { ...at('bGates', 'Gates Level', 1), structureIds: ['B'] }])).toEqual(['gates', 'bGates'])
+    })
+  })
   it('gives way to a floor picked by hand', () => {
     const terminal = { id: 'd', name: 'JFK Terminal 4', center: { latitude: 40.64, longitude: -73.78 } } as unknown as IndoorStructure
     const own = [at('d1', 'Baggage Claim', 0, true), at('d3', 'Gates Level', 2)].map((f, _, all) => ({ ...f, conflictedFloorIds: all.filter((x) => x !== f).map((x) => x.id) }))

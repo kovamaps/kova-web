@@ -12,6 +12,12 @@ const load = new Map(cities.map((c) => [c.id, read<TransitCity>(`transit/${c.id}
 const MODES = ['metro', 'light_rail', 'monorail', 'tram', 'rail', 'ferry']
 const HEX = /^#[0-9a-f]{6}$/
 const metres = (a: number[], b: number[]) => Math.hypot((a[1] - b[1]) * 111_320, (a[0] - b[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180))
+/** From a point to the nearest spot on the straight stretch between two others. */
+const metresToStretch = (p: number[], a: number[], b: number[]) => {
+  const k = Math.cos((p[1] * Math.PI) / 180), dx = (b[0] - a[0]) * k, dy = b[1] - a[1], x = (p[0] - a[0]) * k, y = p[1] - a[1]
+  const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(x - t * dx, y - t * dy) * 111_320
+}
 const kb = (f: string) => statSync(`public/${f}`).size / 1024
 
 /** Ships to another country or for days at sea, tours, and long-distance trains: written here apart from the
@@ -50,12 +56,9 @@ describe.each(cities.map((c) => [c.id, c] as const))('%s', (id, { box: [s, w, n,
     expect(lines.flatMap((l) => l.refs).filter((r) => !r.trim() || /;|=>/.test(r))).toEqual([])
     const bad = c.stations.filter((x) => !x.name.trim() || !near([x.lon, x.lat], 0.03) || !x.lines.length || !MODES.includes(x.mode))
     expect(bad.map((x) => x.name)).toEqual([])
-    const cells = new Set(lines.flatMap((l) => l.at.flatMap((p, i) => {
-      const from = l.at[Math.max(0, i - 1)], steps = Math.max(1, Math.ceil(metres(from, p) / 300))
-      return Array.from({ length: steps + 1 }, (_, k) => [from[0] + ((p[0] - from[0]) * k) / steps, from[1] + ((p[1] - from[1]) * k) / steps]).map(([x, y]) => `${Math.floor(x * 200)},${Math.floor(y * 200)}`)
-    })))
-    const lost = c.stations.filter((x) => ![-1, 0, 1].some((i) => [-1, 0, 1].some((j) => cells.has(`${Math.floor(x.lon * 200) + i},${Math.floor(x.lat * 200) + j}`))))
-    expect(lost.length / c.stations.length, lost.map((x) => x.name).join()).toBeLessThan(0.03)
+    // Not one more than 500 m from the nearest track or crossing, whichever stretch of it that is.
+    const lost = c.stations.filter((x) => !lines.some((l) => l.at.some((p, i) => i > 0 && metresToStretch([x.lon, x.lat], l.at[i - 1], p) <= 500)))
+    expect(lost.map((x) => x.name)).toEqual([])
   })
   it('has colours that are colours, and says whose each is', () => {
     const used = new Set([...c.lines.map((l) => l.colour), ...c.stations.flatMap((x) => x.lines.map((l) => l[1]))])

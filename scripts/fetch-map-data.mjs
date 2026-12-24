@@ -29,11 +29,22 @@ const failed = []
 /** A file is written whole or not at all. */
 function save(name, text) { writeFileSync(join(out, `${name}.part`), text); renameSync(join(out, `${name}.part`), join(out, name)) }
 
-async function job(name, get) {
+/** The day each dated answer was asked for, by the calendar here: { "calgary.json": "2026-12-24" }. Kept beside
+ *  the answers because a file's own time changes when it is copied or restored. */
+const DATES = 'fetched.json'
+function date(name) {
+  const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const dates = existsSync(join(out, DATES)) ? JSON.parse(readFileSync(join(out, DATES), 'utf8')) : {}
+  save(DATES, JSON.stringify({ ...dates, [name]: day }, null, 2) + '\n')
+}
+
+async function job(name, get, dated = false) {
   if (existsSync(join(out, name))) return
   const started = Date.now()
   try {
     const text = await get()
+    // The day first: cut short in between, the answer is asked for again.
+    if (dated) date(name)
     save(name, text)
     console.log('ok  ', name, `${Math.round(text.length / 1024)} KB`, `${Math.round((Date.now() - started) / 1000)} s`)
   } catch (e) {
@@ -96,16 +107,16 @@ const violations = (code) => soda('data.cityofnewyork.us', NYC_VIOLATIONS, { $se
 async function cameras() {
   // The cities first: without the world, the build keeps what it has of it.
   await Promise.all([
-    job('chicago-speed.json', () => text(soda('data.cityofchicago.org', '4i42-qv3h', { $limit: '5000' }))),
-    job('chicago-red.json', () => text(soda('data.cityofchicago.org', 'thvf-6diy', { $limit: '5000' }))),
-    job('dc.json', () => text('https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Public_Safety_WebMercator/MapServer/43/query?where=1%3D1&outFields=*&f=geojson')),
-    job('edmonton.json', () => text(soda('data.edmonton.ca', '7fnd-72gr', { $limit: '5000' }))),
-    job('toronto.json', () => text('https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/9fcff3e1-3737-43cf-b410-05acd615e27b/resource/7e4ac806-4e7a-49d3-81e1-7a14375c9025/download/red-light-cameras-data-4326.geojson')),
-    job('calgary.json', () => text(soda('data.calgary.ca', 'dv2f-necx', { $limit: '5000' }))),
-    job('canberra.json', () => text(soda('www.data.act.gov.au', '426s-vdu4', { $limit: '5000' }))),
+    job('chicago-speed.json', () => text(soda('data.cityofchicago.org', '4i42-qv3h', { $limit: '5000' })), true),
+    job('chicago-red.json', () => text(soda('data.cityofchicago.org', 'thvf-6diy', { $limit: '5000' })), true),
+    job('dc.json', () => text('https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Public_Safety_WebMercator/MapServer/43/query?where=1%3D1&outFields=*&f=geojson'), true),
+    job('edmonton.json', () => text(soda('data.edmonton.ca', '7fnd-72gr', { $limit: '5000' })), true),
+    job('toronto.json', () => text('https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/9fcff3e1-3737-43cf-b410-05acd615e27b/resource/7e4ac806-4e7a-49d3-81e1-7a14375c9025/download/red-light-cameras-data-4326.geojson'), true),
+    job('calgary.json', () => text(soda('data.calgary.ca', 'dv2f-necx', { $limit: '5000' })), true),
+    job('canberra.json', () => text(soda('www.data.act.gov.au', '426s-vdu4', { $limit: '5000' })), true),
     job('countries.json', () => text('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson')),
-    job('nyc-speed.json', () => tries(3, 5000, () => text(violations('36')))),
-    job('nyc-red.json', () => tries(3, 5000, () => text(violations('7')))),
+    job('nyc-speed.json', () => tries(3, 5000, () => text(violations('36'))), true),
+    job('nyc-red.json', () => tries(3, 5000, () => text(violations('7'))), true),
     job('nyc-streets.json', () => tries(3, 5000, () => text(soda('data.cityofnewyork.us', 'inkn-q76z', { $select: 'full_street_name,boroughcode,posted_speed,trafdir,the_geom', $limit: '200000' }), {}, 300_000))),
   ])
   if (only?.includes('cities')) return

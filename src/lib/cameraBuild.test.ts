@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries, type NYCPlace } from './cameraBuild'
+import { BANNED, dayRead, facingTraffic, mergeCameras, osmMapCameras, parseCalgary, parseCanberra, parseChicago, parseDC, parseEdmonton, parseNYC, parseToronto, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries, type NYCPlace } from './cameraBuild'
 import type { MapCamera } from './cameraTiles'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node' as const, id, lat, lon, tags })
@@ -7,6 +7,13 @@ const cam = (lat: number, lon: number, over: Partial<MapCamera> = {}): MapCamera
 const square = (west: number, south: number, size: number) => ({ type: 'Polygon' as const, coordinates: [[[west, south], [west + size, south], [west + size, south + size], [west, south + size], [west, south]]] })
 
 describe('building the camera files', () => {
+  it('dates a city\'s list by the day written down for it, the oldest of its files', () => {
+    const fetched = { 'chicago-speed.json': '2026-12-24', 'chicago-red.json': '2026-12-21', 'dc.json': '24 December', 'calgary.json': '2026-02-30' }
+    expect(dayRead(fetched, ['chicago-speed.json'])).toBe('2026-12-24')
+    expect(dayRead(fetched, ['chicago-speed.json', 'chicago-red.json'])).toBe('2026-12-21')
+    // No day, or none that is one, is never guessed at.
+    for (const file of ['toronto.json', 'dc.json', 'calgary.json']) expect(() => dayRead(fetched, ['chicago-red.json', file]), file).toThrow(`no day for ${file}`)
+  })
   it('reads limits in their own unit, and drops slips of the keyboard', () => {
     const got = osmMapCameras([node(1, 40, -74, { highway: 'speed_camera', maxspeed: '25 mph' }), node(2, 48, 2, { highway: 'speed_camera', maxspeed: '50' }), node(3, 41, -74, { highway: 'speed_camera', maxspeed: '999' })])
     expect(got.map((c) => [c.maxSpeedKph, !!c.mph])).toEqual([[40, true], [50, false], [undefined, false]])

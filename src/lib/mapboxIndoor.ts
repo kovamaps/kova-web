@@ -61,31 +61,39 @@ export type FloorPick = string[]
 export const pickOf = (f: IndoorFloor): FloorPick => [f.id, ...f.connectedFloorIds]
 
 /**
- * Floors to draw: each building on the floor last picked for it, by hand there or by way of a
- * terminal it connects to, else on its default. `picks` is newest first. The building under the
- * camera makes no difference, so panning to the next terminal never changes a floor on screen.
+ * Floors to draw, and which of them each building is on: the floor last picked for it, by hand there or
+ * by way of a terminal it connects to, else its default. `picks` is newest first. The building under the
+ * camera makes no difference, so panning to the next terminal never changes a floor on screen. A floor two
+ * buildings share stays for the one that nothing else covers.
  */
-export function visibleFloorIds(floors: IndoorFloor[], picks: FloorPick[]): string[] {
+export function floorsShown(floors: IndoorFloor[], picks: FloorPick[]): { visible: string[]; byStructure: Map<string, string> } {
   const byId = new Map(floors.map((f) => [f.id, f]))
-  const shown: IndoorFloor[] = []
-  const covered = new Set<string>(), replaced = new Set<string>()
-  const add = (group: (IndoorFloor | undefined)[]) => {
-    const fits = group.filter((f): f is IndoorFloor => !!f && !replaced.has(f.id) && !f.structureIds.some((id) => covered.has(id)))
-    for (const f of fits) {
-      shown.push(f)
-      f.structureIds.forEach((id) => covered.add(id))
-      f.conflictedFloorIds.forEach((id) => replaced.add(id))
-    }
+  const shown = new Set<string>(), replaced = new Set<string>(), byStructure = new Map<string, string>()
+  const covered = (id: string) => byStructure.has(id)
+  const show = (f: IndoorFloor) => {
+    shown.add(f.id)
+    for (const id of f.structureIds) if (!covered(id)) byStructure.set(id, f.id)
+    f.conflictedFloorIds.forEach((id) => replaced.add(id))
+  }
+  const add = (ids: (IndoorFloor | undefined)[]) => {
+    const group = ids.filter((f): f is IndoorFloor => !!f)
+    // A building's own floor before one it shares.
+    group.filter((f) => !replaced.has(f.id) && !f.structureIds.some(covered))
+      .sort((a, b) => a.structureIds.length - b.structureIds.length || a.zIndex - b.zIndex).forEach(show)
+    // Replaced in one of its buildings is not replaced in the others.
+    for (const f of group) if (f.structureIds.some(covered) && !f.structureIds.every(covered)) show(f)
   }
   for (const pick of picks) add(pick.map((id) => byId.get(id)))
   add(floors.filter((f) => f.isDefault))
-  return [...new Set(shown.map((f) => f.id))].sort()
+  return { visible: [...shown].sort(), byStructure }
 }
+export const visibleFloorIds = (floors: IndoorFloor[], picks: FloorPick[]): string[] => floorsShown(floors, picks).visible
 
 /**
  * The floors with each terminal opening on its gates, as Apple Maps opens it, rather than on Mapbox's
  * default: baggage claim or the street door, at JFK, LaGuardia and Newark. A building whose own default has
- * the gates, or with no floor described so, is left as it is. Mirrors `openingAtGates` in the iPhone app.
+ * the gates, or with no floor described so, is left as it is, and so is a default it shares with a building
+ * that has no gates floor of its own. Mirrors `openingAtGates` in the iPhone app.
  */
 export function openingAtGates(floors: IndoorFloor[]): IndoorFloor[] {
   // Not JFK Terminal 5's "Arrival Gates Level".
@@ -103,7 +111,8 @@ export function openingAtGates(floors: IndoorFloor[]): IndoorFloor[] {
     f.structureIds.forEach((id) => opened.add(id))
   }
   if (!chosen.size) return floors
-  return floors.map((f) => { const isDefault = chosen.has(f.id) || (f.isDefault && !f.structureIds.some((id) => opened.has(id))); return isDefault === f.isDefault ? f : { ...f, isDefault } })
+  const left = (f: IndoorFloor) => !f.structureIds.length || f.structureIds.some((id) => !opened.has(id))
+  return floors.map((f) => { const isDefault = chosen.has(f.id) || (f.isDefault && left(f)); return isDefault === f.isDefault ? f : { ...f, isDefault } })
 }
 
 export function metresBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {

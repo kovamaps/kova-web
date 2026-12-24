@@ -2,7 +2,7 @@
 // does to both. Plain state, no map and no React, so it can be tested. Mirrors the iPhone app's
 // MapboxIndoorViewModel and MapboxIndoorPhase.
 import { floorLabels } from './airportSigns'
-import { floorsOf, metresBetween, openingAtGates, pickOf, structureNear, visibleFloorIds, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
+import { floorsOf, floorsShown, metresBetween, openingAtGates, pickOf, structureNear, type FloorPick, type IndoorFloor, type IndoorStructure } from './mapboxIndoor'
 
 interface LatLon { latitude: number; longitude: number }
 
@@ -183,11 +183,11 @@ export class AirportFloors {
     const under = this.center && this.inside(this.center)
     this.structure = held ?? this.structures.find((s) => s.id === under) ?? (this.center ? structureNear(this.center, this.structures) : null)
     const { structure } = this
-    const visible = visibleFloorIds(this.floors, this.picks)
+    const { visible, byStructure } = floorsShown(this.floors, this.picks)
     const seen = new Set<string>()
     const shownFirst = structure ? floorsOf(structure, this.floors).sort((a, b) => a.zIndex - b.zIndex || Number(visible.includes(b.id)) - Number(visible.includes(a.id))) : []
     const floors = shownFirst.filter((f) => !seen.has(floorName(f)) && seen.add(floorName(f)))
-    const next: FloorView = { structure, floors, visible, shown: shownFirst.find((f) => visible.includes(f.id)) ?? null }
+    const next: FloorView = { structure, floors, visible, shown: shownFirst.find((f) => f.id === byStructure.get(structure!.id)) ?? null }
     // The same object while nothing changed, so a camera move doesn't redraw anything.
     if (!sameView(this.view, next)) this.view = next
     return this.view

@@ -69,6 +69,7 @@ describe('the published snapshot', () => {
   })
   it('says when each source was read, a city\'s never by OpenStreetMap\'s date', () => {
     for (const source of new Set(cameras.map((c) => c.source))) expect(cameraDate(index, source), source).toMatch(/^[A-Z][a-z]{2} \d{1,2}, 20\d\d$/)
+    for (const day of Object.values(index.asOf ?? {})) expect(day).toMatch(/^20\d\d-\d\d-\d\d$/)
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', asOf: { 'City of Calgary': '2026-12-24' }, tiles: {} }, 'City of Calgary')).toBe('Dec 24, 2026')
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'OpenStreetMap')).toBe('Dec 20, 2026')
     expect(cameraDate({ osmBase: '2026-12-20T02:26:35Z', tiles: {} }, 'City of Calgary')).toBeNull()

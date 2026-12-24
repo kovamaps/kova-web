@@ -96,6 +96,17 @@ export const SAME_CAMERA_M = 60
 export const sameKind = (city: CameraKind, osm: CameraKind) => osm === city || (city === 'redLight' && osm === 'fixedRadar')
 /** A ticket names a corner, and the pole is up to half a block from it. */
 const SAME_CORNER_M = 80
+
+/** The day a city's list was read, "2026-12-24": the oldest of its files, by the dates the fetcher wrote down. */
+export function dayRead(fetched: Record<string, unknown>, files: string[]): string {
+  const days = files.map((f) => {
+    const day = fetched[f]
+    if (typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) && new Date(`${day}T00:00:00Z`).toJSON()?.startsWith(day)) return day
+    throw new Error(`fetched.json has no day for ${f}: add the day it was read, or delete ${f} and fetch it again`)
+  })
+  return days.sort()[0]
+}
+
 /** `corners` are New York's: known only to the corner, so a camera somebody mapped there wins. `settled`:
  *  OpenStreetMap's come from the published files and were gone through already. */
 export function mergeCameras(cities: MapCamera[], osm: MapCamera[], corners: MapCamera[] = [], settled = false): MapCamera[] {
