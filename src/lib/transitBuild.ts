@@ -32,6 +32,10 @@ export const OFFICIAL: Record<string, Record<string, string>> = {
   // The timetable's grey, darkened to be seen on a map.
   Caltrain: { '1XX': '#8E9296' },
   'Newark Light Rail': { 7: '#3096C2', NLR: '#3096C2' },
+  // Read December 24, 2026: OC Transpo's GTFS, New Orleans' RTA's, and Prague's (PID's), where OpenStreetMap
+  // has these lines without a colour.
+  RTA: { 12: '#006737', 46: '#C146C1', 47: '#C32F3D', 48: '#87CB25', 49: '#0174F3' },
+  'O-Train': { 1: '#D30F1D', 2: '#508128', 4: '#0980A5' },
   'Hudson–Bergen Light Rail': { HBLR: '#00AEEF' },
 }
 /** Not from the operator, yet put over OpenStreetMap's: GVB's GTFS has none for its trams, and mappers have
@@ -50,7 +54,7 @@ const FERRY_REF: Record<string, string> = {
  *  Wikipedia's (its Module:Adjacent stations/...) or Wikidata's, so they come after any colour
  *  OpenStreetMap has. MARTA's GTFS does colour its streetcar, #0000FF now and #FF00FF before, beside a
  *  Blue Line: a placeholder, and not used. Toronto's ferries had a blue only a Wikipedia editor chose. */
-export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: string, source: 'gtfs' | 'wikipedia' | 'wikidata'][] = [
+export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: string, source: 'gtfs' | 'operator' | 'community' | 'wikipedia' | 'wikidata'][] = [
   ['ferry', /San Francisco Bay Ferry/, /Shuttle/, '#FFD400', 'gtfs'],
   ['ferry', /San Francisco Bay Ferry/, /Richmond/, '#004576', 'gtfs'],
   ['ferry', /San Francisco Bay Ferry/, /Harbor Bay/, '#C74A5D', 'gtfs'],
@@ -66,9 +70,22 @@ export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: strin
   // The state's colour for ferries as a mode; Sydney's F1 to F10 have their own in OpenStreetMap.
   ['ferry', /^Transport for New South Wales/, /^/, '#5AB031', 'wikipedia'],
   ['tram', /^STIBM|Azienda Trasporti Milanesi|^ATM$/, /^/, '#F38230', 'wikidata'],
-  ['tram', /^MARTA/, /^/, '#4ABDD0', 'wikipedia'],
-  ['tram', /دبي|Dubai|^RTA$/, /^/, '#01A0B1', 'wikipedia'],
-  ['monorail', /^/, /Palm (Jumeirah )?Monorail/i, '#748477', 'wikipedia'],
+  // The light blue of the streetcar on MARTA's own Rail Map (November 2025, itsmarta.com), read off the
+  // picture.
+  ['tram', /^MARTA/, /^/, '#6ABBCC', 'operator'],
+  // Networks whose own feeds have one colour for every tram.
+  ['tram', /^Pražská integrovaná doprava|^PID$/, /^/, '#7A0603', 'gtfs'],
+  ['ferry', /^Pražská integrovaná doprava|^PID$/, /^/, '#00B3CB', 'gtfs'],
+  // One of New Orleans' is mapped without its network.
+  ['tram', /^$/, /^NORTA 46/, '#C146C1', 'gtfs'],
+  // ZTM publishes no colours. A volunteer's GTFS of Warsaw (mkuran.pl), made from ZTM's timetables, has
+  // every tram in this red.
+  // The colour OpenStreetMap has on Helsinki's other trams.
+  ['tram', /^HSL$/, /^/, '#00985F', 'community'],
+  ['tram', /^ZTM Warszawa/, /^/, '#B60000', 'community'],
+  // The legend of RTA's own Dubai Rail Network map (September 25, 2026, rta.ae), read off the picture.
+  ['tram', /دبي|Dubai|^RTA$/, /^/, '#E36A2A', 'operator'],
+  ['monorail', /^/, /Palm (Jumeirah )?Monorail/i, '#0068A5', 'operator'],
   // Trains with no line colour of their own wear their railway's.
   ['rail', /^East Japan Railway|^東日本旅客鉄道|^JR成田/, /^/, '#0A8C0D', 'wikipedia'],
   ['rail', /^West Japan Railway|^西日本旅客鉄道|^アーバンネットワーク/, /^/, '#0068B7', 'wikipedia'],
@@ -86,12 +103,22 @@ const COMPANY: Record<string, string> = {
 }
 /** Heathrow Express has no network or operator, only this. */
 const BY_REF: Record<string, string> = { HX: '#532E63' }
+/** Night trams the mappers haven't marked as such: PID's GTFS says 91 to 99 run only then. Like the
+ *  buses', they are left out, as they repeat the day's streets. */
+const NIGHT_ONLY: Record<string, RegExp> = { 'Pražská integrovaná doprava': /^9\d$/ }
 /** Mapped as routes, but not open: Singapore's Jurong Region Line. */
 const NOT_OPEN = new Set(['JRL'])
+/** Others say so only in their name, like Santiago's "Tren Santiago-Batuco (proyectado)". */
+const PLANNED = /en construcci[oó]n|proyectad|propuest|\bproposed\b|under construction/i
 /** Express services wear their local's letter. */
 const SHOWN_AS: Record<string, string> = { '6X': '6', '7X': '7', FX: 'F', SF: 'S', SR: 'S' }
 /** Trains that call once or twice in a city and leave: not its transit. */
-const INTERCITY = /amtrak|acela|\bice\b|intercity|\btgv\b|thalys|eurostar|flixtrain|nightjet|shinkansen|lner|avanti|crosscountry|via rail|\bave\b|alvia|media distancia|rajdhani|shatabdi|duronto|gatimaan|superfast|frecciarossa|railjet|サンダーバード|はまかぜ|のぞみ|\bHSR\b|\bKTX\b/i
+const INTERCITY = /amtrak|acela|\bice\b|intercity|\btgv\b|thalys|eurostar|flixtrain|nightjet|shinkansen|lner|avanti|crosscountry|via rail|\bave\b|alvia|media distancia|rajdhani|shatabdi|duronto|gatimaan|superfast|frecciarossa|railjet|eurocity|r[ée]giojet|intercité|\bICN\b|\bEx\d|^České dráhy|\bIC-?\d+|^IC |railroad museum|great southern|KTM ETS|chillán|\bXPT\b|^NSW TrainLink .*\b62[1-4]\b|sierra northern|yukon and pacific|サンダーバード|はまかぜ|のぞみ|\bHSR\b|\bKTX\b/i
+const EACH_TRAIN = /^(Taiwan Railway|State Railway of Thailand|การรถไฟแห่งประเทศไทย|Bangkok Connex)/
+/** Ships to another country, and sightseeing cruises. */
+const NOT_A_FERRY = /dfds|irish ferries|stena line|viking line|silja|finnlines|tallink|eckerö|color ?line|oslo - kiel|sightseeing|yacht charter|pražské benátky/i
+/** Oslo's stretches of track are mapped as routes of their own, one of them still being built. */
+const ONLY_TRACK: Record<string, RegExp> = { Ruter: /banen$|tunnelen$|ringen$|^Fellesstrekningen/ }
 /** Indian and Italian long-distance trains go by a five-digit number. */
 const TRAIN_NUMBER = /^\d{5}\b/
 
@@ -191,8 +218,13 @@ export const encodeLine = (points: [number, number][]): string => {
 
 /** Letters of a name that tell stations apart: "42nd St–Port Authority" is one however it's dashed. */
 const plainName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'av').replace(/\bave\b/g, 'av').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/(?<=.) station$/, '')
-/** "Lewisham Platform 5" and "Ivry-sur-Seine - Voie 2B" are Lewisham and Ivry-sur-Seine. */
-const withoutPlatform = (s: string) => s.trim().replace(/[\s,–-]+\(?(?:platforms?|voie|track|gleis)\s+\d+[a-z]?(?:\s*[-–&/]\s*\d+[a-z]?)?\)?$/i, '') || s.trim()
+/** Where every platform is a stop named by its station and a bare number: "Richmond 9", "Banacha 03". */
+const NUMBERED: Record<string, RegExp> = { melbourne: /(?<!terminal|stop) \d{1,2}[a-z]?$/i, sydney: /(?<!terminal|wharf|stop) \d{1,2}[a-z]?$/i, warsaw: / \d{2}$/ }
+/** "Lewisham Platform 5", "Ivry-sur-Seine - Voie 2B" and "Atocha (Vía 7)" are Lewisham, Ivry-sur-Seine and Atocha. */
+const withoutPlatform = (s: string, city: string) => {
+  const name = s.trim().replace(/[\s.,–-]+\(?(?:platforms?|voie|v[ií]a|track|gleis)\s+\d+[a-z]?(?:\s*[-–&/]\s*\d+[a-z]?)?\)?$/i, '') || s.trim()
+  return NUMBERED[city] ? name.replace(NUMBERED[city], '') || name : name
+}
 
 export interface Box { south: number; west: number; north: number; east: number }
 
@@ -231,10 +263,13 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
 
   // Of a station's stops, some have its English name and some don't.
   const english = new Map<string, string>()
-  for (const n of nodes.values()) if (n.tags?.name && n.tags['name:en']) english.set(withoutPlatform(n.tags.name), withoutPlatform(n.tags['name:en']))
+  for (const n of nodes.values()) if (n.tags?.name && n.tags['name:en']) english.set(withoutPlatform(n.tags.name, city.id), withoutPlatform(n.tags['name:en'], city.id))
 
   // One variant of a line is often tagged without the colour the others have.
-  const refOf = (t: Record<string, string>) => (t['ref:en'] ?? t.ref ?? '').split(';')[0].trim().replace(/^<(.+)>$/, '$1') // "<6>" is the 6's express
+  const writtenRef = (t: Record<string, string>) => (t['ref:en'] ?? t.ref ?? '').split(';')[0].trim().replace(/^<(.+)>$/, '$1') // "<6>" is the 6's express
+  const plain = new Set(elements.flatMap((e) => e.type === 'relation' && e.tags?.ref && !e.tags.ref.includes('=') ? [e.tags.ref] : []))
+  // Melbourne writes a through train as "WFY=>CBE", its two ends. Its line is the one of them that has its own trains.
+  const refOf = (t: Record<string, string>) => { const ref = writtenRef(t); return ref.includes('=') ? ref.split(/=>?/).map((x) => x.trim()).map((x) => x === 'EPH' ? 'PKM' : x).find((x) => plain.has(x)) ?? '' : ref }
   const tagged = new Map<string, string>()
   for (const r of elements) {
     const c = r.type === 'relation' && r.tags ? colourOf(r.tags.colour ?? r.tags.color) : null
@@ -246,13 +281,17 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     if (!mode || !r.tags) continue
     const t = r.tags, network = (t['network:en'] ?? t.network ?? t['operator:en'] ?? t.operator ?? '').split(';')[0].trim()
     if (mode === 'rail' && INTERCITY.test(`${network} ${t.operator ?? ''} ${t.name ?? ''} ${t.service ?? ''} ${t.ref ?? ''}`) || (mode === 'rail' && TRAIN_NUMBER.test(t.ref ?? ''))) continue
+    if (mode === 'ferry' && NOT_A_FERRY.test(`${network} ${t.operator ?? ''} ${t.name ?? ''}`)) continue
+    if (mode === 'metro' && !t.ref && ONLY_TRACK[network]?.test(t.name ?? '')) continue
     if (/^(proposed|construction|abandoned|disused)$/.test(t.state ?? '')) continue
-    const ref = refOf(t)
-    if (NOT_OPEN.has(ref)) continue
+    // Railways that number each train, not each line: they are drawn as one line, without the numbers.
+    const each = mode === 'rail' && EACH_TRAIN.test(network), ref = each ? '' : refOf(t)
+    if (PLANNED.test(t.name ?? '') || (/^\d{4}/.test(t.start_date ?? '') && t.start_date > city.osmBase)) continue
+    if (NOT_OPEN.has(ref) || t.by_night === 'only' || NIGHT_ONLY[network]?.test(ref)) continue
     const company = COMPANY[network] ?? COMPANY[t.operator ?? '']
     const called = [t['name:en'], t.name, t.ref].filter(Boolean).join(' '), run = [network, t.network, t['operator:en'], t.operator].filter((x): x is string => !!x)
     const known = KNOWN.find(([m, who, name]) => m === mode && (run.length ? run : ['']).some((x) => who.test(x)) && name.test(called))?.[3] ?? (mode === 'ferry' ? FERRY_REF[ref] : undefined)
-    const colour = (OFFICIAL[network]?.[ref] ?? WHOLE_NETWORK[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined) ?? BY_REF[ref] ?? known ?? company ?? PLAIN[mode]).toLowerCase()
+    const colour = each ? PLAIN[mode] : (OFFICIAL[network]?.[ref] ?? WHOLE_NETWORK[network]?.[ref] ?? colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined) ?? BY_REF[ref] ?? known ?? company ?? PLAIN[mode]).toLowerCase()
     const track = (r.members ?? []).filter((m) => m.type === 'way' && !m.role.includes('platform') && !m.role.includes('stop')).flatMap((m) => ways.get(m.ref) ? [ways.get(m.ref)!] : [])
     // Clipped to the city: a commuter line runs on for a hundred miles.
     const chains = chainsOf(track).flatMap((c) => {
@@ -261,7 +300,7 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
       return runs.filter((run) => run.length > 1)
     })
     const stops = (r.members ?? []).filter((m) => m.type === 'node').flatMap((m) => {
-      const n = nodes.get(m.ref), local = withoutPlatform(n?.tags?.name ?? ''), name = withoutPlatform(n?.tags?.['name:en'] ?? '') || english.get(local) || local
+      const n = nodes.get(m.ref), local = withoutPlatform(n?.tags?.name ?? '', city.id), name = withoutPlatform(n?.tags?.['name:en'] ?? '', city.id) || english.get(local) || local
       if (!n || !name || typeof n.lat !== 'number' || typeof n.lon !== 'number' || /entrance/.test(m.role) || n.tags?.railway === 'subway_entrance') return []
       const at = xy(n as { lat: number; lon: number })
       return inside(at) ? [{ name, at }] : []

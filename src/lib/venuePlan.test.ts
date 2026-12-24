@@ -4,7 +4,7 @@ import type { Map as MapboxMap } from 'mapbox-gl'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { toFeatures } from './indoor'
-import { STATION_LAYERS, STATION_SRC, installStation } from './stationLayers'
+import { STATION_LAYERS, installStation, setUnderground } from './stationLayers'
 import { metresTo, isPlan, onLevel, openingLevel, planOf } from './venuePlan'
 import type { Venue } from './venues'
 import { withWorld, type WorldVenue } from './worldVenues'
@@ -88,6 +88,9 @@ describe('what is drawn', () => {
   })
   it('reads a platform\'s tracks', () => {
     expect(toFeatures([rect(0.0001, { indoor: 'area', ref: '32;33', level: '0' })])[0].properties!.name).toBe('32 · 33')
+    // Numbers no sign has: a stop's in the timetable, a landlord's for a shop.
+    expect(toFeatures([rect(0.0001, { railway: 'platform', ref: '700208', level: '-1' })])[0].properties!.name).toBe('')
+    expect(toFeatures([rect(0.0001, { indoor: 'room', ref: 'A3Z5L8', level: '0' })])[0].properties!.name).toBe('')
   })
   it.each([true, false])('is made of valid layers (dark %s)', (dark) => {
     const layers = new Map<string, object>(), sources = new Map<string, unknown>()
@@ -96,7 +99,24 @@ describe('what is drawn', () => {
     installStation(map as unknown as MapboxMap, dark)
     installStation(map as unknown as MapboxMap, dark)
     expect([...layers.keys()]).toEqual(STATION_LAYERS)
-    expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [STATION_SRC]: sources.get(STATION_SRC) }, layers: [...layers.values()].map((l) => ({ ...l, slot: undefined })).map(({ slot: _, ...l }) => l) }).map((e: { message: string }) => e.message)).toEqual([])
+    expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: Object.fromEntries(sources), layers: [...layers.values()].map((l) => ({ ...l, slot: undefined })).map(({ slot: _, ...l }) => l) }).map((e: { message: string }) => e.message)).toEqual([])
+  })
+})
+
+describe('a floor below the street', () => {
+  it('fades the streets behind it, and still does after the style reloads', () => {
+    const layers = new Map<string, any>() // eslint-disable-line @typescript-eslint/no-explicit-any
+    const map = { getStyle: () => ({ imports: [{}] }), hasImage: () => true, addImage() {}, getLayer: (i: string) => layers.get(i), removeLayer: (i: string) => layers.delete(i), getSource: () => ({}), addLayer: (l: { id: string }) => layers.set(l.id, l), setPaintProperty: (i: string, k: string, v: unknown) => { layers.get(i).paint[k] = v } } as unknown as MapboxMap
+    const veil = () => layers.get('indoor-veil').paint['fill-opacity'].at(-1)
+    installStation(map, false)
+    expect(veil()).toBe(0)
+    setUnderground(map, true, false)
+    expect(veil()).toBeGreaterThan(0.5)
+    layers.clear()
+    installStation(map, true)
+    expect(veil()).toBeGreaterThan(0.5)
+    setUnderground(map, false, true)
+    expect(veil()).toBe(0)
   })
 })
 

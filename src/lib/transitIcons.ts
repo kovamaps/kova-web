@@ -30,7 +30,7 @@ export function drawRow(row: string): ImageData | null {
   probe.font = FONT(11)
   // One letter is a circle; "U2" or "RWS" a pill; a line known by a name only a small dot.
   const widths = items.map((x) => (x.text ? Math.max(H, probe.measureText(x.text).width + 8) : 10))
-  const gap = 2, edge = 1.2
+  const gap = 2, edge = 1.9
   const { g, data } = context(widths.reduce((a, b) => a + b + gap, -gap) + edge * 2, H + edge * 2)
   let x = edge
   items.forEach(({ text, colour }, i) => {
@@ -39,9 +39,14 @@ export function drawRow(row: string): ImageData | null {
     g.roundRect(x, y, w, h, h / 2)
     g.fillStyle = colour
     g.fill()
-    g.lineWidth = edge
-    g.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+    // A white ring, and a hairline of shade round it that keeps a yellow bullet's edge on a pale street.
+    g.lineWidth = 3
+    g.strokeStyle = 'rgba(20, 26, 38, 0.22)'
     g.stroke()
+    g.lineWidth = 2
+    g.strokeStyle = '#ffffff'
+    g.stroke()
+    g.fill()
     if (text) {
       g.font = FONT(11)
       g.textAlign = 'center'

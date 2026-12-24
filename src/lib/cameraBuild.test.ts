@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries } from './cameraBuild'
+import { BANNED, facingTraffic, mergeCameras, osmMapCameras, parseChicago, parseDC, parseNYC, streetKey, streetSlip, ticketBlock, ticketCorner, withoutBanned, type Countries, type NYCPlace } from './cameraBuild'
 import type { MapCamera } from './cameraTiles'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node' as const, id, lat, lon, tags })
@@ -90,6 +90,29 @@ describe('building the camera files', () => {
     // 50 on the parkway, 30 beside it: which one the camera watches isn't in the ticket.
     expect(one[0].maxSpeedKph).toBeUndefined()
     expect(both('30', '30')[1][0].maxSpeedKph).toBe(48)
+  })
+  it('tells two meeting places apart by the ticket\'s way, or stands halfway when they are a block apart', () => {
+    const street = (full_street_name: string, coordinates: [number, number][], trafdir = 'TW') => ({ full_street_name, boroughcode: '4', posted_speed: '30', trafdir, the_geom: { coordinates: [coordinates] } })
+    const ticket = (street_name: string) => ({ street_name, violation_county: 'QN', n: '40', last: '2026-12-01' })
+    const place = (streets: ReturnType<typeof street>[], name: string, places: NYCPlace[] = []) => parseNYC([ticket(name)], streets, 'fixedRadar', places)
+    // The parkway's halves are 220 m apart; westbound traffic is on the northern one, drawn eastward here.
+    const halves = [street('SHORE PKWY', [[-73.81, 40.702], [-73.8, 40.702], [-73.79, 40.702]], 'TF'), street('SHORE PKWY', [[-73.81, 40.7], [-73.8, 40.7], [-73.79, 40.7]], 'FT'), street('ELM ST', [[-73.8, 40.69], [-73.8, 40.7], [-73.8, 40.702], [-73.8, 40.71]])]
+    expect(place(halves, 'WB SHORE PKWY @ ELM ST').cameras).toMatchObject([{ lat: 40.702, approx: true }])
+    expect(place(halves, 'EB SHORE PKWY @ ELM ST').cameras).toMatchObject([{ lat: 40.7, approx: true }])
+    expect(place(halves, 'EB SHORE PKWY @ ELM ST').read[0]).toContain('told by its way')
+    // A loop off one street, its ends 170 m apart: between them.
+    const loop = [street('HILL RD', [[-73.81, 40.7], [-73.8, 40.7], [-73.798, 40.7], [-73.79, 40.7]]), street('OAK LOOP', [[-73.8, 40.7], [-73.8, 40.705], [-73.798, 40.705], [-73.798, 40.7]])]
+    expect(place(loop, 'EB HILL RD @ OAK LOOP').cameras).toMatchObject([{ lat: 40.7, lon: expect.closeTo(-73.799, 4), approx: true }])
+    expect(place(loop, 'EB HILL RD @ OAK LOOP').read[0]).toContain('halfway')
+    // A place looked up holds only while its street still passes there.
+    const gate: NYCPlace = { boro: 'QN', on: 'HILL RD', by: 'COLLEGE ENTR', at: [40.7001, -73.795], why: '' }
+    expect(place(loop, 'EB HILL RD @ COLLEGE ENTRANCE').cameras).toEqual([])
+    expect(place(loop, 'EB HILL RD @ COLLEGE ENTRANCE', [gate]).cameras).toMatchObject([{ lat: 40.7001, lon: -73.795, approx: true }])
+    expect(place(loop, 'EB HILL RD @ COLLEGE ENTRANCE', [{ ...gate, at: [40.71, -73.795] }])).toMatchObject({ cameras: [], unplaced: [expect.stringContaining('no longer there')] })
+  })
+  it('reads a block written without its stop', () => {
+    expect(ticketBlock('NB LITTLENECK PWY 61', 'AV - 57 AV')).toEqual({ on: 'LITTLENECK PWY', from: '61 AV', to: '57 AV', bound: 'N' })
+    expect(ticketBlock('EB E96TH ST - LEXING', 'TON AVE 1ST AVE')).toEqual({ on: 'E 96TH ST', from: 'LEXINGTON AVE', to: '1ST AVE', bound: 'E' })
   })
   it('leaves out countries that forbid marking them, and 2 km over their border', () => {
     const others = BANNED.filter((c) => c !== 'FR').map((c, i) => ({ properties: { ISO_A2_EH: c }, geometry: square(100 + i, -60, 0.5) }))

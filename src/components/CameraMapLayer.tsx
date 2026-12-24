@@ -1,6 +1,6 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
 import { useEffect, useRef } from 'react'
-import { PIN_COLOR, PIN_PIXEL_RATIO, cameraPinId, drawCameraPin } from '../lib/cameraIcons'
+import { PIN_COLOR, PIN_GLYPH, PIN_PIXEL_RATIO, cameraPinId, drawCameraPin } from '../lib/cameraIcons'
 import { cameraIndex, camerasIn, facing, limitLabel, type MapCamera } from '../lib/cameraTiles'
 import { ensureStreetsProbe, isStandard, streetsSource } from '../lib/mapStyle'
 import { onOwnTap } from '../lib/ownTaps'
@@ -55,6 +55,16 @@ function line(className: string, text: string) {
   return el
 }
 
+/** The pin's own badge, for the head of its card. */
+function pinBadge(kind: MapCamera['kind']) {
+  const el = document.createElement('i')
+  el.style.background = PIN_COLOR[kind] ?? '#0a7aff'
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${PIN_GLYPH[kind] ?? ''}"/></svg>`
+  return el
+}
+/** The limit as signs there have it: a white plate in the United States and Canada, a red ring elsewhere. */
+export const signShape = (c: { lat: number; lon: number; mph?: boolean }): 'plate' | 'ring' => (c.lon < -50 && (c.mph || c.lat > 41.6) ? 'plate' : 'ring')
+
 /** What a pin says when tapped: only what the data has. */
 export function cameraCard(c: MapCamera, street: string | null, asOf: string | null): HTMLElement {
   const el = document.createElement('div')
@@ -63,17 +73,15 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
   el.setAttribute('aria-label', TITLES[c.kind])
   const head = document.createElement('div')
   head.className = 'camera-card-head'
-  const badge = document.createElement('i')
-  badge.style.background = PIN_COLOR[c.kind] ?? '#0a7aff'
   const title = document.createElement('div')
   title.append(line('camera-card-title', c.kind === 'fixedRadar' ? 'Speed Camera' : c.kind === 'averageSpeed' ? 'Average Speed Camera' : TITLES[c.kind]))
   const where = c.name ?? street
   if (where) title.append(line('camera-card-sub', where))
-  head.append(badge, title)
+  head.append(pinBadge(c.kind), title)
   const limit = limitLabel(c)
   if (limit) {
     const plate = document.createElement('div')
-    plate.className = 'camera-limit'
+    plate.className = `camera-limit ${signShape(c)}`
     plate.setAttribute('aria-label', `Limit ${limit}`)
     const [n, unit] = limit.split(' ')
     plate.append(line('n', n), line('u', unit))
@@ -81,9 +89,9 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
   }
   el.append(head)
   const facts = [c.headings.length ? facing(c.headings[0]) : null, c.name && street && !c.name.toLowerCase().includes(street.toLowerCase()) ? street : null].filter(Boolean)
-  if (facts.length) el.append(line('camera-card-sub', facts.join(' · ')))
+  if (facts.length) el.append(line('camera-card-fact', facts.join(' · ')))
   // New York publishes its tickets, not its cameras: the corner is as near as they say.
-  if (c.source === 'NYC Open Data') el.append(line('camera-card-sub', / from .+ to /i.test(c.name ?? '') ? 'Placed mid-block: its tickets name only the stretch' : c.approx ? 'Placed at the closest match to the corner its tickets name' : 'Placed at the corner its tickets name'))
+  if (c.source === 'NYC Open Data') el.append(line('camera-card-note', / from .+ to /i.test(c.name ?? '') ? 'Placed mid-block: its tickets name only the stretch' : c.approx ? 'Placed at the closest match to the corner its tickets name' : 'Placed at the corner its tickets name'))
   el.append(line('camera-card-source', `© ${c.source === 'OpenStreetMap' ? 'OpenStreetMap contributors' : c.source}${asOf ? `, as of ${asOf}` : ''}`))
   return el
 }
@@ -123,12 +131,12 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
         if (!map.getLayer(PINS)) map.addLayer({
           id: PINS, type: 'symbol', source: SOURCE, minzoom: CAMERA_ZOOM.pins, ...slot,
           layout: {
-            'icon-image': ['concat', 'kova-campin-', ['get', 'kind']], 'icon-size': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0.72, 16, 1], 'icon-padding': 1,
+            'icon-image': ['concat', 'kova-campin-', ['get', 'kind']], 'icon-size': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0.66, 14, 0.82, 16, 1], 'icon-padding': 1,
             // Where pins crowd, a camera that fines comes before a live picture.
             'symbol-sort-key': ['match', ['get', 'kind'], 'trafficCamera', 2, 'enforcement', 1, 0],
             'text-field': ['step', ['zoom'], '', CAMERA_ZOOM.limits, ['get', 'limit']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.05], 'text-optional': true, 'text-padding': 0,
           },
-          paint: { 'icon-emissive-strength': 1, 'text-emissive-strength': 1, 'text-color': dark ? '#ffffff' : '#1d1d1f', 'text-halo-color': dark ? '#151a26' : '#ffffff', 'text-halo-width': 1.6 },
+          paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0, CAMERA_ZOOM.pins + 0.25, 1], 'text-opacity': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.limits, 0, CAMERA_ZOOM.limits + 0.25, 1], 'icon-emissive-strength': 1, 'text-emissive-strength': 1, 'text-color': dark ? '#ffffff' : '#1d1d1f', 'text-halo-color': dark ? '#151a26' : '#ffffff', 'text-halo-width': 1.6 },
         } as unknown as LayerSpecification)
         return true
       } catch { return false /* style loading; style.load runs it again */ }

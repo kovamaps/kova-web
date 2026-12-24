@@ -43,12 +43,15 @@ export const AIRPORT_LAYERS = [APRON, BUILDINGS, ROADS, STRUCTURE, plan('a'), wa
 
 /** Apple's venue colours. At night flat slate units are set into lighter concourses and told apart by
  *  thin pale lines; the restrooms' purple is a muted one, so the badge stands out and not the room.
- *  By day the plan stays pale grey. */
+ *  By day the halls are white, their walls a cool hairline. */
 export const PALETTE = {
   dark: { apron: '#314e77', building: '#3a4456', road: '#545556', structure: '#5e6c88', outline: '#8f9eba', corridor: '#8a97b2', room: '#5e6c88', restroom: '#776e96', inaccessible: '#4b5465', vacant: '#57595d', security: '#a77b94', gap: '#8f9eba', halo: '#151a26' },
-  light: { apron: null, structure: '#ededf2', outline: '#b3b3b3', corridor: '#fefefe', room: '#e3e3eb', restroom: '#e0d1f0', inaccessible: '#d4d4db', vacant: '#d4d4db', security: '#f2e3e6', gap: '#b3b3b3', halo: '#ffffff' },
+  light: { apron: null, structure: '#e9ebf1', outline: '#a4aab8', corridor: '#ffffff', room: '#e4e6ef', restroom: '#e6d8f5', inaccessible: '#d4d7e0', vacant: '#dcdfe7', security: '#f6dfe5', gap: '#c2c7d3', halo: '#ffffff' },
 } as const
-const LABEL = {
+/** By day a unit takes a breath of its badge's colour, so a food court and a row of shops read as such before
+ *  their names do. At night Apple's units are all one slate. */
+export const UNIT_TINT = { food: '#fdecdd', shop: '#fcf5df', medical: '#e0f1ec' }
+export const LABEL = {
   dark: { food: '#ffffff', shop: '#ffffff', security: '#ffffff', other: '#ffffff' },
   light: { food: '#b84a0c', shop: '#7d5a00', security: '#8e2f4c', other: '#404040' },
 }
@@ -106,7 +109,8 @@ const roomColor = (p: (typeof PALETTE)['dark' | 'light']): Exp => ['case',
   isOne('class', ['inaccessible', 'parking']), p.inaccessible,
   isOne('class', ['vacant']), p.vacant,
   isOne('class', ['corridor', 'post_security', 'pre_security', 'navigation', 'baggage_claim_area', 'security']), p.corridor,
-  p.room]
+  ...(p === PALETTE.light ? [['==', kindOf, 'food'], UNIT_TINT.food, ['==', kindOf, 'shop'], UNIT_TINT.shop] : []),
+  p.room] as unknown as Exp
 /** Concourses, the checkpoints standing in them (which would be hidden under them), the rooms along
  *  them, then baggage carousels. */
 const ROOM_ORDER: Exp = ['case', isOne('class', ['security']), 0.75, isOne('shape_type', ['area']), 0, isOne('class', ['corridor']), 0.5, isOne('shape_type', ['carousel']), 2, 1]
@@ -149,6 +153,9 @@ export const BADGE_COLOR: Record<IndoorKind, string> = {
 }
 export const badgeId = (b: string) => `kova-badge-${b}`
 export const GATE_PLATE = 'kova-gate-plate'
+/** A station's tracks and platforms, as its signs have them: white on slate. */
+export const TRACK_PLATE = 'kova-track-plate'
+const TRACK_PLATE_COLOR = '#42537a'
 const KINDS = Object.keys(GLYPH) as IndoorKind[]
 const badge = ['case', ...VARIANTS.flatMap((v) => [['all', isOne(v.key, v.is), ['==', kindOf, v.kind]], badgeId(v.id)]), perKind(Object.fromEntries(KINDS.filter((k) => k !== 'service').map((k) => [k, badgeId(k)])), badgeId('service'))] as unknown as Exp
 const kindColor: Exp = perKind(Object.fromEntries(KINDS.filter((k) => BADGE_COLOR[k] !== BADGE_COLOR.service).map((k) => [k, BADGE_COLOR[k]])), BADGE_COLOR.service)
@@ -186,6 +193,18 @@ export function addImages(map: MapboxMap) {
     return data ? [{ id: badgeId(id), data }] : []
   })
   for (const { id, data } of images) if (!map.hasImage(id)) map.addImage(id, data, { pixelRatio: RATIO })
+  if (!map.hasImage(TRACK_PLATE)) {
+    const plate = draw(18, 16, (c) => {
+      c.beginPath()
+      c.roundRect(0.75, 0.75, 16.5, 14.5, 4)
+      c.fillStyle = TRACK_PLATE_COLOR
+      c.fill()
+      c.lineWidth = 1
+      c.strokeStyle = 'rgba(255, 255, 255, 0.9)'
+      c.stroke()
+    })
+    if (plate) map.addImage(TRACK_PLATE, plate, { pixelRatio: RATIO, stretchX: [[6 * RATIO, 12 * RATIO]], stretchY: [[6 * RATIO, 10 * RATIO]], content: [3 * RATIO, 2 * RATIO, 15 * RATIO, 14 * RATIO] })
+  }
   if (map.hasImage(GATE_PLATE)) return
   const plate = draw(20, 18, (c) => {
     c.beginPath()
@@ -201,7 +220,7 @@ export function addImages(map: MapboxMap) {
 const planOpacity = (shown: boolean): Exp => ['interpolate', ['linear'], ['zoom'], PLAN_FADE.start, 0, PLAN_FADE.end, shown ? 1 : 0]
 /** In over a quarter of a zoom level, not at once. */
 const fadeIn = (zoom: number): Exp => ['interpolate', ['linear'], ['zoom'], zoom, 0, zoom + 0.25, 1]
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+export const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** The airport's layers on one map: two sets of plan layers take turns, so the floor left fades out
  *  while the new one fades in. */

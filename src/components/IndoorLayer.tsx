@@ -14,7 +14,7 @@ import { ensureStreetsProbe, setPlanOver } from '../lib/mapStyle'
 import type { Place } from '../lib/types'
 import { samePlaces, syncStreetPlaceLabels, syncVenuePlaceLabels, venuePlaces, type VenuePlace } from '../lib/venuePlaces'
 import { onOwnTap } from '../lib/ownTaps'
-import { STATION_LAYERS, STATION_SRC, STATION_TAP_LAYERS, installStation } from '../lib/stationLayers'
+import { STATION_LAYERS, STATION_SRC, STATION_TAP_LAYERS, installStation, setUnderground } from '../lib/stationLayers'
 import { isPlan, onLevel, openingLevel, planOf } from '../lib/venuePlan'
 import { withWorld, worldPlan, worldVenues, type WorldVenue } from '../lib/worldVenues'
 import { airportFromStructureName, browseName, loadVenues, storedVenues, venueKeeping, type Venue } from '../lib/venues'
@@ -342,7 +342,10 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
   const opening = useMemo(() => openingLevel(plan), [plan])
   const active = level?.venue === place0 && levels.includes(level.at) ? level.at : opening
   const drawn = useMemo(() => onLevel(plan, active), [plan, active])
-  const stationPlan = useMemo(() => isPlan(drawn), [drawn])
+  // A floor someone chose is drawn whole, however little is mapped on it: Grand Central's dining level
+  // is a dozen shapes, and the building over it would hide them.
+  const pressed = level?.venue === place0 && levels.includes(level.at)
+  const stationPlan = useMemo(() => isPlan(drawn) || (pressed && isPlan(onLevel(plan, opening))), [drawn, pressed, plan, opening])
 
   // ---------- layers
   useEffect(() => {
@@ -380,6 +383,8 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
   const planVisible = planOn && (airportShowing ? inView : enabled && stationPlan)
   // Apple's navy ground is an airport's; a station stands among its streets.
   useEffect(() => { try { layers.current?.setApron(planVisible && airportShowing) } catch { /* style reloading; install keeps it */ } }, [map, planVisible, airportShowing])
+  const below = planVisible && !airportShowing && active < 0
+  useEffect(() => { try { if (map) setUnderground(map, below, dark) } catch { /* style reloading; installStation keeps it */ } }, [map, below, dark])
   useEffect(() => {
     if (!map) return
     const apply = () => { try { syncLookInside(map, structures, enabled, dark) } catch { /* style loading; style.load runs it again */ } }

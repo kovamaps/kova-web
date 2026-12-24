@@ -68,14 +68,18 @@ export function TrafficCameraView({ camera, onClose }: { camera: RoadCamera; onC
     <div className="webcam-backdrop" onClick={onClose}>
       <div ref={cardRef} className="webcam-card" role="dialog" aria-modal="true" aria-label={`Traffic camera${camera.name ? `: ${camera.name}` : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="webcam-head">
-          <strong><Icon name="videocam" size={18} /> Traffic Camera</strong>
-          <button ref={closeRef} className="link-plain" onClick={onClose}>Done</button>
+          <i aria-hidden="true"><Icon name="videocam" size={18} /></i>
+          <div>
+            <strong>{camera.name ?? 'Traffic Camera'}</strong>
+            <span className="muted small">{camera.name ? 'Traffic Camera · NYC DOT' : 'NYC DOT'}</span>
+          </div>
+          <button ref={closeRef} className="webcam-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
-        {camera.name && <div className="muted small">{camera.name}</div>}
         <div className="webcam-frame">
-          {shown ? <img src={shown} alt={`Live picture from ${camera.name ?? 'the traffic camera'}`} /> : failed ? <span className="muted small">Picture unavailable</span> : <span className="muted small">Loading…</span>}
+          {shown ? <img src={shown} alt={`Live picture from ${camera.name ?? 'the traffic camera'}`} /> : failed ? <span className="muted small">Picture unavailable</span> : <span className="webcam-wait muted small">Loading…</span>}
+          {shown && <span className={'webcam-live' + (failed ? ' paused' : '')} aria-hidden="true">{failed ? 'Paused' : 'Live'}</span>}
         </div>
-        <div className="muted tiny" aria-live="polite">{shown && failed ? 'Picture paused: the camera is not answering, showing its last frame' : 'Live from NYC DOT · updates every few seconds'}</div>
+        <div className="muted tiny" aria-live="polite">{shown && failed ? 'The camera is not answering. This is its last picture.' : 'A new picture every few seconds'}</div>
       </div>
     </div>
   )

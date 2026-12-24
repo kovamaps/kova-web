@@ -39,12 +39,33 @@ describe('a city\'s lines', () => {
     expect(colourFor({ route: 'tram', network: 'STIBM Milano', ref: '14', colour: '#00ff00' })).toBe('#00ff00')
     expect(colourFor({ route: 'ferry', operator: 'Golden Gate Ferry', name: 'Sausalito' })).toBe(colourFor({ route: 'ferry', name: 'Nobody\'s' }))
   })
+  it('operators\' own maps and feeds colour what the mappers left plain, and night-only trams stay out', () => {
+    const a = track(40.5), lines = (tags: Record<string, string>) => buildTransit([a, route(tags, [a])], city).lines.map((l) => l.colour)
+    expect(lines({ route: 'tram', network: 'MARTA', name: 'Atlanta Streetcar' })).toEqual(['#6abbcc'])
+    expect(lines({ route: 'tram', network: 'ترام دبي', ref: 'T1' })).toEqual(['#e36a2a'])
+    expect(lines({ route: 'light_rail', network: 'O-Train', ref: '2' })).toEqual(['#508128'])
+    expect(lines({ route: 'tram', network: 'Pražská integrovaná doprava', ref: '9' })).toEqual(['#7a0603'])
+    expect(lines({ route: 'tram', network: 'Pražská integrovaná doprava', ref: '97' })).toEqual([])
+    expect(lines({ route: 'subway', ref: 'N9', by_night: 'only' })).toEqual([])
+  })
+  it('ships abroad, sightseeing cruises and named stretches of track are no city line', () => {
+    const a = track(40.5), refs = (tags: Record<string, string>, ...more: Record<string, string>[]) => buildTransit([a, route(tags, [a]), ...more.map((t) => route(t, [a]))], city).lines.map((l) => l.refs)
+    expect(refs({ route: 'ferry', operator: 'Viking Line', name: 'Helsinki - Tallinn' })).toEqual([])
+    expect(refs({ route: 'ferry', operator: 'Suomenlinnan Liikenne Oy', name: 'Suomenlinna' })).toHaveLength(1)
+    expect(refs({ route: 'subway', network: 'Ruter', name: 'Fornebubanen' })).toEqual([])
+    expect(refs({ route: 'subway', network: 'Ruter', name: 'T-bane 4', ref: '4' })).toEqual([['4']])
+    expect(refs({ route: 'train', name: 'Tren Santiago-Batuco (proyectado)' })).toEqual([])
+    expect(refs({ route: 'subway', name: 'Línea A', start_date: '2932-12' })).toEqual([])
+    expect(refs({ route: 'train', network: 'Taiwan Railway', ref: '1112' }, { route: 'train', network: 'Taiwan Railway', ref: '1121' })).toEqual([[]])
+    // A Melbourne through train goes by the end that has trains of its own.
+    expect(refs({ route: 'train', network: 'PTV', ref: 'WFY=>CBE' }, { route: 'train', network: 'PTV', ref: 'CBE' })).toEqual([['CBE']])
+  })
   it('only an operator\'s own colour goes over one OpenStreetMap has', () => {
     const track1 = track(40.5)
     // Amsterdam is the one whole network taken from elsewhere.
     expect(Object.keys(WHOLE_NETWORK)).toEqual(['Stadsvervoer Amsterdam'])
     expect(Object.keys(OFFICIAL)).not.toContain('Stadsvervoer Amsterdam')
-    for (const [, , , colour, source] of KNOWN) { expect(colour).toMatch(/^#[0-9A-F]{6}$/); expect(['gtfs', 'wikipedia', 'wikidata']).toContain(source) }
+    for (const [, , , colour, source] of KNOWN) { expect(colour).toMatch(/^#[0-9A-F]{6}$/); expect(['gtfs', 'operator', 'community', 'wikipedia', 'wikidata']).toContain(source) }
     // Nobody but a Wikipedia editor gives Toronto's ferries a colour.
     const line = (tags: Record<string, string>) => buildTransit([track1, route(tags, [track1])], city).lines[0].colour
     expect(line({ route: 'ferry', operator: 'City of Toronto', name: 'Centre Island' })).toBe(PLAIN.ferry)
@@ -63,6 +84,13 @@ describe('a city\'s lines', () => {
     s[3].tags!['name:en'] = 'Gyeongbokgung'
     const c = buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city)
     expect(c.stations.map((x) => x.name).sort()).toEqual(['Gyeongbokgung', 'Lewisham'])
+    // Some cities name each platform by its station and a bare number; elsewhere the number is the name's own.
+    const names = (id: string, ...n: string[]) => { const at = n.map((x, i) => stop(x, 40.5 + i / 50000, -73.55)); return buildTransit([a, ...at, route({ route: 'tram', ref: '1' }, [a], at)], { ...city, id }).stations.map((x) => x.name) }
+    expect(names('warsaw', 'Banacha 03', 'Banacha 04')).toEqual(['Banacha'])
+    expect(names('melbourne', 'Richmond 9', 'Richmond 10')).toEqual(['Richmond'])
+    expect(names('madrid', 'Atocha - Vía 7', 'Atocha (Vía 1)')).toEqual(['Atocha'])
+    expect(names('delhi', 'Sector 28')).toEqual(['Sector 28'])
+    expect(names('sydney', 'Terminal 1')).toEqual(['Terminal 1'])
   })
   it('the MTA\'s daytime list stands over the routes\' night stops', () => {
     const a = track(40.5), s = stop('23rd Street', 40.5, -73.55)

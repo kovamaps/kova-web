@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Closer to Apple Maps, and more of the world** (#70):
+  - **Stations and malls indoors read at a glance:** white halls, a breath of colour in each shop, café and pharmacy by day, tracks and platforms on slate plates, quiet names for halls and passages. Below the street, the streets fade back. Any floor you pick clears the building off it.
+  - **51 more floor plans, 91 in all:** Grand Central down to its B4 platforms, the Oculus, Atlantic Terminal, Jamaica, Denver, three more Paris stations, Lyon, Warsaw, Vienna and Lisbon, and malls from Las Vegas to Jewel Changi.
+  - **33 more transit cities, 74 in all,** each with its bus routes: Phoenix, Salt Lake City, St. Louis, Charlotte, Sacramento, Austin, New Orleans, Honolulu, Buffalo, Detroit, Calgary, Edmonton, Ottawa, Lisbon, Copenhagen, Zurich, Hamburg, Prague, Budapest, Warsaw, Brussels, Manchester, Lyon, Istanbul, Oslo, Helsinki, Dublin, Melbourne, São Paulo, Santiago, Taipei, Bangkok and Kuala Lumpur.
+  - **One station, one dot:** Madrid's and Sydney's stations were split by platform ("Atocha - Vía 7"). Ships abroad, cruises and lines still being built are left out.
+  - **Lines first:** bus routes stay faint until you are close, line bullets keep their edge on pale streets, and stations, names and badges fade in.
+  - **Official colours** for Atlanta's streetcar, Dubai's tram and Palm Monorail (from the operators' own maps), Ottawa's O-Train, and New Orleans' and Prague's trams. `docs/TRANSIT.md` says why Milan's and Amsterdam's still aren't the operator's.
+  - **New York's ticket cameras:** 2,024 speed and 581 red-light corners, from 1,994 and 565. 22 entries are still left out, from 73. Where two streets meet twice, the ticket's direction decides, or the pin stands halfway when the two are close; 11 corners were looked up by hand (`scripts/nyc-places.json`). All of these say "closest match".
+  - **Camera cards** have the pin's badge and the limit as a road sign: a plate in the United States and Canada, a red ring elsewhere. Live cameras are named by their corner, with a Live mark that says when the picture is paused.
 - **Polish and steadier tests** (#68):
   - **The Layers menu no longer closes by itself** when it is opened just as a place's panel closes: its button now stays put instead of sliding out from under the pointer.
   - **New York's ticket cameras are more careful:** where two streets meet at two places, the corner is left out (about 40); a pin read from a misspelt ticket says "closest match"; a speed limit shows only where the city's records agree. A rebuild gives the same pins every time, and one corner no longer gets two pins. 1,994 speed and 565 red-light corners, from 2,029 and 608.

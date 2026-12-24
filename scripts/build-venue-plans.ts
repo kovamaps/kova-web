@@ -63,6 +63,8 @@ for (const [id, name, shortName, lat, lon, radius, kind] of list) {
   const rings = walls.flatMap((w) => [w.geometry, ...(w.members ?? []).filter((m) => m.role === 'outer').map((m) => m.geometry)]).flatMap((g) => (g ? [g.map((p) => [p!.lon, p!.lat])] : []))
   const near = all.filter((e) => {
     const t = e.tags!, at = corners(e)
+    // A garage's two thousand spaces, one by one.
+    if (/^parking_space$/.test(t.amenity ?? '')) return false
     if (isRailway(t) && (kind !== 'station' || ((t.railway === 'rail' || t.railway === 'subway') && !t.level))) return false
     // Restaurants across the street from a stadium have a level too.
     if (rings.length && !at.some((p) => rings.some((r) => metresTo(p.lat, p.lon, r) <= 15))) return false

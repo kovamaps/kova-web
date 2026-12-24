@@ -153,8 +153,9 @@ export function badgeOf(tags: Record<string, string>): string | undefined {
 
 const sellsTickets = (tags: Record<string, string>) => tags.amenity === 'vending_machine' && tags.vending === 'public_transport_tickets'
 const isEntrance = (tags: Record<string, string>) => tags.railway === 'subway_entrance' || tags.railway === 'train_station_entrance'
-/** A platform's `ref=32;33` is tracks 32 and 33. */
-const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter(Boolean).join(' · ')
+/** A platform's `ref=32;33` is tracks 32 and 33. A stop's number in a timetable (700208) or a landlord's
+ *  for a shop (A3Z5L8) is on no sign. */
+const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter((r) => r && r.length <= 4 && !/^\d{4}$/.test(r)).join(' · ')
 /** "Platform 7", or where a subway's goes ("Uptown & Queens"): its name is only the station's again. */
 function nameOf(tags: Record<string, string>, kind: IndoorKind): string {
   // The yard's "10C" and "M" are nobody's train.

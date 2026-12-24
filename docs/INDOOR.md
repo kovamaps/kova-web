@@ -6,7 +6,7 @@ What a venue shows, by where its plan comes from:
 | --- | --- | --- |
 | JFK, LaGuardia, Newark | Mapbox indoor tiles (`mapbox.indoor-v3`) | The whole airport, from `public/indoor/<code>.json`, joined by the plan's labels |
 | Other airports | Mapbox indoor tiles | The plan's labels, gathered as their tiles load |
-| Big stations and malls abroad, a few stadiums, Penn Station and Moynihan (`public/venues/index.json`) | A snapshot of OpenStreetMap in `public/venues/<id>.json`, merged with the cells below where there are any | The snapshot's places |
+| Big stations and malls, a few stadiums, New York's Penn Station, Moynihan, Grand Central, Oculus, Atlantic Terminal and Jamaica (`public/venues/index.json`) | A snapshot of OpenStreetMap in `public/venues/<id>.json`, merged with the cells below where there are any | The snapshot's places |
 | Stations and malls in Tower's `venues` | Cells at `https://kovamaps.com/indoor/` (see [SUPABASE.md](SUPABASE.md)) | The cells' places |
 | Everywhere else in `venues` | None | Places in the map's own tiles |
 
@@ -67,15 +67,19 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 - **It opens** on the street's floor, or the nearest one with at least fifteen rooms, twelve named places or four platforms.
 - **Railways:** platforms by number, or by where the subway goes ("Uptown & Queens"), tracks with their numbers, lifts and street entrances. Only the snapshots have these; the nightly cells don't, which is why Penn Station has one. A platform is on the plan of every station it runs under.
 - **Penn Station's B1:** both concourses' outlines, the shops and food, the NJ Transit ticket office and machines, and the lifts to Tracks 1 to 10. OpenStreetMap has no walls for the shops, so they are pins. Fifteen of these and five lifts have no floor there. `scripts/venue-floors.json` gives each one, with its evidence: all stand inside NJ Transit's concourse as its deed draws it on -1, and outside that deed's lower floor. Every build looks again (`venueFloors.ts`): a place that has left the area, or an area that has changed floor, loses the floor, and the build says so. Nobody has confirmed it on site. The same file corrects two misspelt shop names.
+- **Grand Central and the Oculus:** Grand Central goes from its shops on 1 to Grand Central Madison's platforms on B3 and B4, with a sign at the gate to each track. The Oculus opens on B1, where its shops are; its street floor has next to nothing mapped. OpenStreetMap has almost no shop walls in either, so shops are pins. Fulton Center is on the list and has too little mapped for a plan.
 - **A stadium's outline** is its walls only in its own snapshot (`kova:footprint`): Madison Square Garden's would cover Penn Station.
-- **The base map** lies flat and hides its place names under such a plan, as at airports.
+- **The base map** lies flat and hides its place names under such a plan, as at airports. It does for any floor someone picks, however little is on it (Grand Central's dining level is a dozen shapes). Street names and house numbers stay: Mapbox Standard draws them over every layer an app can add, and has no switch for house numbers.
+- **Below the street** a pale veil (`indoor-veil`; dark at night) fades the streets, so platforms aren't read as more roads.
+- **Labels, loudest first:** gates and tracks are white on slate plates, a track by its number until zoom 18.2 has room for "Track 23"; places have a badge and a name in its colour; halls and passages are plain grey words. Each fades in over a quarter of a zoom level.
 
 **Rebuild the snapshot:** `npm run data:rebuild -- venues`. `scripts/world-venues.txt` lists the venues (`id|name|short name|lat|lon|radius|kind`); the script prints each one's floors and leaves out any whose opening floor isn't mapped well enough.
 
-**Stadiums:** on December 24, 2026 OpenStreetMap was asked for every stadium and arena in the world with rooms mapped by floor. Those with a plan: The O2, KFC Yum! Center, State Farm Center, Gies Memorial Stadium, MAPEI Stadium and Nagoya's IG Arena. Allianz Arena, Wembley, Yankee Stadium, MetLife, Barclays Center, SoFi and Camp Nou have next to nothing inside; they stay on the list and will appear once mapped. Madison Square Garden has nothing inside either.
+**Stadiums:** on December 24, 2026 OpenStreetMap was asked for every stadium and arena in the world with rooms mapped by floor. Those with a plan: The O2, KFC Yum! Center, State Farm Center, Gies Memorial Stadium, MAPEI Stadium and Nagoya's IG Arena. Allianz Arena, Wembley, Ball Arena, MEO Arena, RCDE Stadium, Millerntor-Stadion, Yankee Stadium, MetLife, Barclays Center, SoFi and Camp Nou have next to nothing inside; they stay on the list and will appear once mapped. Madison Square Garden has nothing inside either.
 
 ## How it behaves
 
+- **Units by day** take a breath of their badge's colour (`UNIT_TINT`): food is peach, shops are cream, medical is mint. At night they are all one slate, as Apple's are.
 - **Colours:** the night palette (`PALETTE` in `indoorLayers.ts`) is sampled from Apple Maps' own JFK, LaGuardia and Newark, as in the iPhone app. While a night plan shows, the ground is navy and the map's roads are grey (`PLAN_ROADS` in `mapStyle.ts`); both go back after. Satellite keeps its own ground and roads.
 - **"Look Inside"** (`lookInside.ts`) names each building with a plan from zoom 14 until the plan has faded in. A tap goes to zoom 17. Car parks have none.
 

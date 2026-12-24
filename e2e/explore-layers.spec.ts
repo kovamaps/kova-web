@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, leaveLayers, openLayers, test } from './fixtures'
+import { PIXEL, expect, leaveLayers, openLayers, test } from './fixtures'
 
 // A map takes software WebGL up to half a minute to draw, and each wait below allows for that: the test's own
 // limit has to hold them all.
@@ -77,6 +77,9 @@ test('Grand Central has its floors, and a station abroad has too', async ({ page
   await page.locator('.floor-button').click({ timeout: 30_000 })
   await page.getByRole('option', { name: /^Floor B1/ }).or(page.getByRole('button', { name: /^Floor B1/ })).or(page.getByRole('radio', { name: /^Floor B1/ })).first().click()
   await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /B1.*Grand Central|Close/)
+  // The dining level is a dozen shapes; choosing it still clears the building off it and veils the street.
+  await expect.poll(() => spot(page, 'indoor-poi-labels', 'Shake Shack'), { timeout: 30_000 }).not.toBeNull()
+  await expect.poll(() => page.evaluate(() => { const m = window.testMap as unknown as { getConfigProperty(a: string, b: string): unknown; getPaintProperty(a: string, b: string): unknown[] }; return [m.getConfigProperty('basemap', 'show3dObjects'), Number(m.getPaintProperty('indoor-veil', 'fill-opacity').at(-1)) > 0] })).toEqual([false, true])
   await page.evaluate(() => window.testMap!.jumpTo({ center: [13.3694, 52.5251], zoom: 17 }))
   await expect(page.getByRole('button', { name: 'Browse Berlin Hbf' })).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => spot(page, 'indoor-poi-labels'), { timeout: 30_000 }).not.toBeNull()
@@ -92,6 +95,18 @@ test('New York\'s live and speed cameras are there at city zoom', async ({ page 
   await openAt(page, [-73.985, 40.74], 12.6)
   await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
   await expect.poll(() => spot(page, 'kova-map-camera-dots', 'trafficCamera'), { timeout: 30_000 }).not.toBeNull()
+})
+
+test('a live camera opens its picture, named by its corner, and closes', async ({ page }) => {
+  await liveCamera(page)
+  await page.route('**/api/cameras/test-1/image*', (r) => r.fulfill({ body: PIXEL, contentType: 'image/png' }))
+  await openAt(page, [-73.9893, 40.7415], 17)
+  await tap(page, 'kova-map-camera-pins', 'trafficCamera')
+  const card = page.getByRole('dialog', { name: 'Traffic camera: Broadway @ 23 St' })
+  await expect(card.getByRole('img', { name: /Live picture from Broadway/ })).toBeVisible()
+  await expect(card.getByText('Live', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Close' }).click()
+  await expect(card).toHaveCount(0)
 })
 
 test('Tower turns the live cameras off and leaves the rest', async ({ page }) => {
@@ -126,5 +141,5 @@ test('Penn Station goes down to its platforms', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Browse Penn Station' })).toBeVisible({ timeout: 30_000 })
   await page.locator('.floor-button').click({ timeout: 30_000 })
   await page.getByRole('radio', { name: /^Floor B3/ }).click()
-  await expect.poll(() => spot(page, 'indoor-poi-labels', 'Platform'), { timeout: 30_000 }).not.toBeNull()
+  await expect.poll(() => spot(page, 'indoor-platforms', 'Platform'), { timeout: 30_000 }).not.toBeNull()
 })

@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mergeCameras, osmMapCameras, parseChicago, parseDC, parseEdmonton, parseNYC, withoutBanned, type Countries } from '../src/lib/cameraBuild'
+import { mergeCameras, osmMapCameras, parseChicago, parseDC, parseEdmonton, parseNYC, withoutBanned, type Countries, type NYCPlace } from '../src/lib/cameraBuild'
 import { decodeCameras, encodeCamera, tileKey, type CameraIndex, type CameraRow, type MapCamera } from '../src/lib/cameraTiles'
 
 /** How many parts the fetcher asks for the world in. */
@@ -33,8 +33,9 @@ const osmBase: string = whole ? answers.map((a) => a.osm3s.timestamp_osm_base as
 const osm = whole ? osmMapCameras(answers.flatMap((a) => a.elements)) : kept('OpenStreetMap')
 const nyc = () => {
   const streets = read('nyc-streets.json'), review: string[] = []
+  const places = JSON.parse(readFileSync(new URL('./nyc-places.json', import.meta.url), 'utf8')) as NYCPlace[]
   const found = ([['nyc-speed.json', 'fixedRadar'], ['nyc-red.json', 'redLight']] as const).flatMap(([file, kind]) => {
-    const { cameras, unplaced, read: alike } = parseNYC(read(file), streets, kind)
+    const { cameras, unplaced, read: alike } = parseNYC(read(file), streets, kind, places)
     console.log(`New York ${kind}: ${cameras.length} corners, ${unplaced.length} not found, ${alike.length} read by likeness`)
     review.push(`${file.replace('.json', '')}: read by likeness`, ...alike.sort(), '', `${file.replace('.json', '')}: not found`, ...unplaced.sort(), '')
     return cameras

@@ -21,7 +21,7 @@ const out = resolve(folder), here = (p) => fileURLToPath(new URL(p, import.meta.
 mkdirSync(out, { recursive: true })
 
 const UA = { 'User-Agent': 'osm-data-build/1.0' }
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+const OVERPASS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const failed = []
@@ -54,17 +54,20 @@ async function tries(n, wait, run) {
 /** A mirror can stand still for months and answer all the same: kumi.systems did from June to
  *  December 2026. */
 const STALE_DAYS = 14
+/** The servers, the one that answered last first: one that is overloaded can take minutes to say so. */
+let servers = OVERPASS
 /** An answer with a `remark` ran out of time or memory: it is part of one. */
 async function overpass(query, rounds = 3) {
   return tries(rounds, 20_000, async () => {
     let why
-    for (const server of OVERPASS) try {
+    for (const server of servers) try {
       const t = await text(server, { method: 'POST', body: new URLSearchParams({ data: query }) }, 150_000)
       const json = JSON.parse(t)
       if (json.remark) throw new Error(json.remark)
       if (!Array.isArray(json.elements)) throw new Error('no elements')
       const base = json.osm3s?.timestamp_osm_base
       if (!(Date.now() - Date.parse(base) < STALE_DAYS * 86_400_000)) throw new Error(`${new URL(server).host} is as old as ${base}`)
+      servers = [server, ...OVERPASS.filter((x) => x !== server)]
       await sleep(3000)
       return t
     } catch (e) { why = e; await sleep(2000) }
@@ -100,7 +103,7 @@ async function cameras() {
     job('countries.json', () => text('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson')),
     job('nyc-speed.json', () => tries(3, 5000, () => text(violations('36')))),
     job('nyc-red.json', () => tries(3, 5000, () => text(violations('7')))),
-    job('nyc-streets.json', () => tries(3, 5000, () => text(soda('data.cityofnewyork.us', 'inkn-q76z', { $select: 'full_street_name,boroughcode,posted_speed,the_geom', $limit: '200000' }), {}, 300_000))),
+    job('nyc-streets.json', () => tries(3, 5000, () => text(soda('data.cityofnewyork.us', 'inkn-q76z', { $select: 'full_street_name,boroughcode,posted_speed,trafdir,the_geom', $limit: '200000' }), {}, 300_000))),
   ])
   if (only?.includes('cities')) return
   for (const [i, box] of WORLD.entries()) await job(`cam${i + 1}.json`, () => overpass(`[out:json][timeout:120];node["highway"="speed_camera"](${box})->.n;rel["type"="enforcement"](${box})->.e;(.n;.e;node(r.e:"device"););out body qt;`))

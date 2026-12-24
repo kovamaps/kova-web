@@ -20,6 +20,8 @@ export function coveredArea(cities: CityEntry[]): GeoJSON.MultiPolygon {
 
 const isOne = (key: string, values: string[]): Exp => ['match', ['get', key], values, true, false]
 const zoomed = (...stops: number[]): Exp => ['interpolate', ['linear'], ['zoom'], ...stops] as unknown as Exp
+/** In over a quarter of a zoom level, not at once. */
+const arrive = (zoom: number): Exp => zoomed(zoom, 0, zoom + 0.25, 1)
 const FONT = ['DIN Pro Medium', 'Arial Unicode MS Regular'], BOLD = ['DIN Pro Bold', 'Arial Unicode MS Bold']
 const NAME = ['coalesce', ['get', 'name_en'], ['get', 'name']] as unknown as Exp
 
@@ -48,14 +50,15 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
 
   // Under every rail line and thinner, and told from one at a glance: dashes on a pale band, which lifts
   // them off the street they run along. Rail lines are solid, with round bullets.
-  const shown = zoomed(TRANSIT_ZOOM.busRoutes, 0, TRANSIT_ZOOM.busRoutes + 0.4, 1)
+  // Every avenue has one, so they stay in the background until you are close enough to want a bus.
+  const shown = (most: number) => zoomed(TRANSIT_ZOOM.busRoutes, 0, TRANSIT_ZOOM.busRoutes + 0.5, most * 0.55, 15.5, most)
   middle({
     id: 'kova-bus-casing', type: 'line', source: BUS_ROUTES, minzoom: TRANSIT_ZOOM.busRoutes, layout: round,
-    paint: { 'line-color': dark ? '#0d1420' : '#ffffff', 'line-width': zoomed(13, 2.6, 15, 5, 18, 9), 'line-emissive-strength': 1, 'line-opacity': shown },
+    paint: { 'line-color': dark ? '#0d1420' : '#ffffff', 'line-width': zoomed(13, 2, 15, 4.4, 18, 8.4), 'line-emissive-strength': 1, 'line-opacity': shown(0.9) },
   })
   middle({
     id: 'kova-bus-routes', type: 'line', source: BUS_ROUTES, minzoom: TRANSIT_ZOOM.busRoutes, layout: { 'line-join': 'round' },
-    paint: { 'line-color': bus, 'line-width': zoomed(13, 1.4, 15, 2.8, 18, 5), 'line-dasharray': [2.4, 0.9], 'line-emissive-strength': 1, 'line-opacity': shown },
+    paint: { 'line-color': bus, 'line-width': zoomed(13, 1, 15, 2.2, 18, 4.6), 'line-dasharray': [2.4, 0.9], 'line-emissive-strength': 1, 'line-opacity': shown(1) },
   })
   if (streets) {
     middle({
@@ -74,7 +77,7 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   }
   // A navy or purple ferry on night water.
   if (dark) middle({ id: 'kova-city-ferry-edge', type: 'line', source: CITY_LINES, filter: ['all', ferry, ['get', 'dim']], minzoom: TRANSIT_ZOOM.lines + 1.5, layout: round, paint: { 'line-color': '#aab3c5', 'line-width': zoomed(9, 2, 14, 4), 'line-opacity': 0.6, 'line-emissive-strength': 1 } })
-  middle({ id: 'kova-city-ferries', type: 'line', source: CITY_LINES, filter: ferry, minzoom: TRANSIT_ZOOM.lines + 1.5, layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': zoomed(9, 1, 14, 2.2), 'line-dasharray': [3, 2], 'line-emissive-strength': 1 } })
+  middle({ id: 'kova-city-ferries', type: 'line', source: CITY_LINES, filter: ferry, minzoom: TRANSIT_ZOOM.lines + 1.5, layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': zoomed(9, 1, 14, 2), 'line-dasharray': [3, 2], 'line-emissive-strength': 1 } })
   // An edge parts the lines from the roads they follow; at night a black line (London's Northern) gets a pale one.
   middle({ id: 'kova-city-casing', type: 'line', source: CITY_LINES, filter: notFerry, minzoom: TRANSIT_ZOOM.lines + 2, layout: round, paint: { 'line-color': dark ? ['case', ['get', 'dim'], '#aab3c5', '#10141d'] : '#ffffff', 'line-width': width([2.4, 4.2, 6, 8.6], [1.6, 2.2, 3.6, 5.6]), 'line-offset': offset, 'line-opacity': dark ? 0.7 : 0.9, 'line-emissive-strength': 1 } })
   middle({ id: 'kova-city-lines', type: 'line', source: CITY_LINES, filter: notFerry, minzoom: TRANSIT_ZOOM.lines, layout: { ...round, 'line-sort-key': ['match', ['get', 'mode'], ['metro'], 2, ['rail'], 1, 0] }, paint: { 'line-color': ['get', 'colour'], 'line-width': lineWidth, 'line-offset': offset, 'line-emissive-strength': 1 } })
@@ -85,10 +88,10 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
     id: 'kova-bus-numbers', type: 'symbol', source: BUS_ROUTES, filter: ['!=', ['get', 'label'], ''], minzoom: TRANSIT_ZOOM.busNumbers,
     layout: {
       'symbol-placement': 'line', 'symbol-spacing': 340, 'symbol-sort-key': 9,
-      'text-field': ['get', 'label'], 'text-font': BOLD, 'text-size': zoomed(13.6, 9.5, 17, 12), 'text-rotation-alignment': 'viewport', 'text-pitch-alignment': 'viewport', 'text-padding': 12,
+      'text-field': ['get', 'label'], 'text-font': BOLD, 'text-size': zoomed(13.6, 9, 17, 11.5), 'text-rotation-alignment': 'viewport', 'text-pitch-alignment': 'viewport', 'text-padding': 12,
       'icon-image': BUS_PLATE + (dark ? 'dark' : 'light'), 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 4, 2, 4], 'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-padding': 12,
     },
-    paint: { 'text-color': dark ? '#0d1420' : '#ffffff', 'text-emissive-strength': 1, 'icon-emissive-strength': 1 },
+    paint: { 'text-color': dark ? '#0d1420' : '#ffffff', 'text-emissive-strength': 1, 'icon-emissive-strength': 1, 'text-opacity': arrive(TRANSIT_ZOOM.busNumbers), 'icon-opacity': arrive(TRANSIT_ZOOM.busNumbers) },
   })
   if (streets) {
     const stop = (extra: Exp) => ['all', ['==', ['coalesce', ['get', 'stop_type'], 'station'], 'stop'], extra]
@@ -114,7 +117,7 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   top({
     id: 'kova-city-line-badges', type: 'symbol', source: CITY_LINES, filter: ['all', notFerry, ['!=', ['get', 'badges'], '']], minzoom: 10.5, maxzoom: 15.5,
     layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'icon-image': ['concat', ROW, ['get', 'badges']], 'icon-size': zoomed(10.5, 0.72, 14, 0.95), 'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-padding': 8, 'symbol-sort-key': 3 },
-    paint: { 'icon-emissive-strength': 1 },
+    paint: { 'icon-emissive-strength': 1, 'icon-opacity': zoomed(10.5, 0, 10.75, 1, 15.25, 1, 15.5, 0) },
   })
   top({
     id: 'kova-city-line-names', type: 'symbol', source: CITY_LINES, filter: ['!=', ['get', 'name'], ''], minzoom: 11.5,
@@ -125,25 +128,25 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   const settled = ['any', ['!=', ['get', 'mode'], 'tram'], ['>=', ['zoom'], TRANSIT_ZOOM.trams]]
   top({
     id: 'kova-city-beads', type: 'circle', source: CITY_STATIONS, minzoom: TRANSIT_ZOOM.beads, filter: settled,
-    paint: { 'circle-radius': zoomed(11, 1.8, 13, 3.2, 16, 5.5), 'circle-color': '#ffffff', 'circle-stroke-color': dark ? '#0d1017' : '#2a3440', 'circle-stroke-width': zoomed(11, 0.8, 16, 1.8), 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map' },
+    paint: { 'circle-radius': zoomed(11, 1.8, 13, 3.2, 16, 5.5), 'circle-color': '#ffffff', 'circle-stroke-color': dark ? '#0d1017' : '#2a3440', 'circle-stroke-width': zoomed(11, 0.8, 16, 1.8), 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map', 'circle-opacity': arrive(TRANSIT_ZOOM.beads), 'circle-stroke-opacity': arrive(TRANSIT_ZOOM.beads) },
   })
   const station = { source: CITY_STATIONS, filter: settled }
   top({
     id: 'kova-city-names', type: 'symbol', ...station, minzoom: TRANSIT_ZOOM.names - 0.4,
     layout: { 'symbol-sort-key': ['get', 'rank'], 'text-field': ['get', 'name'], 'text-font': BOLD, 'text-size': zoomed(12.6, 10.5, 16, 13.5), 'text-anchor': 'top', 'text-offset': [0, 0.55], 'text-max-width': 8, 'text-line-height': 1.1, 'text-padding': 2 },
-    paint: { ...label, 'text-color': ink },
+    paint: { ...label, 'text-color': ink, 'text-opacity': arrive(TRANSIT_ZOOM.names - 0.4) },
   })
   // Over the bead, and first to be placed: the lines are what the layer is for.
   top({
     id: 'kova-city-badges', type: 'symbol', source: CITY_STATIONS, filter: ['all', settled, ['!=', ['get', 'badges'], '']], minzoom: TRANSIT_ZOOM.badges,
     layout: { 'symbol-sort-key': ['get', 'rank'], 'icon-image': ['concat', ROW, ['get', 'badges']], 'icon-size': zoomed(12.6, 0.72, 16, 1.1), 'icon-anchor': 'bottom', 'icon-offset': [0, -6], 'icon-padding': 2 },
-    paint: { 'icon-emissive-strength': 1 },
+    paint: { 'icon-emissive-strength': 1, 'icon-opacity': arrive(TRANSIT_ZOOM.badges) },
   })
   top({
     // A station whose lines have no short letters shows what kind it is.
     id: 'kova-city-kinds', type: 'symbol', source: CITY_STATIONS, filter: ['all', settled, ['==', ['get', 'badges'], '']], minzoom: TRANSIT_ZOOM.badges,
     layout: { 'symbol-sort-key': ['get', 'rank'], 'icon-image': ['concat', STOP_ICON, ['match', ['get', 'mode'], ['metro'], 'metro', ['ferry'], 'ferry', ['rail'], 'rail', 'tram']], 'icon-size': zoomed(12.6, 0.65, 16, 1), 'icon-anchor': 'bottom', 'icon-offset': [0, -6], 'icon-padding': 2 },
-    paint: { 'icon-emissive-strength': 1 },
+    paint: { 'icon-emissive-strength': 1, 'icon-opacity': arrive(TRANSIT_ZOOM.badges) },
   })
   return out
 }
