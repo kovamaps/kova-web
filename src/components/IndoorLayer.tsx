@@ -336,7 +336,7 @@ export function IndoorLayer({ map, rail, enabled, dark, left, placeLabels = true
       map.off('moveend', refresh)
     }
   }, [map, enabled, atAirport, worldId])
-  const plan = useMemo(() => planOf(airportShowing || atAirport ? [] : features, venue), [airportShowing, atAirport, features, venue])
+  const plan = useMemo(() => planOf(airportShowing || atAirport ? [] : features, venue, venues), [airportShowing, atAirport, features, venue, venues])
   const { features: osmFeatures, levels, nameOf: signOf } = plan
   const place0 = venue?.shortName ?? ''
   const opening = useMemo(() => openingLevel(plan), [plan])

@@ -37,6 +37,12 @@ describe('a city\'s lines', () => {
     const c = buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city)
     expect(c.stations.map((x) => x.lines.length)).toEqual([1, 1])
   })
+  it('platforms of a station are the station, by its English name where one of them has it', () => {
+    const a = track(40.5), s = [stop('Lewisham Platform 5', 40.5, -73.55), stop('Lewisham Station, Platform 6', 40.5003, -73.55), stop('경복궁', 40.55, -73.55), stop('경복궁', 40.5502, -73.55)]
+    s[3].tags!['name:en'] = 'Gyeongbokgung'
+    const c = buildTransit([a, ...s, route({ route: 'subway', ref: 'A', colour: 'red' }, [a], s)], city)
+    expect(c.stations.map((x) => x.name).sort()).toEqual(['Gyeongbokgung', 'Lewisham'])
+  })
   it('the MTA\'s daytime list stands over the routes\' night stops', () => {
     const a = track(40.5), s = stop('23rd Street', 40.5, -73.55)
     const official = parseMTA([{ stop_name: '23 St', daytime_routes: '6', complex_id: '1', gtfs_latitude: '40.5', gtfs_longitude: '-73.55' }, { stop_name: 'Nowhere' }])

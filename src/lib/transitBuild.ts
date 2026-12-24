@@ -125,7 +125,9 @@ export const encodeLine = (points: [number, number][]): string => {
 }
 
 /** Letters of a name that tell stations apart: "42nd St–Port Authority" is one however it's dashed. */
-const plainName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'av').replace(/\bave\b/g, 'av').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const plainName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'av').replace(/\bave\b/g, 'av').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/(?<=.) station$/, '')
+/** "Lewisham Platform 5" and "Ivry-sur-Seine - Voie 2B" are Lewisham and Ivry-sur-Seine. */
+const withoutPlatform = (s: string) => s.trim().replace(/[\s,–-]+\(?(?:platforms?|voie|track|gleis)\s+\d+[a-z]?(?:\s*[-–&/]\s*\d+[a-z]?)?\)?$/i, '') || s.trim()
 
 export interface Box { south: number; west: number; north: number; east: number }
 
@@ -162,6 +164,10 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     }
   }
 
+  // Of a station's stops, some have its English name and some don't.
+  const english = new Map<string, string>()
+  for (const n of nodes.values()) if (n.tags?.name && n.tags['name:en']) english.set(withoutPlatform(n.tags.name), withoutPlatform(n.tags['name:en']))
+
   // One variant of a line is often tagged without the colour the others have.
   const refOf = (t: Record<string, string>) => (t['ref:en'] ?? t.ref ?? '').split(';')[0].trim().replace(/^<(.+)>$/, '$1') // "<6>" is the 6's express
   const tagged = new Map<string, string>()
@@ -186,10 +192,10 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
       return runs.filter((run) => run.length > 1)
     })
     const stops = (r.members ?? []).filter((m) => m.type === 'node').flatMap((m) => {
-      const n = nodes.get(m.ref), name = n?.tags?.['name:en'] ?? n?.tags?.name
+      const n = nodes.get(m.ref), local = withoutPlatform(n?.tags?.name ?? ''), name = withoutPlatform(n?.tags?.['name:en'] ?? '') || english.get(local) || local
       if (!n || !name || typeof n.lat !== 'number' || typeof n.lon !== 'number' || /entrance/.test(m.role) || n.tags?.railway === 'subway_entrance') return []
       const at = xy(n as { lat: number; lon: number })
-      return inside(at) ? [{ name: name.trim(), at }] : []
+      return inside(at) ? [{ name, at }] : []
     })
     if (chains.length || stops.length) routes.push({ mode, ref: SHOWN_AS[ref] ?? ref, colour: colour === '#ffffff' ? PLAIN[mode] : colour, network, chains, stops })
   }

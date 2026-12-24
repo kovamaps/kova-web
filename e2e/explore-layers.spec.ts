@@ -45,16 +45,16 @@ test('a speed camera on the map says what it is, and the layer turns off', async
   await expect(card).toContainText('35')
   await expect(card).toContainText('Faces east')
   await expect(card).toContainText('OpenStreetMap contributors')
-  await page.getByRole('button', { name: /layers/i }).first().click()
+  await page.getByRole('button', { name: /layers/i }).first().hover()
   await page.getByRole('button', { name: 'Cameras' }).click()
   await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
 })
 
 test('the Transit layer names a station\'s lines, and is remembered', async ({ page }) => {
   await openAt(page, [-73.9874, 40.7553], 15)
-  await page.getByRole('button', { name: /layers/i }).first().click()
+  await page.getByRole('button', { name: /layers/i }).first().hover()
   await page.getByRole('button', { name: 'Transit', exact: true }).click()
-  await page.keyboard.press('Escape')
+  await page.mouse.move(640, 400)
   await tap(page, 'kova-city-badges', 'Times Sq-42 St')
   const card = page.getByRole('group', { name: 'Times Sq-42 St station' })
   for (const line of ['1', '7', 'N']) await expect(card.getByText(line, { exact: true })).toBeVisible()
@@ -70,11 +70,4 @@ test('Grand Central has its floors, and a station abroad has too', async ({ page
   await page.evaluate(() => window.testMap!.jumpTo({ center: [13.3694, 52.5251], zoom: 17 }))
   await expect(page.getByRole('button', { name: 'Browse Berlin Hbf' })).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => spot(page, 'indoor-poi-labels'), { timeout: 30_000 }).not.toBeNull()
-})
-
-test('every floor of Newark Terminal C is named one way', async ({ page }) => {
-  await openAt(page, [-74.1775, 40.6955], 16.6)
-  await page.locator('.floor-button').click({ timeout: 30_000 })
-  const list = page.locator('[aria-label^="Floor L"]')
-  await expect.poll(async () => (await list.allTextContents()).map((t) => t.trim()), { timeout: 15_000 }).toEqual(['L4', 'L3', 'L2M', 'L2', 'L1'])
 })

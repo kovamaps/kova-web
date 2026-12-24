@@ -130,7 +130,7 @@ test('"Look Inside" on a terminal flies in to its plan', async ({ page }) => {
   }).toPass({ timeout: 40_000 })
 })
 
-test('Newark Terminal C\'s gates are on L2, as its signs say', async ({ page }) => {
+test('every floor of Newark Terminal C is named one way', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.addInitScript(() => localStorage.setItem('kova.camera.v1', JSON.stringify({ latitude: 40.695734, longitude: -74.178269, zoom: 17 })))
   await page.goto('/')
@@ -138,7 +138,7 @@ test('Newark Terminal C\'s gates are on L2, as its signs say', async ({ page }) 
   test.skip(!webgl, 'No WebGL in this browser, so the map (and its floors) cannot render')
   await expect(page.locator('.floor-button')).toHaveAttribute('aria-label', /EWR Terminal C/, { timeout: 30_000 })
   await page.locator('.floor-button').click()
-  await expect(page.locator('.floor-list button')).toHaveText(['4', '3', 'L2', '2', '1'])
-  await page.getByRole('radio', { name: /^Floor L2/ }).click()
-  await expect(page.locator('.floor-button')).toHaveText('L2')
+  await expect(page.locator('.floor-list button')).toHaveText(['L4', 'L3', 'L2M', 'L2', 'L1'])
+  await page.getByRole('radio', { name: /^Floor L2M/ }).click()
+  await expect(page.locator('.floor-button')).toHaveText('L2M')
 })

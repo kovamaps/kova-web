@@ -31,24 +31,48 @@ const settle = (level: number, signed: Set<number>) => {
   return (rest > 0.5 ? down + Math.sign(level) : down) + 0
 }
 
-/** Without the shops across the street, where the building's outline is mapped and holds most of the
- *  places: those on their own spot outside it, and outside every room, go. */
+/** Metres from a point to a ring, 0 inside it. */
+function metresTo(lat: number, lon: number, ring: GeoJSON.Position[]): number {
+  if (inside({ lat, lon }, ring.map(([x, y]) => ({ lon: x, lat: y })))) return 0
+  const kx = 111_320 * Math.cos((lat * Math.PI) / 180), ky = 111_320
+  let best = Infinity
+  for (let i = 1; i < ring.length; i++) {
+    const ax = (ring[i - 1][0] - lon) * kx, ay = (ring[i - 1][1] - lat) * ky, dx = (ring[i][0] - lon) * kx - ax, dy = (ring[i][1] - lat) * ky - ay
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy))
+  }
+  return best
+}
+
+/** How far outside the walls a place may be marked and still be in the building. */
+const WALL_M = 30
+/** Without the shops across the street, where the building's outline is mapped. */
 function indoors(features: GeoJSON.Feature[]): GeoJSON.Feature[] {
-  const rings = features.flatMap((f) => (f.geometry.type === 'Polygon' ? [{ ring: f.geometry.coordinates[0].map(([lon, lat]) => ({ lon, lat })), walls: props(f).kind === 'footprint' }] : []))
+  const rings = features.flatMap((f) => (f.geometry.type === 'Polygon' && props(f).kind !== 'gate' ? [{ ring: f.geometry.coordinates[0], walls: props(f).kind === 'footprint' }] : []))
   if (!rings.some((r) => r.walls)) return features
-  const lone = features.filter((f) => f.geometry.type === 'Point' && !(props(f) as { label?: boolean }).label)
-  const out = new Set(lone.filter((f) => { const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates; return !rings.some((r) => inside({ lat, lon }, r.ring)) }))
-  return out.size * 2 > lone.length ? features : features.filter((f) => !out.has(f))
+  return features.filter((f) => {
+    if (f.geometry.type !== 'Point' || (props(f) as { label?: boolean }).label) return true
+    const [lon, lat] = f.geometry.coordinates
+    return rings.some((r) => metresTo(lat, lon, r.ring) <= (r.walls ? WALL_M : 0))
+  })
 }
 
 /** Fewer things than this on a floor and it's a stray tag, or an office upstairs. */
 const FLOOR_MIN = 3
 
-export function planOf(all: GeoJSON.Feature[], venue: Venue | null): VenuePlan {
-  const cut = venue ? all.filter((f) => { const c = cornerOf(f); return !!c && metresBetween(c, venue) <= venue.radius * 1.15 }) : all
+/** `others` are the venues around: what is inside a smaller one is that one's (Moynihan Train Hall,
+ *  beside Penn Station). */
+export function planOf(all: GeoJSON.Feature[], venue: Venue | null, others: Venue[] = []): VenuePlan {
+  const smaller = venue ? others.filter((o) => o.radius < venue.radius && metresBetween(o, venue) < o.radius + venue.radius) : []
+  const cut = venue ? all.filter((f) => {
+    const c = cornerOf(f)
+    return !!c && metresBetween(c, venue) <= venue.radius * 1.15 && (props(f).kind === 'footprint' || !smaller.some((o) => metresBetween(c, o) <= o.radius))
+  }) : all
   if (!cut.length) return NO_PLAN
-  const near = indoors(cut)
-  const signed = new Set(near.flatMap((f) => Object.keys(props(f).signs ?? {}).map(Number)))
+  // The outlines are stations'; a mall next to one isn't in it.
+  const near = venue?.kind === 'station' ? indoors(cut) : cut
+  // "0.5" or "1" on a half floor is a mapper's number, not a sign.
+  const signed = new Set(near.flatMap((f) => Object.entries(props(f).signs ?? {}).filter(([, sign]) => /\p{L}/u.test(sign)).map(([l]) => Number(l))))
   const counts = new Map<number, number>()
   const features = near.map((f) => {
     const raw = props(f).levels ?? []
@@ -63,8 +87,8 @@ export function planOf(all: GeoJSON.Feature[], venue: Venue | null): VenuePlan {
   for (const l of counts.keys()) if (!levels.includes(l) && l < levels[0] && l > levels[levels.length - 1]) levels.push(l)
   levels.sort((a, b) => b - a)
   const signs = floorNames(features.map((f) => props(f).signs ?? {}), levels)
-  // "EG" and "3. UG" beside "B1" and "B2" read as two buildings: words are used when every floor has one.
-  const names = signs.size < levels.length && [...signs.values()].some((s) => !/^(?:[A-Z]?\d+[A-Z]?|[A-Z])$/.test(s)) ? new Map<number, string>() : signs
+  // "EG" beside "B1", or "2F" beside "3", reads as two buildings: such signs are used when every floor has one.
+  const names = signs.size < levels.length && [...signs.values()].some((s) => !/^(?:[A-Z]?\d+[A-EG-Z]?|[A-Z])$/.test(s)) ? new Map<number, string>() : signs
   return { features, levels, nameOf: (l) => names.get(l) ?? levelLabel(l) }
 }
 
@@ -83,7 +107,7 @@ export function isPlan(features: GeoJSON.Feature[]): boolean {
     if (p.point) places += p.name ? 1 : 0
     else if (f.geometry.type === 'Polygon' && p.kind !== 'footprint') rooms++
   }
-  return rooms >= 6 || places >= 12
+  return rooms >= 15 || places >= 12
 }
 
 /** The floor a venue opens on: the street's, or the one nearest to it that is mapped as a plan (the

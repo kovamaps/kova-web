@@ -7,7 +7,7 @@ import type { CityEntry } from './transitCities'
 
 type Exp = ExpressionSpecification
 export const CITY_LINES = 'kova-city-lines', CITY_STATIONS = 'kova-city-stations'
-export const STATION_TAP = ['kova-city-beads', 'kova-city-names', 'kova-city-badges']
+export const STATION_TAP = ['kova-city-beads', 'kova-city-names', 'kova-city-badges', 'kova-city-kinds']
 /** Zooms: lines across a region, station beads across a city, names and bullets in a borough, then
  *  entrances and bus stops on a street. */
 export const TRANSIT_ZOOM = { lines: 8, beads: 11, badges: 12.6, names: 13, trams: 13.5, entrances: 15.7, buses: 16.2, busNames: 17.2 }

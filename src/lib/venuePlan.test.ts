@@ -31,6 +31,11 @@ describe('a venue\'s floors', () => {
     expect(labels([...signed('0', 'EG'), ...signed('-1', 'UG')])).toEqual(['EG', 'UG'])
     expect(labels([...signed('0', 'EG'), ...many(3, '-1')])).toEqual(['G', 'B1'])
   })
+  it('leave a smaller venue beside it its own', () => {
+    const hall: Venue = { ...venue, shortName: 'Annex', latitude: 40.0012, radius: 60 }
+    const plan = planOf(toFeatures([...many(4, '-1'), ...many(9, '0', 0.0012)]), venue, [venue, hall])
+    expect(plan.levels).toEqual([-1])
+  })
   it('open at the street, or on the nearest floor that is mapped', () => {
     expect(openingLevel(planOf(toFeatures([...many(15, '0'), ...many(15, '-1')]), venue))).toBe(0)
     expect(openingLevel(planOf(toFeatures([...many(4, '0'), ...many(15, '-1')]), venue))).toBe(-1)

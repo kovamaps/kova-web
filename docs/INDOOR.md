@@ -61,10 +61,10 @@ The rules follow the iPhone app (kova-maps-ios `docs/INDOOR.md`, PR #130).
 
 `src/lib/venuePlan.ts` makes a plan from the OpenStreetMap elements around a venue, `stationLayers.ts` draws it in the airports' colours and badges.
 
-- **Whose floors:** only what is within the venue's radius counts, so Penn Station doesn't offer the 34th floor of an office tower. Where the building's outline is mapped, shops across the street are left out.
+- **Whose floors:** only what is within the venue's radius counts, so Penn Station doesn't offer the 34th floor of an office tower. At a station whose outline is mapped, places more than 30 m outside it are left out. A smaller venue inside or beside a bigger one (Moynihan at Penn Station) keeps its own places.
 - **Which floors:** at least three things mapped on it, or lying between two that have. Ramps and landings on half floors join the floor nearest the street, unless a `level:ref` names them.
 - **Names:** `level:ref` as before; words ("EG", "3. UG") only when every floor has one, else G, 1, B1.
-- **It opens** on the street's floor, or the nearest one with at least six rooms or twelve named places.
+- **It opens** on the street's floor, or the nearest one with at least fifteen rooms or twelve named places.
 - **The base map** lies flat and hides its place names under such a plan, as at airports.
 
 **Rebuild the snapshot:** `scripts/world-venues.txt` lists the venues (`id|name|short name|lat|lon|radius|kind`). For each one's box, ask Overpass for this, save the answers as `hub0.json`, `hub1.json`… in one folder, then run `npx vite-node scripts/build-venue-plans.ts <folder> scripts/world-venues.txt`:
