@@ -38,4 +38,4 @@ Station entrances (zoom 15.7) and bus stops (16.2) come from Mapbox's tiles ever
 
 ## Rebuild
 
-`npm run data:rebuild -- transit buses` fetches the cities in `scripts/transit-cities.json` (`scripts/fetch-map-data.mjs` has the queries), builds the files and checks them. Run it again if a server was too busy: it goes on from there. A city with no answer keeps the file it has. `npm run data:rebuild -- transit --only=houston` takes one city. A server whose copy of OpenStreetMap is over two weeks old is passed over.
+`npm run data:rebuild -- transit buses` fetches the cities in `scripts/transit-cities.json` (`scripts/fetch-map-data.mjs` has the queries), builds the files and checks them. Run it again if a server was too busy: it goes on from there. A city with no answer keeps the file it has, and so does New York without the MTA's stations; the rest are built and the command ends with 2. `npm run data:rebuild -- transit --only=houston` takes one city. A server whose copy of OpenStreetMap is over two weeks old is passed over.

@@ -9,6 +9,9 @@
 //   canberra.json   the cities' own lists
 //   nyc-speed.json, nyc-red.json, nyc-streets.json   New York's camera tickets by corner, and its streets
 //
+// Without countries.json nothing can be left out by law, so nothing is written: what is published stays, and
+// this ends with 2.
+//
 // scripts/camera-lists.json, in git, has the day each city's list was read and the SHA-256 of what came.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -24,6 +27,7 @@ if (!source) { console.error('Usage: npx vite-node scripts/build-road-cameras.ts
 const out = join(fileURLToPath(new URL('..', import.meta.url)), 'public/cameras')
 const has = (name: string) => existsSync(join(source, name))
 const read = (name: string) => JSON.parse(readFileSync(join(source, name), 'utf8'))
+if (!has('countries.json')) { console.warn('countries.json: not fetched, all cameras kept as published'); process.exit(2) }
 /** What is published now, for a source that could not be had this time. */
 const before: MapCamera[] = existsSync(out) ? readdirSync(out).filter((f) => f !== 'index.json').flatMap((f) => decodeCameras(JSON.parse(readFileSync(join(out, f), 'utf8')))) : []
 const published: CameraIndex | null = existsSync(join(out, 'index.json')) ? JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')) : null

@@ -7,6 +7,7 @@ import { BUS_ROUTES, CITY_LINES, CITY_STATIONS, coveredArea, transitLayers } fro
 
 const read = <T,>(f: string) => JSON.parse(readFileSync(`public/transit/${f}.json`, 'utf8')) as T
 const { cities } = read<{ cities: CityEntry[] }>('index')
+const drawn = cities.map((c) => ({ box: c.box, lines: read<TransitCity>(c.id).lines }))
 
 describe('badges', () => {
   it('are bullets for letters and one dot for each named line\'s colour', () => {
@@ -46,17 +47,26 @@ describe('the published cities', () => {
 describe('the layers', () => {
   it.each([[true, 'streets'], [false, 'streets'], [true, null]] as const)('are valid Mapbox style layers (dark %s, street tiles %s)', (dark, streets) => {
     const data = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
-    const layers = transitLayers(dark, streets, cities).map((l) => l.layer)
+    const layers = transitLayers(dark, streets, drawn).map((l) => l.layer)
     expect(validate({ version: 8, glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf', sources: { [CITY_LINES]: data, [CITY_STATIONS]: data, [BUS_ROUTES]: data, streets: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' } }, layers }).map((e: { message: string }) => e.message)).toEqual([])
     expect(new Set(layers.map((l) => l.id)).size).toBe(layers.length)
   })
   it('buses are dashes under the solid rail lines', () => {
-    const at = (id: string) => transitLayers(false, 'streets', cities).findIndex((l) => l.layer.id === id)
-    const paint = (id: string) => transitLayers(false, 'streets', cities)[at(id)].layer.paint as Record<string, unknown>
+    const at = (id: string) => transitLayers(false, 'streets', drawn).findIndex((l) => l.layer.id === id)
+    const paint = (id: string) => transitLayers(false, 'streets', drawn)[at(id)].layer.paint as Record<string, unknown>
     expect(paint('kova-bus-routes')['line-dasharray']).toBeTruthy()
     expect(paint('kova-city-lines')['line-dasharray']).toBeUndefined()
     expect(at('kova-bus-casing')).toBeLessThan(at('kova-bus-routes'))
     expect(at('kova-bus-routes')).toBeLessThan(at('kova-city-casing'))
   })
-  it('the tiles\' own rails stop where a city or Florida is drawn', () => { expect(coveredArea(cities).coordinates).toHaveLength(cities.length + 1) })
+  it('the tiles\' own rails stop where a city or Florida is drawn', () => {
+    expect(coveredArea(drawn).coordinates).toHaveLength(cities.length + 1)
+    expect(coveredArea([]).coordinates).toHaveLength(1)
+  })
+  it('the tiles\' own ferries stop only where a city has ferries of its own', () => {
+    const none = drawn.filter((c) => !c.lines.some((l) => l.mode === 'ferry'))
+    expect(none.length).toBeGreaterThan(0)
+    expect(coveredArea(none, true).coordinates).toHaveLength(1)
+    expect(coveredArea(drawn, true).coordinates).toHaveLength(cities.length - none.length + 1)
+  })
 })

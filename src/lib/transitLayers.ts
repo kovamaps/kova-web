@@ -3,7 +3,7 @@
 // stops, it is Mapbox's own street tiles, which have the world's rails and stops but no line colours.
 import type { ExpressionSpecification, LayerSpecification } from 'mapbox-gl'
 import { BUS_COLOUR, BUS_PLATE, ROW, STOPS, STOP_ICON } from './transitIcons'
-import type { CityEntry } from './transitCities'
+import type { CityEntry, CityLine } from './transitCities'
 
 type Exp = ExpressionSpecification
 export const CITY_LINES = 'kova-city-lines', CITY_STATIONS = 'kova-city-stations', BUS_ROUTES = 'kova-bus-routes'
@@ -14,8 +14,11 @@ export const TRANSIT_ZOOM = { lines: 8, beads: 11, badges: 12.6, names: 13, tram
 
 /** Florida's agencies are in Kova's own tables (transitNetwork.ts), drawn by TransitLayer. */
 const FLORIDA: CityEntry['box'] = [24.4, -87.7, 31.01, -79.8]
-export function coveredArea(cities: CityEntry[]): GeoJSON.MultiPolygon {
-  return { type: 'MultiPolygon', coordinates: [...cities.map((c) => c.box), FLORIDA].map(([s, w, n, e]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]]) }
+/** A city whose file has arrived and is drawn. */
+export interface DrawnCity { box: CityEntry['box']; lines: Pick<CityLine, 'mode'>[] }
+/** Where the tiles' own rails, or ferries, give way to ours: cities drawn that have any, and Florida. */
+export function coveredArea(cities: DrawnCity[], ferries = false): GeoJSON.MultiPolygon {
+  return { type: 'MultiPolygon', coordinates: [...cities.filter((c) => c.lines.some((l) => (l.mode === 'ferry') === ferries)).map((c) => c.box), FLORIDA].map(([s, w, n, e]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]]) }
 }
 
 const isOne = (key: string, values: string[]): Exp => ['match', ['get', key], values, true, false]
@@ -29,13 +32,22 @@ const NAME = ['coalesce', ['get', 'name_en'], ['get', 'name']] as unknown as Exp
 const stopKind = ['match', ['get', 'mode'], ['metro_rail'], 'metro', ['tram', 'light_rail', 'funicular', 'monorail'], 'tram', ['ferry'], 'ferry', ['bus'], 'bus', 'rail'] as unknown as Exp
 const stopColour = ['match', stopKind, ...(['metro', 'tram', 'ferry', 'bus'] as const).flatMap((k) => [k, STOPS[k].colour]), STOPS.rail.colour] as unknown as Exp
 
+/** The filters of the layers drawn from the tiles, which change as cities arrive and go. */
+export function fallbackFilters(cities: DrawnCity[]): Record<'kova-rails' | 'kova-ferries' | 'kova-world-stations', Exp> {
+  const off = (ferries: boolean) => ['!', ['within', coveredArea(cities, ferries)]] as unknown as Exp
+  return {
+    'kova-rails': ['all', isOne('class', ['major_rail', 'minor_rail']), off(false)],
+    'kova-ferries': ['all', isOne('class', ['ferry', 'ferry_auto']), off(true)],
+    'kova-world-stations': ['all', ['!=', ['get', 'mode'], 'bus'], ['!=', ['get', 'mode'], 'bicycle'], ['!=', ['get', 'stop_type'], 'entrance'], ['any', ['all', ['==', ['get', 'mode'], 'ferry'], off(true)], ['all', ['!=', ['get', 'mode'], 'ferry'], off(false)]]],
+  }
+}
+
 export type TransitLayerSpec = { layer: LayerSpecification; slot: 'middle' | 'top' }
 
 /** Bottom to top. `streets` is the street tiles' source, or null when the style has none. */
-export function transitLayers(dark: boolean, streets: string | null, cities: CityEntry[]): TransitLayerSpec[] {
+export function transitLayers(dark: boolean, streets: string | null, cities: DrawnCity[]): TransitLayerSpec[] {
   const ink = dark ? '#f2f5fa' : '#22303c', halo = dark ? '#151a26' : '#ffffff'
-  const covered = coveredArea(cities)
-  const elsewhere = ['!', ['within', covered]] as unknown as Exp
+  const fallback = fallbackFilters(cities)
   const label = { 'text-halo-color': halo, 'text-halo-width': 1.5, 'text-emissive-strength': 1, 'icon-emissive-strength': 1 }
   const notFerry: Exp = ['!=', ['get', 'mode'], 'ferry'], ferry: Exp = ['==', ['get', 'mode'], 'ferry']
   // A commuter railway is drawn a little thinner than the metro it feeds.
@@ -63,7 +75,7 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
   if (streets) {
     middle({
       id: 'kova-rails', type: 'line', source: streets, 'source-layer': 'road', minzoom: TRANSIT_ZOOM.lines + 1, layout: round,
-      filter: ['all', isOne('class', ['major_rail', 'minor_rail']), elsewhere],
+      filter: fallback['kova-rails'],
       paint: {
         'line-color': ['match', ['get', 'type'], ['subway'], STOPS.metro.colour, ['light_rail', 'tram', 'monorail', 'funicular'], STOPS.tram.colour, STOPS.rail.colour],
         'line-width': zoomed(9, 1, 13, 2, 17, 3.5), 'line-opacity': 0.85, 'line-emissive-strength': 1,
@@ -71,7 +83,7 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
     })
     middle({
       id: 'kova-ferries', type: 'line', source: streets, 'source-layer': 'road', minzoom: TRANSIT_ZOOM.lines + 1, layout: { 'line-join': 'round' },
-      filter: ['all', isOne('class', ['ferry', 'ferry_auto']), elsewhere],
+      filter: fallback['kova-ferries'],
       paint: { 'line-color': STOPS.ferry.colour, 'line-width': zoomed(9, 1, 14, 2), 'line-dasharray': [3, 2], 'line-emissive-strength': 1 },
     })
   }
@@ -107,7 +119,7 @@ export function transitLayers(dark: boolean, streets: string | null, cities: Cit
     })
     top({
       id: 'kova-world-stations', type: 'symbol', source: streets, 'source-layer': 'transit_stop_label', minzoom: TRANSIT_ZOOM.beads - 0.5,
-      filter: ['all', ['!=', ['get', 'mode'], 'bus'], ['!=', ['get', 'mode'], 'bicycle'], ['!=', ['get', 'stop_type'], 'entrance'], elsewhere],
+      filter: fallback['kova-world-stations'],
       layout: { 'icon-image': ['concat', STOP_ICON, stopKind], 'icon-size': zoomed(10.5, 0.55, 14, 0.85, 17, 1.05), 'icon-padding': 1, 'symbol-sort-key': ['coalesce', ['get', 'filterrank'], 3], 'text-field': ['step', ['zoom'], '', TRANSIT_ZOOM.badges - 0.6, NAME], 'text-font': BOLD, 'text-size': zoomed(12, 10.5, 16, 13), 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.95, 'text-justify': 'auto', 'text-max-width': 9, 'text-optional': true },
       paint: { ...label, 'text-color': dark ? ink : stopColour },
     })

@@ -8,8 +8,8 @@
 #   MAP_DATA=~/answers npm run data:rebuild   keep the answers there
 #
 # The answers go to a folder named for the day, and what is there isn't asked for again: run it again
-# after a busy server cut it short. What still couldn't be fetched keeps the file it has, and the
-# script ends with 2. Nothing is committed: review the diff.
+# after a busy server cut it short. What still couldn't be fetched keeps the file it has, the other
+# parts are built all the same, and the script ends with 2. Nothing is committed: review the diff.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,14 +30,17 @@ echo "Answers: $folder"
 short=0
 node scripts/fetch-map-data.mjs "$folder" "${parts[@]}" ${only[@]+"${only[@]}"} || { [ $? -eq 2 ] && short=2 || exit 1; }
 
+# 2 from a builder: it kept what is published for want of an answer. Anything else is a fault, and stops here.
+build() { npx vite-node "$1" "$folder" || { [ $? -eq 2 ] && short=2 || exit 1; }; }
+
 tests=()
 for p in "${parts[@]}"; do
   echo "== build $p"
   case $p in
-    cameras) npx vite-node scripts/build-road-cameras.ts "$folder"; tests+=(src/lib/camera) ;;
-    transit) npx vite-node scripts/build-transit.ts "$folder"; tests+=(src/lib/transit) ;;
-    buses) npx vite-node scripts/build-buses.ts "$folder"; tests+=(src/lib/buses) ;;
-    venues) npx vite-node scripts/build-venue-plans.ts "$folder"; tests+=(src/lib/venuePlan) ;;
+    cameras) build scripts/build-road-cameras.ts; tests+=(src/lib/camera) ;;
+    transit) build scripts/build-transit.ts; tests+=(src/lib/transit) ;;
+    buses) build scripts/build-buses.ts; tests+=(src/lib/buses) ;;
+    venues) build scripts/build-venue-plans.ts; tests+=(src/lib/venuePlan) ;;
   esac
 done
 npx vitest run "${tests[@]}"

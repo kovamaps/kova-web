@@ -169,6 +169,29 @@ describe('building the camera files', () => {
     expect(place(loop, 'EB HILL RD @ COLLEGE ENTRANCE', [gate]).cameras).toMatchObject([{ lat: 40.7001, lon: -73.795, approx: true }])
     expect(place(loop, 'EB HILL RD @ COLLEGE ENTRANCE', [{ ...gate, at: [40.71, -73.795] }])).toMatchObject({ cameras: [], unplaced: [expect.stringContaining('no longer there')] })
   })
+  it('puts a camera between two corners on the block itself, however few points the city drew it with', () => {
+    const street = (full_street_name: string, ...coordinates: [number, number][][]) => ({ full_street_name, boroughcode: '4', posted_speed: '30', trafdir: 'TW', the_geom: { coordinates } })
+    const place = (streets: ReturnType<typeof street>[], name: string) => parseNYC([{ street_name: name, violation_county: 'QN', n: '40', last: '2026-12-01' }], streets, 'fixedRadar')
+    const cross = [street('1 AVE', [[-73.81, 40.69], [-73.81, 40.7]]), street('2 AVE', [[-73.8, 40.69], [-73.8, 40.7]])]
+    // 845 m with a point at either end only: it stood at one of them, 422 m off.
+    const oak = street('OAK ST', [[-73.81, 40.7], [-73.8, 40.7]])
+    expect(place([oak, ...cross], 'EB OAK ST. 1 AVE - 2 AVE').cameras).toMatchObject([{ lat: expect.closeTo(40.7, 6), lon: expect.closeTo(-73.805, 6), maxSpeedKph: 48 }])
+    // Another street the name could be, with a point right by the middle, doesn't draw it over.
+    expect(place([oak, ...cross, street('OAK AVE', [[-73.805, 40.6999], [-73.805, 40.68]])], 'EB OAK ST. 1 AVE - 2 AVE').cameras).toMatchObject([{ lat: expect.closeTo(40.7, 6), lon: expect.closeTo(-73.805, 6) }])
+    expect(place([street('E 58 ST', [[-73.81, 40.7], [-73.8, 40.7]]), ...cross, street('W 58 ST', [[-73.805, 40.6999], [-73.805, 40.68]])], 'EB 58 ST. 1 AVE - 2 AVE').cameras).toMatchObject([{ lat: expect.closeTo(40.7, 6), lon: expect.closeTo(-73.805, 6) }])
+    // Round a bend it is on the bend, not at a corner or across the lots.
+    const bend = street('OAK ST', [[-73.81, 40.7], [-73.81, 40.703], [-73.8, 40.703], [-73.8, 40.7]])
+    expect(place([bend, ...cross], 'EB OAK ST. 1 AVE - 2 AVE').cameras).toMatchObject([{ lat: expect.closeTo(40.703, 6), lon: expect.closeTo(-73.805, 6) }])
+  })
+  it('takes a scrap of a name looked up for itself only, not for every street that begins so', () => {
+    const street = (full_street_name: string, coordinates: [number, number][]) => ({ full_street_name, boroughcode: '5', posted_speed: '30', trafdir: 'TW', the_geom: { coordinates: [coordinates] } })
+    const streets = [street('HILL RD', [[-74.11, 40.6], [-74.1, 40.6], [-74.09, 40.6]]), street('SLOSSON AVE', [[-74.1, 40.59], [-74.1, 40.6]]), street('SLEIGHT AVE', [[-74.09, 40.59], [-74.09, 40.6]])]
+    const looked: NYCPlace[] = [{ boro: 'ST', on: 'HILL RD', by: 'SL', as: ['HILL RD', 'SLOSSON AVE'], why: '' }, { boro: 'ST', on: 'HILL RD', by: 'E/B BR', as: ['HILL RD', 'SLOSSON AVE'], why: '' }]
+    const lon = (name: string) => parseNYC([{ street_name: name, violation_county: 'ST', n: '40', last: '2026-12-01' }], streets, 'redLight', looked).cameras.map((c) => c.lon)
+    expect([lon('EB HILL RD @ SL'), lon('EB HILL RD @ E/B BR')]).toEqual([[-74.1], [-74.1]])
+    expect(lon('EB HILL RD @ SLEIGHT AVE')).toEqual([-74.09])
+    expect([lon('EB HILL RD @ SLATER BLVD'), lon('EB HILL RD @ E/B BROADWAY')]).toEqual([[], []])
+  })
   it('reads a block written without its stop', () => {
     expect(ticketBlock('NB LITTLENECK PWY 61', 'AV - 57 AV')).toEqual({ on: 'LITTLENECK PWY', from: '61 AV', to: '57 AV', bound: 'N' })
     expect(ticketBlock('EB E96TH ST - LEXING', 'TON AVE 1ST AVE')).toEqual({ on: 'E 96TH ST', from: 'LEXINGTON AVE', to: '1ST AVE', bound: 'E' })

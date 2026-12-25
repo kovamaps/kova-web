@@ -327,6 +327,9 @@ const OFF_COURSE = 60
 /** A place we were given must stand on its street. */
 const ON_STREET_M = 30
 const MAX_SLIPS = 3
+/** Whether a ticket has the name somebody looked up. The whole name, or the same with its last word written
+ *  out ("COLLEGE ENTR"): a scrap like "SL" is only itself, and not the start of every street in Sl. */
+const isPlace = (ticket: string, place: string) => streetKey(ticket) === streetKey(place) || (place.length >= 12 && ticket.startsWith(place) && /^[A-Z]{2}/.test(ticket.slice(place.length - 1)))
 /** Longer than this and "between" says too little to put a pin on. */
 const BLOCK_M = 900
 /** Traffic keeps right: westbound is the north half. */
@@ -404,6 +407,20 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     }
     return [best[0], best[1], limits.size === 1 ? [...limits][0] : 0, gap, 0, 'halfway']
   }
+  /** The middle of a block of the street, from `p` to `q`: the spot on it as far from the one as from the other,
+   *  wherever the city's line has its points. */
+  const midBlock = (on: Line[], p: Hit, q: Hit): Hit => {
+    const mid: Hit = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0, 0], closer = ([x, y]: [number, number]) => metres([x, y, 0, 0], p) ** 2 - metres([x, y, 0, 0], q) ** 2
+    let best: Hit | null = null
+    for (const l of on) for (let i = 1; i < l.points.length; i++) {
+      const [a, b] = [l.points[i - 1], l.points[i]], [s, e] = [closer(a), closer(b)]
+      if (s === e || s * e > 0) continue
+      const t = s / (s - e), at: Hit = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), l.mph, 0]
+      if (metres(at, mid) <= metres(p, q) && (!best || metres(at, mid) < metres(best, mid) - 0.01)) best = at
+    }
+    // The city's line has a gap there.
+    return best ?? halfway(on, p, q, new Set([p[2], q[2]].filter(Boolean)), 0)
+  }
   const nearest = (p: [number, number], q: [number, number], at: Hit): Hit => {
     const dx = (q[0] - p[0]) * KX, dy = (q[1] - p[1]) * KY, t = Math.max(0, Math.min(1, ((at[0] - p[0]) * KX * dx + (at[1] - p[1]) * KY * dy) / (dx * dx + dy * dy || 1)))
     return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), 0, 0]
@@ -440,10 +457,10 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
   }
   /** Where two names nobody could match as written meet: the reading with the fewest slips, unless two
    *  as good are in different places. */
-  const likely = (boro: string, on: string, by: string, cut: boolean, bound?: string): { hit: Hit; as: string; guess: boolean } | null => {
+  const likely = (boro: string, on: string, by: string, cut: boolean, bound?: string, only?: string): { hit: Hit; as: string; guess: boolean } | null => {
     const hits: { hit: Hit | null; slips: number; as: string; guess: boolean }[] = []
     for (const [a, i] of streetsLike(boro, on, false)) for (const [b, j] of streetsLike(boro, by, cut)) {
-      if (a === b || i + j > MAX_SLIPS) continue
+      if (a === b || i + j > MAX_SLIPS || (only && a !== only)) continue
       const near = meet(named.get(`${boro}|${a}`)!, named.get(`${boro}|${b}`)!, i + j <= 1 ? NEAR_MISS_M : MEET_M, bound)
       if (near) hits.push({ hit: near === 'twice' ? null : near, slips: i + j + (sideOf(a, on, bound) + sideOf(b, by)) / 4, as: `${a} x ${b}`, guess: i > 1 || j > 1 || (near !== 'twice' && (near[3] > MEET_M || !!near[5])) })
     }
@@ -454,6 +471,17 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     // "Einstein Loop" is Einstein Loop N or S, a block apart on the one parkway.
     const [on1, , at1] = best[0]?.as.split(' ') ?? [], two = best.length === 2 && best[1].as.startsWith(`${on1} x `) && metres(best[0].hit, best[1].hit) <= BETWEEN_M
     return two ? { hit: halfway(named.get(`${boro}|${on1}`)!, best[0].hit, best[1].hit, new Set(best.map((h) => h.hit[2]).filter(Boolean)), best[0].hit[3]), as: `${on1} x ${at1} or ${best[1].as.split(' ')[2]}`, guess: true } : null
+  }
+  /** Both ends of a block, on one street: "58 ST" may be read as one street at one end and another at the other. */
+  const blockEnds = (boro: string, { on, from, to, bound }: NonNullable<ReturnType<typeof ticketBlock>>, cut: boolean): { from: Hit; to: Hit; street: string } | null => {
+    const end = (by: string, cut: boolean, only?: string) => likely(boro, on, by, cut, bound, only), street = (x: { as: string }) => x.as.split(' ')[0]
+    const [a, b] = [end(from, false), end(to, cut)]
+    if (!a || !b) return null
+    if (street(a) === street(b)) return { from: a.hit, to: b.hit, street: street(a) }
+    const [a2, b2] = [end(from, false, street(b)), end(to, cut, street(a))]
+    // Two streets that each have such a block: which one isn't in the ticket.
+    if (!a2 === !b2) return null
+    return b2 ? { from: a.hit, to: b2.hit, street: street(a) } : { from: a2!.hit, to: b.hit, street: street(b) }
   }
   const latest = Math.max(...tickets.map((t) => Date.parse(t.last)))
   const spots = new Map<string, { at: Hit; name: string; bounds: Set<string>; guess: boolean }>()
@@ -466,7 +494,7 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     const corner = ticketCorner(t.street_name ?? '', t.intersecting_street), own = BOROUGH[t.violation_county ?? '']
     let hit: Hit | null = null, names: string[] | null = null, guess = false, twice = false
     // As somebody looked it up.
-    const said = own && corner ? places.find((p) => BOROUGH[p.boro] === own && corner.ways.some(([on, by]) => on.startsWith(p.on) && by.startsWith(p.by))) : undefined
+    const said = own && corner ? places.find((p) => BOROUGH[p.boro] === own && corner.ways.some(([on, by]) => isPlace(on, p.on) && isPlace(by, p.by))) : undefined
     if (said) {
       const [a, b] = (said.as ?? [said.on]).map((n) => named.get(`${own}|${streetKey(n)}`))
       if (said.at && a) {
@@ -496,12 +524,10 @@ export function parseNYC(tickets: NYCTickets[], streets: NYCStreet[], kind: Came
     }
     const block = hit ? null : ticketBlock(t.street_name ?? '', t.intersecting_street)
     if (block && own) {
-      const [from, to] = [likely(own, block.on, block.from, false, block.bound)?.hit, likely(own, block.on, block.to, cut, block.bound)?.hit]
-      if (from && to && metres(from, to) <= BLOCK_M) {
-        // The point of the street nearest the middle of the two.
-        const middle: Hit = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, from[2], 0]
-        const points = streetsLike(own, block.on, false).flatMap(([name]) => named.get(`${own}|${name}`)!).flatMap((l) => l.points.map(([x, y]): Hit => [x, y, l.mph, 0]))
-        hit = points.reduce((best, p) => (metres(p, middle) < metres(best, middle) ? p : best), from)
+      const ends = blockEnds(own, block, cut)
+      if (ends && metres(ends.from, ends.to) <= BLOCK_M) {
+        const { from, to, street } = ends
+        hit = midBlock(named.get(`${own}|${street}`)!, from, to)
         read.push(`${label} => between, ${Math.round(metres(from, to))} m long, ${hit[1].toFixed(5)},${hit[0].toFixed(5)}`)
         names = [`${block.on} from ${block.from} to ${block.to}`]
       }

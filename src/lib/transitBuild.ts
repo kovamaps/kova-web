@@ -90,8 +90,6 @@ export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: strin
   // Networks whose own feeds have one colour for every tram.
   ['tram', /^Pražská integrovaná doprava|^PID$/, /^/, '#7A0603', 'gtfs'],
   ['ferry', /^Pražská integrovaná doprava|^PID$/, /^/, '#00B3CB', 'gtfs'],
-  // One of New Orleans' is mapped without its network.
-  ['tram', /^$/, /^NORTA 46/, '#C146C1', 'gtfs'],
   // The tram green of HSL's own map style (github.com/HSLdevcom/hsl-map-style, style.json).
   ['tram', /^HSL$/, /^/, '#00985F', 'operator'],
   // ZTM publishes no colours that can be read. A volunteer's GTFS of Warsaw (mkuran.pl), made from ZTM's timetables, has
@@ -121,6 +119,9 @@ export const KNOWN: [mode: TransitMode, who: RegExp, name: RegExp, colour: strin
 /** Cities whose operator's own map settles the colour of every line of a mode: there its word in `KNOWN` goes
  *  over any colour mapped on a route. By city, as others share its initials: Barcelona's ATM is no Milan tram. */
 const SETTLED: Record<string, TransitMode> = { milan: 'tram' }
+/** Cities where one company runs every line of a mode, as `OFFICIAL` has it: a line mapped there without a network
+ *  is its. New Orleans' 46 and 49 are, and its GTFS has both. */
+const ONLY_COMPANY: Record<string, [mode: TransitMode, network: string]> = { neworleans: ['tram', 'RTA'] }
 /** For a line OpenStreetMap has no colour for, its company's: by network, or by operator on Britain's
  *  National Rail. Seattle's is King County Metro's GTFS; the British ones are those of Wikipedia's line
  *  diagrams. Companies that publish none keep the plain colour. */
@@ -321,7 +322,8 @@ export function buildTransit(elements: RouteElement[], city: { id: string; name:
     const say = (c: string | null | undefined, whose: ColourSource): [string, ColourSource] | undefined => (c ? [c.toLowerCase(), whose] : undefined)
     const plainly: [string, ColourSource] = [PLAIN[mode], 'plain']
     const settled = known?.[4] === 'operator' && SETTLED[city.id] === mode ? known[3] : undefined
-    let [colour, whose] = each ? plainly : say(OFFICIAL[network]?.[ref] ?? settled, 'operator') ?? say(colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined), 'openstreetmap') ?? say(BY_REF[ref], 'wikipedia')
+    const lone = !network && ONLY_COMPANY[city.id]?.[0] === mode ? ONLY_COMPANY[city.id][1] : network
+    let [colour, whose] = each ? plainly : say(OFFICIAL[lone]?.[ref] ?? settled, 'operator') ?? say(colourOf(t.colour ?? t.color) ?? (ref ? tagged.get(`${t.route}|${ref}`) : undefined), 'openstreetmap') ?? say(BY_REF[ref], 'wikipedia')
       ?? say(known?.[3], known?.[4] ?? 'plain') ?? say(mode === 'ferry' ? FERRY_REF[ref] : undefined, 'gtfs') ?? say(company, network === 'Seattle Streetcar' ? 'gtfs' : 'wikipedia') ?? plainly
     // White on a map is no line.
     if (colour === '#ffffff') [colour, whose] = plainly

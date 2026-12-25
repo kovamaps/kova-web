@@ -141,6 +141,12 @@ describe('operators\' own colours', () => {
     expect(load.get('milan')!.colours['#00abe4']).toEqual(['operator'])
     expect(load.get('helsinki')!.colours['#00985f']).toContain('operator')
   })
+  it('New Orleans\' streetcars wear those of RTA\'s GTFS, on their lines and at their stations', () => {
+    const own = OFFICIAL.RTA, c = load.get('neworleans')!
+    const worn = [...c.lines.flatMap((l) => l.refs.map((r) => [r, l.colour])), ...c.stations.flatMap((x) => x.lines)].filter(([r]) => own[r])
+    expect([...new Set(worn.map(([r]) => r))].sort()).toEqual(Object.keys(own).sort())
+    expect(worn.filter(([r, colour]) => colour !== own[r].toLowerCase())).toEqual([])
+  })
   it('Amsterdam\'s wear those of GVB\'s map, every line of it', () => {
     const own = OFFICIAL['Stadsvervoer Amsterdam'], list = trams('amsterdam', /^Stadsvervoer Amsterdam$/)
     expect([...new Set(list.flatMap((l) => l.refs))].sort((a, b) => Number(a) - Number(b))).toEqual(Object.keys(own))

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixes from the review of the map stack** (#74):
+  - **Transit comes back by itself:** if the list of cities can't be fetched, it is asked for again after half a minute, however much the map is moved meanwhile. Moving it used to cancel that until Transit was switched off and on.
+  - **No gaps in transit:** a city whose lines haven't loaded keeps the map's own rails and stations, and one with no ferries of its own keeps the map's ferries.
+  - **New York cameras named by a block stand on that block,** halfway between its two corners. They stood at the nearest point the city drew the street with, which could be a corner or another street of a like name. 13 cameras moved, one by about 135 m.
+  - **A looked-up New York corner is used only for its own tickets,** not for every street that begins with the same letters.
+  - **New Orleans' 49 streetcar is RTA's blue,** as in its GTFS, not a mapper's purple.
+  - **A data rebuild goes on without an answer:** with the countries' outlines or the MTA's stations missing, the cameras or New York stay as published, the rest is built, and it ends with 2.
 - **Cleaner floor plans, better opening floors, more cameras** (#72):
   - **Street names and house numbers no longer cross a floor plan:** at the Oculus, Grand Central, Penn Station, airports and every other plan, names stop at the building and carry on around it, by day, at night and on satellite. House numbers and the names of water around the building stay too. A number no longer lingers on the plan when more of it loads while the map is still.
   - **Airports open on their gates and malls among their shops,** as in Apple Maps: JFK Terminal 4 on 3, LaGuardia Terminal B on AL, Newark Terminal A on L2, Tysons Corner and Les 4 Temps on 1. A car park is never a mall's opening floor.

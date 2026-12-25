@@ -55,6 +55,12 @@ describe('a city\'s lines', () => {
     expect(colours('milan', { route: 'subway', network: 'STIBM', operator: 'ATM', ref: 'M1', colour: '#ee2e24' })[0]).toBe('#ee2e24')
     expect(colours('barcelona', { route: 'tram', network: 'ATM', ref: 'T1', colour: '#007165' })[0]).toBe('#007165')
   })
+  it('a New Orleans streetcar mapped without its network is RTA\'s, whatever colour it was given', () => {
+    const colour = (id: string, tags: Record<string, string>) => { const a = track(40.5), c = buildTransit([a, route({ route: 'tram', ...tags }, [a])], { ...city, id }); return [c.lines[0].colour, c.colours[c.lines[0].colour]] }
+    expect(colour('neworleans', { ref: '49', colour: '#5C2E86' })).toEqual(['#0174f3', ['operator']])
+    expect(colour('neworleans', { ref: '46', name: 'NORTA 46 westbound' })).toEqual(['#c146c1', ['operator']])
+    expect(colour('dallas', { ref: '49', colour: '#5C2E86' })[0]).toBe('#5c2e86')
+  })
   it('operators\' own maps and feeds colour what the mappers left plain, and night-only trams stay out', () => {
     const a = track(40.5), lines = (tags: Record<string, string>) => buildTransit([a, route(tags, [a])], city).lines.map((l) => l.colour)
     expect(lines({ route: 'tram', network: 'MARTA', name: 'Atlanta Streetcar' })).toEqual(['#6abbcc'])
