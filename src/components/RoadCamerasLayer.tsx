@@ -39,8 +39,11 @@ function lastAlongIn(samples: { lat: number; lon: number; along: number }[], key
   return along
 }
 
-/** Cameras, tolls, webcams and signals along a driving route, filled in block by block. */
-export function useRouteCameras(route: Route | null, enabled: boolean): RouteCameras {
+const isToll = (c: RoadCamera) => c.kind === 'tollGantry' || c.kind === 'tollBooth'
+
+/** Cameras, tolls, webcams and signals along a driving route, filled in block by block. `tolls` is
+ *  Tower's switch for toll points and New York's webcams. */
+export function useRouteCameras(route: Route | null, enabled: boolean, tolls = true): RouteCameras {
   const [state, setState] = useState<RouteCameras>(EMPTY)
   const line = enabled && route?.mode === 'driving' ? route.geometry.coordinates : null
   useEffect(() => {
@@ -67,7 +70,7 @@ export function useRouteCameras(route: Route | null, enabled: boolean): RouteCam
       setState({ active: true, onRoute, webcams: webcamsNearRoute(index, webcams), signals: onSignals, pending, unchecked, checkedMeters })
     }
     setState({ ...EMPTY, active: true, pending, checkedMeters })
-    if (samples.some((s) => nearNYC(s.lat, s.lon))) {
+    if (tolls && samples.some((s) => nearNYC(s.lat, s.lon))) {
       void loadNYCCameras().then((list) => { webcams = list; publish() })
     }
     // One block at a time, in route order: the public Overpass servers are shared and rate-limited,
@@ -82,7 +85,7 @@ export function useRouteCameras(route: Route | null, enabled: boolean): RouteCam
         pending--
         if (block) {
           failedInARow = 0
-          const cams = block.cameras.filter((c) => !seenCameras.has(c.id) && seenCameras.add(c.id))
+          const cams = block.cameras.filter((c) => (tolls || !isToll(c)) && !seenCameras.has(c.id) && seenCameras.add(c.id))
           const sigs = block.signals.filter((x) => !seenSignals.has(x.id) && seenSignals.add(x.id))
           onRoute = [...onRoute, ...camerasOnRoute(index, cams)].sort((a, b) => a.alongMeters - b.alongMeters)
           onSignals = [...onSignals, ...signalsOnRoute(index, sigs)]
@@ -94,7 +97,7 @@ export function useRouteCameras(route: Route | null, enabled: boolean): RouteCam
       }
     })()
     return () => controller.abort()
-  }, [line])
+  }, [line, tolls])
   return state
 }
 

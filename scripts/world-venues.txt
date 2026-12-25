@@ -1,0 +1,106 @@
+penn-station|Penn Station|Penn Station|40.7506|-73.9935|220|station
+moynihan|Moynihan Train Hall|Moynihan|40.7518|-73.9966|120|station
+berlin-hbf|Berlin Hauptbahnhof|Berlin Hbf|52.5251|13.3694|260|station
+munich-hbf|München Hauptbahnhof|München Hbf|48.1405|11.5580|320|station
+frankfurt-hbf|Frankfurt (Main) Hauptbahnhof|Frankfurt Hbf|50.1070|8.6630|330|station
+hamburg-hbf|Hamburg Hauptbahnhof|Hamburg Hbf|53.5528|10.0067|230|station
+koeln-hbf|Köln Hauptbahnhof|Köln Hbf|50.9430|6.9589|230|station
+zurich-hb|Zürich Hauptbahnhof|Zürich HB|47.3782|8.5392|350|station
+wien-hbf|Wien Hauptbahnhof|Wien Hbf|48.1853|16.3761|300|station
+gare-du-nord|Gare du Nord|Gare du Nord|48.8809|2.3553|280|station
+gare-de-lyon|Gare de Lyon|Gare de Lyon|48.8443|2.3739|300|station
+chatelet|Châtelet–Les Halles|Les Halles|48.8620|2.3465|260|station
+kings-cross|London King's Cross|King's Cross|51.5312|-0.1235|200|station
+st-pancras|London St Pancras International|St Pancras|51.5316|-0.1266|230|station
+waterloo|London Waterloo|Waterloo|51.5033|-0.1130|250|station
+liverpool-street|London Liverpool Street|Liverpool Street|51.5185|-0.0815|220|station
+westfield-london|Westfield London|Westfield London|51.5075|-0.2215|330|mall
+westfield-stratford|Westfield Stratford City|Westfield Stratford|51.5433|-0.0065|350|mall
+canary-wharf|Canary Wharf|Canary Wharf|51.5045|-0.0195|300|mall
+amsterdam-centraal|Amsterdam Centraal|Amsterdam CS|52.3789|4.9003|230|station
+utrecht-centraal|Utrecht Centraal|Utrecht CS|52.0894|5.1100|300|station
+milano-centrale|Milano Centrale|Milano Centrale|45.4862|9.2045|260|station
+roma-termini|Roma Termini|Roma Termini|41.9010|12.5020|330|station
+tokyo-station|Tokyo Station|Tokyo Station|35.6812|139.7671|280|station
+shinjuku|Shinjuku Station|Shinjuku|35.6900|139.7003|300|station
+osaka-station|Osaka Station|Osaka Station|34.7025|135.4959|280|station
+toronto-union|Toronto Union Station|Union Station|43.6453|-79.3806|230|station
+eaton-centre|CF Toronto Eaton Centre|Eaton Centre|43.6544|-79.3807|260|mall
+chicago-union|Chicago Union Station|Chicago Union|41.8787|-87.6403|180|station
+la-union|Los Angeles Union Station|LA Union Station|34.0561|-118.2347|220|station
+boston-south|Boston South Station|South Station|42.3519|-71.0552|180|station
+philly-30th|William H. Gray III 30th Street Station|30th Street|39.9557|-75.1820|180|station
+dubai-mall|The Dubai Mall|Dubai Mall|25.1972|55.2795|480|mall
+mall-of-berlin|Mall of Berlin|Mall of Berlin|52.5104|13.3810|200|mall
+west-edmonton|West Edmonton Mall|West Edmonton Mall|53.5225|-113.6242|480|mall
+marina-bay-sands|The Shoppes at Marina Bay Sands|Marina Bay Sands|1.2838|103.8591|300|mall
+ion-orchard|ION Orchard|ION Orchard|1.3040|103.8318|140|mall
+allianz-arena|Allianz Arena|Allianz Arena|48.2188|11.6247|180|other
+wembley|Wembley Stadium|Wembley|51.5560|-0.2796|190|other
+yankee-stadium|Yankee Stadium|Yankee Stadium|40.8296|-73.9262|170|other
+metlife-stadium|MetLife Stadium|MetLife Stadium|40.8135|-74.0745|210|other
+barclays-center|Barclays Center|Barclays Center|40.6826|-73.9754|130|other
+sofi-stadium|SoFi Stadium|SoFi Stadium|33.9535|-118.3392|230|other
+camp-nou|Camp Nou|Camp Nou|41.3809|2.1228|200|other
+the-o2|The O2|The O2|51.50300|0.00320|210|other
+yum-center|KFC Yum! Center|KFC Yum! Center|38.2573|-85.7537|130|other
+state-farm-center|State Farm Center|State Farm Center|40.0963|-88.2359|110|other
+gies-memorial-stadium|Gies Memorial Stadium|Memorial Stadium|40.0993|-88.2360|190|other
+mapei-stadium|MAPEI Stadium – Città del Tricolore|MAPEI Stadium|44.7146|10.6497|170|other
+nagoya-arena|IG Arena|IG Arena|35.1899|136.9023|170|other
+grand-central|Grand Central Terminal|Grand Central|40.7527|-73.9772|230|station
+oculus|Westfield World Trade Center|Westfield WTC|40.7116|-74.0110|170|mall
+fulton-center|Fulton Center|Fulton Center|40.7104|-74.0089|90|station
+atlantic-terminal|Atlantic Terminal|Atlantic Terminal|40.6843|-73.9772|150|station
+jamaica|Jamaica Station|Jamaica|40.6999|-73.8080|160|station
+denver-union|Denver Union Station|Denver Union|39.7538|-105.0010|190|station
+gare-saint-lazare|Gare Saint-Lazare|Saint-Lazare|48.8764|2.3250|230|station
+gare-montparnasse|Gare Montparnasse|Montparnasse|48.8402|2.3193|260|station
+gare-de-lest|Gare de l'Est|Gare de l'Est|48.8777|2.3593|240|station
+lyon-part-dieu|Gare de Lyon-Part-Dieu|Lyon Part-Dieu|45.7605|4.8600|210|station
+hannover-hbf|Hannover Hauptbahnhof|Hannover Hbf|52.3768|9.7415|200|station
+nuernberg-hbf|Nürnberg Hauptbahnhof|Nürnberg Hbf|49.4458|11.0824|230|station
+bremen-hbf|Bremen Hauptbahnhof|Bremen Hbf|53.0832|8.8136|190|station
+hamburg-altona|Hamburg-Altona|Altona|53.5525|9.9350|180|station
+wien-praterstern|Wien Praterstern|Praterstern|48.2186|16.3922|160|station
+wien-westbahnhof|Wien Westbahnhof|Westbahnhof|48.1968|16.3377|190|station
+warszawa-centralna|Warszawa Centralna|Warszawa Centralna|52.2288|21.0032|200|station
+katowice|Katowice|Katowice|50.2580|19.0172|190|station
+lisboa-oriente|Lisboa Oriente|Oriente|38.7679|-9.0993|180|station
+bordeaux-st-jean|Bordeaux Saint-Jean|Bordeaux St-Jean|44.8259|-0.5559|210|station
+fashion-show|Fashion Show Las Vegas|Fashion Show|36.1273|-115.1716|260|mall
+southcenter|Westfield Southcenter|Southcenter|47.4588|-122.2584|270|mall
+woodland-hills|Woodland Hills Mall|Woodland Hills|36.0632|-95.8820|330|mall
+columbia-mall|The Mall in Columbia|Columbia Mall|39.2155|-76.8604|270|mall
+gurnee-mills|Gurnee Mills|Gurnee Mills|42.3891|-87.9574|470|mall
+boise-towne-square|Boise Towne Square|Boise Towne Sq|43.6085|-116.2781|260|mall
+washington-square|Washington Square|Washington Square|45.4502|-122.7808|270|mall
+meadows-mall|Meadows Mall|Meadows Mall|36.1724|-115.1966|240|mall
+vintage-faire|Vintage Faire Mall|Vintage Faire|37.6888|-121.0541|240|mall
+spokane-valley|Spokane Valley Mall|Spokane Valley|47.6736|-117.2069|230|mall
+short-pump|Short Pump Town Center|Short Pump|37.6561|-77.6194|270|mall
+altamonte|Altamonte Mall|Altamonte Mall|28.6667|-81.3773|240|mall
+montreal-eaton|Centre Eaton de Montréal|Centre Eaton|45.5030|-73.5713|150|mall
+aberdeen-centre|Aberdeen Centre|Aberdeen Centre|49.1840|-123.1337|130|mall
+richmond-centre|CF Richmond Centre|Richmond Centre|49.1672|-123.1385|250|mall
+rideau-centre|CF Rideau Centre|Rideau Centre|45.4253|-75.6911|200|mall
+st-laurent|St. Laurent Shopping Centre|St. Laurent|45.4221|-75.6392|230|mall
+bayshore|Bayshore Shopping Centre|Bayshore|45.3472|-75.8064|210|mall
+park-royal|Park Royal|Park Royal|49.3258|-123.1376|330|mall
+fairview-mall|CF Fairview Mall|Fairview Mall|43.7777|-79.3445|230|mall
+colombo|Centro Colombo|Colombo|38.7549|-9.1888|240|mall
+vasco-da-gama|Centro Vasco da Gama|Vasco da Gama|38.7677|-9.0968|130|mall
+norteshopping|NorteShopping|NorteShopping|41.1804|-8.6556|210|mall
+la-part-dieu|Westfield La Part-Dieu|La Part-Dieu|45.7614|4.8556|230|mall
+les-4-temps|Westfield Les 4 Temps|Les 4 Temps|48.8906|2.2376|210|mall
+galeria-krakowska|Galeria Krakowska|Galeria Krakowska|50.0675|19.9461|170|mall
+meadowhall|Meadowhall|Meadowhall|53.4140|-1.4117|280|mall
+euroma2|Euroma2|Euroma2|41.8170|12.4595|200|mall
+indooroopilly|Indooroopilly Shopping Centre|Indooroopilly|-27.4997|152.9729|250|mall
+kotara|Westfield Kotara|Kotara|-32.9422|151.7112|250|mall
+jewel-changi|Jewel Changi Airport|Jewel|1.3602|103.9897|130|mall
+parkway-parade|Parkway Parade|Parkway Parade|1.3013|103.9052|130|mall
+ball-arena|Ball Arena|Ball Arena|39.7487|-105.0076|120|other
+meo-arena|MEO Arena|MEO Arena|38.7685|-9.0939|130|other
+rcde-stadium|RCDE Stadium|RCDE Stadium|41.3479|2.0756|160|other
+millerntor|Millerntor-Stadion|Millerntor|53.5545|9.9677|150|other

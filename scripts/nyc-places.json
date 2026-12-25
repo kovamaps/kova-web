@@ -1,0 +1,13 @@
+[
+  { "boro": "BK", "on": "GERRITSEN AVE", "by": "JIMMY QUINN WAY", "as": ["GERRITSEN AVE", "BATCHELDER ST"], "why": "The City Council named Batchelder Street between Gerritsen Avenue and Avenue S Jimmy Quinn Way (Int. 252-A of 2002, intro.nyc/0252-2002)." },
+  { "boro": "BK", "on": "FOSTER AVE", "by": "E NEW YORK AVE", "as": ["FOSTER AVE", "NEW YORK AVE"], "why": "East New York Avenue comes no nearer to Foster Avenue than 2.4 km; New York Avenue crosses it. The speed and the red-light tickets both write it so." },
+  { "boro": "QN", "on": "NORTHERN BLVD", "by": "126TH ST", "as": ["NORTHERN BLVD", "SEAVER WAY"], "why": "126th Street beside Citi Field is Seaver Way since 2019. The rest of 126th Street ends 576 m from Northern Boulevard." },
+  { "boro": "QN", "on": "QUEENS MIDTOWN EXPWY", "by": "43RD ST", "as": ["LONG ISLAND EXPWY", "43 ST"], "why": "The Queens Midtown Expressway is the Long Island Expressway's western part; the city's file gives it that name only on its service roads, further east." },
+  { "boro": "QN", "on": "HOOK CREEK BLVD", "by": "ST JOHNS AVE", "at": [40.6781, -73.72601], "why": "St. Johns Avenue is on the Nassau County side, so it isn't in the city's file: OpenStreetMap way 24130906, where it meets Hook Creek Boulevard." },
+  { "boro": "QN", "on": "KISSENA BLVD", "by": "QUEENS COLLEGE ENTRANC", "at": [40.73715, -73.81476], "why": "The gate OpenStreetMap names Main Entrance (node 7237418961), at the light on Kissena Boulevard and 65th Avenue (node 7830562463)." },
+  { "boro": "BX", "on": "WATERS PL", "by": "BRONX STATE HOSPITAL ENTR", "at": [40.84529, -73.84081], "why": "Where OpenStreetMap's Bronx State Hospital road (way 552581429) meets Waters Place, at a traffic light (node 42724411)." },
+  { "boro": "BX", "on": "SOUTHERN BLVD", "by": "E 143RD ST", "at": [40.80822, -73.90783], "why": "The city's file has no East 143rd Street here; OpenStreetMap does (way 5697981), between East 142nd and East 144th." },
+  { "boro": "BX", "on": "BRONX RIVER PKWY OFF RAMP", "by": "E/B BR", "as": ["BRONX RIVER PKWY ET 2 E SB", "BRUCKNER BLVD"], "why": "The southbound exit to eastbound Bruckner Boulevard is a street of its own in the city's file." },
+  { "boro": "ST", "on": "STATEN ISLAND EXPRESSWAY EXIT 12", "by": "SL", "as": ["STATEN ISLAND EXPWY WB ET 12", "SLOSSON AVE"], "why": "Westbound exit 12 is a street of its own in the city's file and lets out at Slosson Avenue." },
+  { "boro": "ST", "on": "BAY ST", "by": "VAN DUZER ST", "at": [40.63508, -74.07549], "why": "The two run side by side for some blocks and join here in OpenStreetMap (way 582703414)." }
+]

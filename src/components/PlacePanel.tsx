@@ -1,5 +1,6 @@
 import { roleLabel, type FavoritePatch } from '../lib/favorites'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { isIndoorAmenity } from '../lib/venues'
 import { lookupPlace, photoURL, type PlaceDetails } from '../lib/google'
 import { CATEGORY_LABELS, CATEGORY_ORDER, knownCategories, sortLoadedPhoto, type PhotoCategory } from '../lib/photoSorter'
 import type { FavoritePlace, Place } from '../lib/types'
@@ -44,7 +45,8 @@ export function PlacePanel(p: Props) {
     setShowHours(false)
     setPhotoCats(new Map())
     setPhotoTab(null)
-    if (place.title === 'Dropped pin') {
+    // A gate or a restroom has no listing: a lookup would open some other place's card.
+    if (place.title === 'Dropped pin' || isIndoorAmenity(place)) {
       setDetails(null)
       return
     }
@@ -351,7 +353,7 @@ export function PlacePanel(p: Props) {
         </div>
       )}
 
-      {details === null && place.title !== 'Dropped pin' && <p className="muted small pad">Limited place details here. Directions, saving and coordinate sharing are still available.</p>}
+      {details === null && place.title !== 'Dropped pin' && !isIndoorAmenity(place) && <p className="muted small pad">Limited place details here. Directions, saving and coordinate sharing are still available.</p>}
       {details !== 'loading' && <a className="link-plain pad" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.latitude},${place.longitude}`)}`} target="_blank" rel="noreferrer">Open this location in Google Maps</a>}
       {d && <p className="muted tiny pad">Place details and photos from Google.</p>}
     </div>

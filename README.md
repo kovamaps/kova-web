@@ -19,7 +19,8 @@ The layout follows Google Maps on the web: an icon rail, a floating search box w
 - Directions for driving, transit, walking and cycling, with the time for each mode, multiple stops, swap, Leave now / Depart at / Arrive by, route options with traffic, and step-by-step details with lane arrows and speed limits
 - Routes coloured by live congestion; a Traffic layer, Satellite view and drivers' traffic reports from the Layers tile
 - Saved places and recents, synced with the iPhone app when signed in with Google
-- Indoor floor plans for published venues, with a floor picker
+- Indoor floor plans for published venues, with a floor picker; airport-wide directories for JFK, LaGuardia and Newark ([docs/INDOOR.md](docs/INDOOR.md))
+- Cameras worldwide ([docs/CAMERAS.md](docs/CAMERAS.md)) and transit lines in their own colours ([docs/TRANSIT.md](docs/TRANSIT.md))
 - Light and dark mode; a bottom sheet layout on phones; shareable URLs for every view
 
 See [ROADMAP.md](ROADMAP.md) for what comes next and the open [issues](https://github.com/xDaniel1/kova-web/issues) for the tracked work.

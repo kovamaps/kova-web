@@ -12,6 +12,9 @@ export interface FavoritePlace {
   emoji?: string | null
   role?: 'home' | 'work' | null
   colorHex?: string | null
+  /** Optional, web only, and only ever written as true: see Place.facility. The iPhone app skips it,
+   *  and drops it when it saves; the name then tells instead (docs/SUPABASE.md). */
+  facility?: boolean
 }
 
 export interface RecentSearch {
@@ -29,6 +32,10 @@ export interface Place {
   latitude: number
   longitude: number
   kind?: string
+  /** Opened from an airport's floor plan or directory. */
+  indoor?: boolean
+  /** Part of the building (a gate, a restroom, a checkpoint), not a business to look up. */
+  facility?: boolean
 }
 
 export type TravelMode = 'driving' | 'walking' | 'cycling' | 'transit'

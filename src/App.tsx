@@ -1,4 +1,4 @@
-import { updateFavorite, type FavoritePatch } from './lib/favorites'
+import { placeOfFavorite, updateFavorite, type FavoritePatch } from './lib/favorites'
 import type { User } from '@supabase/supabase-js'
 import type { Map as MapboxMap } from 'mapbox-gl'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { DirectionsPanel, type When } from './components/DirectionsPanel'
 import { Icon } from './components/Icon'
 import { SpeedLimitsLayer } from './components/SpeedLimitsLayer'
 import { RoadCamerasLayer, useRouteCameras } from './components/RoadCamerasLayer'
+import { CameraMapLayer } from './components/CameraMapLayer'
 import { TrafficCameraView } from './components/TrafficCameraView'
 import type { RoadCamera } from './lib/roadCameras'
 import { TransitLayer } from './components/TransitLayer'
@@ -29,6 +30,7 @@ import { useGeolocation } from './hooks/useGeolocation'
 import { useRemoteControls } from './hooks/useRemoteControls'
 import { AnnouncementBanner, Maintenance, MessageCard, UpdateNudge, UpdateRequired } from './components/RemoteGates'
 import { allows } from './lib/remote'
+import { isIndoorAmenity } from './lib/venues'
 import { prefers3D, setPrefers3D } from './lib/mapStyle'
 import { VERSION_LABEL } from './lib/version'
 import { config } from './lib/config'
@@ -73,6 +75,13 @@ function usePrefersDark() {
   return dark
 }
 
+/** Whether a map layer was left on, on this browser. */
+const layerOn = (name: string, fallback: boolean) => { try { const v = localStorage.getItem(`kova.layer.${name}`); return v === null ? fallback : v === '1' } catch { return fallback } }
+const keepLayer = (name: string, on: boolean) => { try { localStorage.setItem(`kova.layer.${name}`, on ? '1' : '0') } catch { /* optional */ } }
+
+/** Close enough to see a place; inside an airport, close enough for its floor plan. */
+const placeZoom = (place: Place) => (place.indoor || isIndoorAmenity(place) ? 18 : 16)
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [snapshot, setSnapshot] = useState<Snapshot>(() => loadLocal())
@@ -95,17 +104,21 @@ export default function App() {
   const [base, setBase] = useState<BaseMap>('default')
   const [traffic, setTraffic] = useState(false)
   const [speedLimits, setSpeedLimits] = useState(false)
-  const [transitMap, setTransitMap] = useState(false)
+  const [transitMap, setTransitMap] = useState(() => layerOn('transit', false))
+  const [cameraMap, setCameraMap] = useState(() => layerOn('cameras', true))
   const [showReports, setShowReports] = useState(true)
   const [reports, setReports] = useState<TrafficReport[]>([])
   const [camera, setCamera] = useState<{ bounds: Bounds; center: { latitude: number; longitude: number }; zoom: number } | null>(null)
   const [flyTo, setFlyTo] = useState<{ latitude: number; longitude: number; zoom?: number } | null>(() => {
     const v = viewFromURL()
-    return v.kind === 'place' ? { latitude: v.place.latitude, longitude: v.place.longitude, zoom: 16 } : null
+    return v.kind === 'place' ? { latitude: v.place.latitude, longitude: v.place.longitude, zoom: placeZoom(v.place) } : null
   })
+  const [reveal, setReveal] = useState<Place | null>(null)
   const [fitTo, setFitTo] = useState<Bounds | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [mapInstance, setMapInstance] = useState<MapboxMap | null>(null)
+  /** The bottom of the right edge's column, where the compass and floor button go. */
+  const [rail, setRail] = useState<HTMLElement | null>(null)
   const [is3D, setIs3D] = useState(prefers3D)
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 760)
   const dark = usePrefersDark()
@@ -121,6 +134,9 @@ export default function App() {
   const placeLabelsOn = can('placeLabels')
   const ruralOn = can('ruralDetail')
   const treesOn = can('mapTrees')
+  const camerasOn = can('mapCameras')
+  // Tower's switch for toll points and New York's live cameras. By its contract maintenance doesn't change it.
+  const tollsOn = remote.config.features.tollTrafficCameras
   useEffect(() => {
     if (!voiceOn) window.speechSynthesis?.cancel()
   }, [voiceOn])
@@ -160,7 +176,7 @@ export default function App() {
       setRoutes([])
       const v = viewFromURL()
       setView(v)
-      if (v.kind === 'place') setFlyTo({ latitude: v.place.latitude, longitude: v.place.longitude })
+      if (v.kind === 'place') setFlyTo({ latitude: v.place.latitude, longitude: v.place.longitude, zoom: isIndoorAmenity(v.place) ? 18 : undefined })
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -235,8 +251,11 @@ export default function App() {
     setCollapsed(false)
     setView({ kind: 'place', place, back: opts.back })
     setQuery(place.title)
-    if (opts.fly !== false) setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: 16 })
-    addRecent(place)
+    // A place tapped on the map stays where it is, moved only from under its card.
+    if (opts.fly === false) setReveal(place)
+    else setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: placeZoom(place) })
+    // A restroom or a gate isn't somewhere to search for again.
+    if (!isIndoorAmenity(place)) addRecent(place)
   }, [addRecent])
 
   const runSearch = useCallback((q: string, label = q) => {
@@ -291,7 +310,7 @@ export default function App() {
     commit((s) => ({
       favorites: existing
         ? s.favorites.filter((f) => f.id !== existing.id)
-        : [...s.favorites, { id: newUUID(), title: place.title, subtitle: place.subtitle, latitude: place.latitude, longitude: place.longitude }],
+        : [...s.favorites, { id: newUUID(), title: place.title, subtitle: place.subtitle, latitude: place.latitude, longitude: place.longitude, ...(isIndoorAmenity(place) && { facility: true }) }],
     }))
     notify(existing ? 'Removed from Saved' : user ? 'Saved. It will appear on your iPhone too.' : 'Saved on this device. Sign in to sync it.')
   }
@@ -304,7 +323,7 @@ export default function App() {
   // ---- directions
   const needsFix = view.kind === 'directions' && view.stops.some((s) => s.kind === 'me')
   // Cameras, tolls, lights and stop signs along the driving route shown, as on iPhone's drive.
-  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired)
+  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired, tollsOn)
   const closeWebcam = useCallback(() => setWebcam(null), [])
   useEffect(() => {
     if (needsFix && !geo.fix && !geo.busy && !geo.error) geo.locate()
@@ -400,6 +419,8 @@ export default function App() {
   }, [geo.fix])
 
   const panelOpen = view.kind !== 'home' && !collapsed
+  // Which place, search or route is open; a dropped pin getting its name is still the same one.
+  const opened = view.kind === 'home' ? null : view.kind === 'place' ? `${view.place.latitude},${view.place.longitude}` : view.kind === 'results' ? view.query : view.kind
   const leftInset = isNarrow ? 0 : (panelOpen ? EDGE + PANEL_WIDTH : 0)
   const selected = view.kind === 'place' ? view.place : null
   const directionsError = routeError ?? (needsFix && !geo.fix && !geo.busy ? geo.error ?? 'Allow location access, or choose a starting point.' : null)
@@ -431,6 +452,7 @@ export default function App() {
         reports={showReports ? reports : []}
         currentUserID={user?.id ?? null}
         flyTo={flyTo}
+        reveal={reveal}
         fitTo={fitTo}
         leftInset={leftInset}
         onSelectRoute={setSelectedRoute}
@@ -446,10 +468,12 @@ export default function App() {
         onReady={setMapInstance}
       />
       {mapInstance && <TreeLayer map={mapInstance} enabled={treesOn && base !== 'satellite' && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} />}
+      {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenPlace={(p) => openPlace(p, { fly: false })} />}
       {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
+      {/* A drive marks its own cameras, and only those. */}
+      {mapInstance && <CameraMapLayer map={mapInstance} webcams={tollsOn} enabled={cameraMap && camerasOn && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenWebcam={setWebcam} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
-      {mapInstance && <IndoorLayer map={mapInstance} enabled={indoorOn} placeLabels={placeLabelsOn} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
+      {mapInstance && <IndoorLayer map={mapInstance} rail={rail} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
       </MapBoundary>
 
@@ -468,7 +492,7 @@ export default function App() {
               try { openPlace(await retrieve(s)) } catch { notify('Could not open that place.') }
             }}
             onSubmit={(q) => runSearch(q)}
-            onFavorite={(f) => openPlace({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude })}
+            onFavorite={(f) => openPlace(placeOfFavorite(f))}
             onRecent={(r) => openPlace(r)}
             onDirections={() => startDirections()}
             onClose={closePanel}
@@ -547,7 +571,7 @@ export default function App() {
             <SavedPanel
               favorites={snapshot.favorites}
               signedIn={!!user}
-              onPick={(f) => openPlace({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude }, { back: { kind: 'saved' } as View })}
+              onPick={(f) => openPlace(placeOfFavorite(f), { back: { kind: 'saved' } as View })}
               onRemove={(f) => commit((s) => ({ favorites: s.favorites.filter((x) => x.id !== f.id) }))}
             />
           )}
@@ -567,23 +591,27 @@ export default function App() {
         <AccountButton user={user} syncState={syncState} syncOn={syncOn} />
       </div>
 
-      <div className="map-controls">
-        <button className={'ctrl ctrl-3d' + (is3D ? ' on' : '')} aria-pressed={is3D} onClick={() => {
-          const next = !is3D
-          setIs3D(next)
-          setPrefers3D(next)
-          mapInstance?.easeTo({ pitch: next ? 55 : 0, duration: 600 })
-        }} aria-label={is3D ? 'Show the map flat (2D)' : 'Show buildings in 3D'} title={is3D ? '2D map' : '3D map'}>{is3D ? '2D' : '3D'}</button>
-        <button className="ctrl" onClick={geo.locate} disabled={geo.busy} aria-label="Show your location" title="Show your location"><Icon name={geo.fix ? 'my_location' : 'location_searching'} /></button>
-        <div className="ctrl-group">
-          <button className="ctrl" onClick={() => mapInstance?.zoomIn()} aria-label="Zoom in"><Icon name="add" /></button>
-          <button className="ctrl" onClick={() => mapInstance?.zoomOut()} aria-label="Zoom out"><Icon name="remove" /></button>
+      {/* One column of glass at the right edge, as in Apple Maps; the compass and floors join it from IndoorLayer. */}
+      <div className="map-rail">
+        <div className="rail-controls">
+          <button className="ctrl glass" onClick={geo.locate} disabled={geo.busy} aria-label="Show your location" title="Show your location"><Icon name={geo.fix ? 'my_location' : 'location_searching'} size={20} /></button>
+          <div className="ctrl-group glass">
+            <button className="ctrl" onClick={() => mapInstance?.zoomIn()} aria-label="Zoom in" title="Zoom in"><Icon name="add" size={22} /></button>
+            <button className="ctrl" onClick={() => mapInstance?.zoomOut()} aria-label="Zoom out" title="Zoom out"><Icon name="remove" size={22} /></button>
+          </div>
+          <button className={'ctrl ctrl-3d glass' + (is3D ? ' on' : '')} aria-pressed={is3D} onClick={() => {
+            const next = !is3D
+            setIs3D(next)
+            setPrefers3D(next)
+            mapInstance?.easeTo({ pitch: next ? 55 : 0, duration: 600 })
+          }} aria-label={is3D ? 'Show the map flat (2D)' : 'Show buildings in 3D'} title={is3D ? '2D map' : '3D map'}>{is3D ? '2D' : '3D'}</button>
         </div>
+        <div className="rail-indoor" ref={setRail} />
       </div>
 
       {base !== 'satellite' && !isNarrow && camera && camera.zoom >= 14 && !!mapInstance?.getLayer('kova-unpaved-roads') && <div className="surface-key" title="Only roads explicitly tagged unpaved by the map provider are marked. Other surfaces may be unknown."><i />Mapped unpaved roads</div>}
       <div className="layers-wrap" style={{ left: (isNarrow ? 8 : leftInset + 16) }}>
-        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={setTransitMap} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
+        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} camerasAvailable={camerasOn} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
       </div>
 
       <div className="banners" style={{ left: isNarrow ? 8 : leftInset + 16 }}>

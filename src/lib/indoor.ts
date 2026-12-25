@@ -37,7 +37,7 @@ interface Element {
   members?: { role?: string; geometry?: (Point | null)[] }[]
 }
 
-export type IndoorKind = 'room' | 'corridor' | 'area' | 'shop' | 'amenity' | 'gate' | 'stairs' | 'wall' | 'footprint'
+export type IndoorKind = 'room' | 'corridor' | 'area' | 'shop' | 'amenity' | 'gate' | 'stairs' | 'wall' | 'footprint' | 'platform' | 'track' | 'entrance'
 
 export function parseLevels(raw: string | undefined): number[] {
   if (!raw) return []
@@ -64,12 +64,56 @@ export function levelLabel(level: number): string {
   return String(level)
 }
 
+/** What a building's signs call the floors one element is on, from the `level:ref` beside its `level`:
+ *  "3A" for `level=3.5`, one each for `level=1;2.5` with `level:ref=1;M`. None where the two don't pair
+ *  up: a wrong sign is worse than a number. As the iPhone app reads them (IndoorFloorNames). */
+export function floorRefs(tags: Record<string, string>): Record<number, string> {
+  if (!tags.level || !tags['level:ref']) return {}
+  const floors = tags.level.split(';').map(parseLevels)
+  // "Level 3A" is "3A": the word is added where it's shown. Anything longer than a floor button
+  // holds is a description, not a sign.
+  const signs = tags['level:ref'].split(';').map((r) => r.trim().replace(/^((level|floor)\s+)+/i, ''))
+  if (floors.length !== signs.length || floors.some((f) => f.length !== 1)) return {}
+  return Object.fromEntries(floors.map((f, i) => [f[0], signs[i]] as const).filter(([, s]) => s && s.length <= 10))
+}
+
+/** A sign's number, if it has one, is the floor's own: "3A" on 3.5, "L2" on 2, "M" on anything. */
+function signFits(sign: string, floor: number): boolean {
+  const digits = /\d+/.exec(sign)
+  return !digits || Number(digits[0]) === Math.floor(Math.abs(floor))
+}
+
+/** The names of a building's floors: what most of the elements on each say. A sign can count
+ *  differently from OpenStreetMap ("2" on `level=1`). On some floors and not others it would read "2,
+ *  2, 3", so those are used only when every floor has one; one that fits its number is used wherever
+ *  it's mapped, unless another floor is already called that. Floors left out go by `levelLabel`. */
+export function floorNames(refs: Record<number, string>[], floors: number[]): Map<number, string> {
+  const votes = new Map<number, Map<string, number>>()
+  for (const r of refs) for (const [floor, sign] of Object.entries(r)) {
+    const of = votes.get(Number(floor)) ?? new Map<string, number>()
+    votes.set(Number(floor), of.set(sign, (of.get(sign) ?? 0) + 1))
+  }
+  const all = [...new Set(floors)]
+  // Among equals the first by name, so it doesn't change with the order cells load in.
+  const signs = new Map(all.flatMap((f) => {
+    const best = [...(votes.get(f) ?? [])].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]
+    return best ? [[f, best[0]] as const] : []
+  }))
+  if (signs.size === all.length && new Set(signs.values()).size === signs.size) return signs
+  return new Map([...signs].filter(([f, sign]) => signFits(sign, f) && !all.some((o) => o !== f && (levelLabel(o) === sign || signs.get(o) === sign))))
+}
+
 function kindFor(tags: Record<string, string>, closed: boolean): IndoorKind | null {
-  if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation') return closed ? 'footprint' : null
+  if (tags.aeroway === 'terminal' || tags.building === 'train_station' || tags.building === 'transportation' || tags['kova:footprint']) return closed ? 'footprint' : null
   if (tags.aeroway === 'gate') return 'gate'
   if (tags.highway === 'steps') return 'stairs'
+  if (tags.highway === 'elevator') return closed ? 'amenity' : null
   if (tags.shop) return closed ? 'shop' : null
+  // A garage's two thousand spaces, one by one, are neither rooms nor places.
+  if (tags.amenity === 'parking_space') return null
   if (tags.amenity) return closed ? 'amenity' : null
+  if (tags.railway === 'platform') return closed ? 'platform' : null
+  if ((tags.railway === 'rail' || tags.railway === 'subway') && tags.level) return 'track'
   switch (tags.indoor) {
     case 'room': case 'yes': return closed ? 'room' : null
     case 'corridor': return closed ? 'corridor' : null
@@ -89,6 +133,38 @@ function icon(tags: Record<string, string>, kind: IndoorKind): string | undefine
   if (tags.shop) return '🛍️'
   if (tags.amenity) return AMENITY_ICON[tags.amenity] ?? '📍'
   return undefined
+}
+
+/** The badge a place wears on the plan (the airports' own, see indoorLayers.ts), or none: benches and
+ *  vending machines are left out, and a room with only a name shows just that. */
+const AMENITY_BADGE: Record<string, string> = {
+  toilets: 'restroom', restaurant: 'food', fast_food: 'food', food_court: 'food', ice_cream: 'food', cafe: 'coffee', bar: 'bar', pub: 'bar', biergarten: 'bar',
+  atm: 'money', bank: 'money', bureau_de_change: 'money', pharmacy: 'medical', clinic: 'medical', doctors: 'medical', dentist: 'medical', information: 'info', police: 'security',
+  lounge: 'lounge', waiting_area: 'lounge', waiting_room: 'lounge', ticket_validator: 'checkin', parking: 'parking', parking_entrance: 'parking', taxi: 'taxi', bus_station: 'bus', luggage_locker: 'baggage', car_rental: 'taxi',
+}
+const SHOP_BADGE: Record<string, string> = { coffee: 'coffee', bakery: 'coffee', pastry: 'coffee', confectionery: 'food', deli: 'food', alcohol: 'bar', wine: 'bar', books: 'books', newsagent: 'books', stationery: 'books', gift: 'books', ticket: 'checkin' }
+export function badgeOf(tags: Record<string, string>): string | undefined {
+  if (isEntrance(tags)) return 'rail'
+  if (tags.tourism === 'information') return 'info'
+  if (tags.room === 'toilet' || tags.room === 'toilets') return 'restroom'
+  if (tags.highway === 'elevator') return 'elevator'
+  if (tags.shop) return tags.shop === 'vacant' ? undefined : Object.hasOwn(SHOP_BADGE, tags.shop) ? SHOP_BADGE[tags.shop] : 'shop'
+  if (sellsTickets(tags)) return 'checkin'
+  return tags.amenity && Object.hasOwn(AMENITY_BADGE, tags.amenity) ? AMENITY_BADGE[tags.amenity] : undefined
+}
+
+const sellsTickets = (tags: Record<string, string>) => tags.amenity === 'vending_machine' && tags.vending === 'public_transport_tickets'
+const isEntrance = (tags: Record<string, string>) => tags.railway === 'subway_entrance' || tags.railway === 'train_station_entrance'
+/** A platform's `ref=32;33` is tracks 32 and 33. A stop's number in a timetable (700208) or a landlord's
+ *  for a shop (A3Z5L8) is on no sign. */
+const nameFromRef = (ref: string | undefined) => (ref ?? '').split(';').map((r) => r.trim()).filter((r) => r && r.length <= 4 && !/^\d{4}$/.test(r)).join(' · ')
+/** "Platform 7", or where a subway's goes ("Uptown & Queens"): its name is only the station's again. */
+function nameOf(tags: Record<string, string>, kind: IndoorKind): string {
+  // The yard's "10C" and "M" are nobody's train.
+  if (kind === 'track') return /^\d+$/.test(tags['railway:track_ref'] ?? '') ? `Track ${tags['railway:track_ref']}` : ''
+  const ref = nameFromRef(tags.ref)
+  if (kind === 'platform') return ref ? `Platform ${ref}` : tags.destination ?? tags.name ?? ''
+  return tags.name ?? (ref || (tags.shop === 'ticket' ? 'Tickets' : sellsTickets(tags) ? 'Ticket machine' : ''))
 }
 
 function ring(points: Point[]): [number, number][] {
@@ -421,12 +497,15 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
     const tags = el.tags
     if (!tags) continue
     if (el.type === 'node' && Number.isFinite(el.lat) && Number.isFinite(el.lon)) {
-      const kind: IndoorKind | null = tags.aeroway === 'gate' ? 'gate' : tags.shop ? 'shop' : tags.amenity ? 'amenity' : null
+      const kind: IndoorKind | null = tags.aeroway === 'gate' ? 'gate' : tags.shop ? 'shop' : tags.amenity || tags.highway === 'elevator' || tags.tourism === 'information' ? 'amenity' : isEntrance(tags) ? 'entrance' : null
       if (!kind) continue
+      // An entrance is on the street unless it says otherwise.
+      const levels = parseLevels(tags.level)
+      if (kind === 'entrance' && !levels.length) levels.push(0)
       push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [el.lon!, el.lat!] },
-        properties: { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels: parseLevels(tags.level), point: true },
+        properties: { kind, name: nameOf(tags, kind), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags), point: true },
       })
       continue
     }
@@ -437,12 +516,11 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
       const kind = kindFor(tags, closed)
       if (!kind) continue
       const levels = kind === 'footprint' ? [] : parseLevels(tags.level)
-      const props = { kind, name: tags.name ?? tags.ref ?? '', icon: icon(tags, kind), levels }
-      if (closed && kind !== 'wall' && kind !== 'stairs') {
+      const props = { kind, name: nameOf(tags, kind), icon: icon(tags, kind), badge: badgeOf(tags), levels, signs: floorRefs(tags) }
+      if (closed && kind !== 'wall' && kind !== 'stairs' && kind !== 'track') {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(pts)] }, properties: props })
-        if (props.name || props.icon) {
-          const c = pts.reduce((a, p) => [a[0] + p.lon / pts.length, a[1] + p.lat / pts.length], [0, 0])
-          push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { ...props, point: true, label: true } })
+        if (props.name || props.badge) {
+          push({ type: 'Feature', geometry: { type: 'Point', coordinates: labelPoint(pts) }, properties: { ...props, point: true, label: true } })
         }
       } else {
         push({ type: 'Feature', geometry: { type: 'LineString', coordinates: ring(pts) }, properties: props })
@@ -467,12 +545,12 @@ export function toFeatures(elements: Element[]): GeoJSON.Feature[] {
         })
         if (at >= 0) holes[at].push(inner)
       }
-      const props = { kind, name: tags.name ?? '', icon: icon(tags, kind), levels: kind === 'footprint' ? [] : parseLevels(tags.level) }
+      const props = { kind, name: kind === 'platform' ? nameOf(tags, kind) : tags.name ?? '', icon: icon(tags, kind), badge: badgeOf(tags), levels: kind === 'footprint' ? [] : parseLevels(tags.level), signs: floorRefs(tags) }
       outers.forEach((r, i) => {
         push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring(r), ...holes[i].map(ring)] }, properties: props })
       })
       // Named like a closed way is: one label, on the largest outline (Penn Station, Grand Central).
-      if (outers.length && (props.name || props.icon)) {
+      if (outers.length && (props.name || props.badge)) {
         const at = outers.reduce((a, _, i) => (areaOf(outers[i]) > areaOf(outers[a]) ? i : a), 0)
         push({ type: 'Feature', geometry: { type: 'Point', coordinates: labelPoint(outers[at], holes[at]) }, properties: { ...props, point: true, label: true } })
       }

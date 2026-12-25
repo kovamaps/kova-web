@@ -16,16 +16,28 @@ Project: `https://fbumdslhguoytlhlrkyr.supabase.co`. `src/lib/config.ts` contain
 | `speed_limit_segments` | `id` bigint; `mph` smallint (5–90); `road,source` text; `path` JSONB `[[lon,lat],...]` | Direct table read, no RPC. `south <= viewport.north AND north >= viewport.south AND west <= viewport.east AND east >= viewport.west`. Deterministic `order=id`, cap 500. Read-only viewport overlay at zoom >=14, opt-in. Cancels old requests. No implied nationwide availability and no nearest-road assignment to routes. |
 | `app_config` | `key` text, `value` JSONB | Minimum version, latest, maintenance, features and announcement contract unchanged. Unknown keys ignored. Launch/foreground refresh; fail-safe cached/default controls. |
 | `app_messages` | `id,title,body,level,url,created_at` | User/audience visibility is enforced by RLS. Empty is valid. |
-| `sync_snapshots` | `user_id` UUID; `favorites,recents` JSONB; `updated_at` timestamptz | Signed-in user's own snapshot, using Supabase SDK session. Missing row is valid. |
+| `sync_snapshots` | `user_id` UUID; `favorites,recents` JSONB; `updated_at` timestamptz | Signed-in user's own snapshot, using Supabase SDK session. Missing row is valid. Favourites may carry `facility` (below). |
 | `traffic_reports` | `id,user_id` UUID; `kind` text; `latitude,longitude` float8; `created_at` timestamptz | Signed-in reads/writes per policies, bbox and two-hour window. Empty is valid. |
 | `app_message_reads` | `message_id,user_id` UUID | Signed-in acknowledgements only. |
 | `rpc/report_client` | `install_id,platform,app_version,build,os_version` | Existing Tower contract; automated browsers do not send install reports. Tested with intercepted requests, not production telemetry writes. |
 
 New state imports can use the same speed table; the overlay does not hard-code Florida. Current observed source is `fdot-maxspeed`, state-road inventory, not every Florida street. `county`, `region`, `source_id` and timestamps are import/provenance metadata, not needed to render the path. An empty or missing table produces no limits, never a fabricated value. The tooltip explains zoom, coverage and the 500-segment cap.
 
+### The `facility` key on favourites
+
+A favourite in `sync_snapshots.favorites` may carry `"facility": true`: a gate, an ATM or another part of a building, which is never looked up at Google. Only the web app writes it, only as `true`, and only when the place is saved. It is optional:
+
+- **Favourites without it** (the iPhone app's, and older web ones) open as before. The web app then goes by the saved name and spot (`isIndoorAmenity` in `src/lib/venues.ts`).
+- **The iPhone app** reads the list with Swift's synthesized `Codable`, which skips keys it doesn't declare. Checked December 23, 2026 by decoding such a list with kova-maps-ios `main`'s `FavoritePlace`: every favourite loads.
+- **Saving from the iPhone app** writes the whole list back without the key. No favourite is lost. Gates, restrooms and the like are still known by name; a facility with an unusual name can cost a Google lookup when opened on the web.
+
+No migration or iPhone change is needed. To keep the key across iPhone saves, declare it there as `var facility: Bool? = nil`.
+
 ## Indoor plans
 
-`venues` is the venue directory, not floor-plan storage. Airports use `mapbox://mapbox.indoor-v3`; stations/malls use published `https://kovamaps.com/indoor/indoor_<row>_<column>.json`, cell size 0.006 degrees, raw Overpass `elements` shape. No `indoor_cells` table exists in the live schema cache. Web does not use the unreliable public Overpass fallback. Missing CDN cells draw nothing. Tower disabling indoor maps stops new venue/cell work and avoids initial indoor vector source setup.
+See [INDOOR.md](INDOOR.md) for how the plans and directories behave.
+
+`venues` is the venue directory, not floor-plan storage. Airports use `mapbox://mapbox.indoor-v3` (JFK, LGA and EWR also have a directory file in `public/indoor/`); stations/malls use published `https://kovamaps.com/indoor/indoor_<row>_<column>.json`, cell size 0.006 degrees, raw Overpass `elements` shape. No `indoor_cells` table exists in the live schema cache. Web does not use the unreliable public Overpass fallback. Missing CDN cells draw nothing. Tower disabling indoor maps stops new venue/cell work and avoids initial indoor vector source setup.
 
 ## Live verification results
 
@@ -48,6 +60,6 @@ Unit tests cover speed path/types, invalid/empty/missing data, bounded bbox quer
 
 ## Platform overrides and extended feature switches
 
-Web recognizes `features.speed_limits`, `traffic_coloring`, `transit`, `voice_guidance` (default on when absent). `platform_overrides.web.features` can disable but cannot re-enable a globally disabled feature. Web-only maintenance combines with global maintenance using OR, preferring the web message; a live web announcement takes precedence, otherwise the global announcement applies. Row order does not affect precedence. These shapes match current iOS `RemoteConfig.swift`.
+Web recognizes `features.speed_limits`, `traffic_coloring`, `transit`, `voice_guidance`, `map_cameras` (the Cameras layer; no Tower toggle yet, so set it in the row) and `toll_traffic_cameras` (toll points and New York's live cameras; not paused by maintenance), all on when absent. `platform_overrides.web.features` can disable but cannot re-enable a globally disabled feature. Web-only maintenance combines with global maintenance using OR, preferring the web message; a live web announcement takes precedence, otherwise the global announcement applies. Row order does not affect precedence. These shapes match current iOS `RemoteConfig.swift`.
 
 Disabled speed limits hide signs and the viewport control, abort overlay work and omit Mapbox maxspeed annotations. Disabled traffic coloring removes the traffic vector source, requests no congestion annotations and draws plain routes. Disabled transit hides its tab, cancels active route results and suppresses both primary and background mode-time transit requests. A shared transit URL explains the pause rather than requesting transit. Voice guidance is not implemented on web; false cancels any active browser speech. CarPlay/Android Auto switches do not apply.

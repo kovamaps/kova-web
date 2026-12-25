@@ -22,8 +22,8 @@ const v = (name: string, shortName: string, latitude: number, longitude: number,
 
 export const BUNDLED_VENUES: Venue[] = [
   v('John F. Kennedy International Airport', 'JFK', 40.644, -73.783, 1500, 'airport'),
-  v('LaGuardia Airport', 'LGA', 40.774, -73.872, 1300, 'airport'),
-  v('Newark Liberty International Airport', 'EWR', 40.69, -74.179, 1300, 'airport'),
+  v('LaGuardia Airport', 'LGA', 40.774, -73.872, 1500, 'airport'),
+  v('Newark Liberty International Airport', 'EWR', 40.69, -74.179, 1500, 'airport'),
   v('Orlando International Airport', 'MCO', 28.4265, -81.3085, 2000, 'airport'),
   v('Grand Central Terminal', 'Grand Central', 40.7527, -73.9772, 230, 'station'),
   v('Penn Station', 'Penn Station', 40.7506, -73.9935, 220, 'station'),
@@ -89,11 +89,59 @@ export function parseVenueRows(rows: unknown): Venue[] {
   return out
 }
 
-/** Remote rows win over bundled ones with the same short name; the rest of the bundle stays. */
+/** The venue under the camera, keeping `current` until it is 1.3 radii away, so panning along a
+ *  terminal's edge doesn't switch Browse and the floor button on and off. A smaller venue inside
+ *  the current one still wins. */
+export function venueKeeping(current: Venue | null, point: { latitude: number; longitude: number }, venues: Venue[]): Venue | null {
+  const fresh = venueAt(point, venues)
+  const kept = current && venues.find((x) => x.shortName === current.shortName)
+  if (!kept || (fresh && fresh.radius < kept.radius)) return fresh
+  return metresBetween(point, kept) <= kept.radius * 1.3 ? kept : fresh
+}
+
+/** Remote rows win over bundled ones with the same short name; the rest of the bundle stays. An
+ *  older table row can't shrink a bundled airport: near the bundled centre, that centre and the
+ *  larger radius are kept, so every terminal stays inside. */
 export function mergeVenues(remote: Venue[]): Venue[] {
   const by = new Map(BUNDLED_VENUES.map((x) => [x.shortName, x]))
-  for (const x of remote) by.set(x.shortName, x)
+  for (const x of remote) {
+    const own = by.get(x.shortName)
+    const same = own?.kind === 'airport' && metresBetween(own, x) < 500
+    by.set(x.shortName, same ? { ...x, latitude: own.latitude, longitude: own.longitude, radius: Math.max(own.radius, x.radius) } : x)
+  }
   return [...by.values()]
+}
+
+const AMENITY = new RegExp(`^(${[
+  "((men'?s|women'?s|family|all[- ]gender) )?restrooms?", 'elevator', 'escalator', 'stairs', 'ramp', 'wheelchair ?lift',
+  'gate [a-z]?\\d{1,3}[a-z]?(?:[ ,/-][a-z]?\\d{0,3}[a-z]?)*', 'atm', 'aed', 'charging station', '(.+ )?vending machine', 'nursing station', 'animal relief area', 'smoking area',
+  'security( checkpoint)?', 'information', '(oversize )?baggage( claim( area)?| services?| carts| recheck)?', '(oversize baggage( claim)? )?carousel( \\d{1,2})?',
+  'ticketing', '(?!hotel )(.+ )?check-in( [a-z]| \\(\\d\\)| aisle [a-z]| kiosks)?', '.+ baggage services?( office)?',
+  'uber', 'lyft', 'ride ?share', 'taxi', 'airtrain', '((terminal|rental car) )?shuttle', '(red|orange|yellow|green|blue|purple) parking', 'baggage transfer', 'transfer counter', 'smartecartes?',
+  '(prayer|meditation|sensory|reading|conference) room', 'chapel', 'play area', 'pet relief area', 'photo booth', 'mailbox', 'lost (&|and) found', 'flight information', 'destination board',
+  'tsa precheck( enrollment)?', 'global entry enrollment center', 'agriculture inspection', 'secondary processing', 'covid-19 testing', 'welcome center', 'guest services', 'special assistance', 'service center',
+  '.+ (customer services?|travel assistance|assistance center|help center)',
+].join('|')})$`, 'i')
+
+/** Cash machines and desks the directory lists under a bank's name, all at LaGuardia. The same bank
+ *  has branches in the streets around it, so only these spots count. */
+const NAMED_FACILITIES = [
+  { name: 'bank of america', latitude: 40.775446, longitude: -73.872624 },
+  { name: 'bank of america', latitude: 40.774662, longitude: -73.872323 },
+  { name: 'bank of america', latitude: 40.773465, longitude: -73.872403 },
+  { name: 'travelex', latitude: 40.767558, longitude: -73.859833 },
+]
+
+/** An airport's gate, restroom, lift, checkpoint or the like: there is no business to look up, so its
+ *  card says only where it is. The plan says which its labels are (`facility`). Links and
+ *  favourites from before that was kept have just the name and the spot, so there the usual names
+ *  tell; a bar called "Elevator" in town is still looked up. */
+export function isIndoorAmenity(place: { title: string; latitude: number; longitude: number; indoor?: boolean; facility?: boolean }, venues = storedVenues()): boolean {
+  if (place.facility !== undefined) return place.facility
+  const name = place.title.trim()
+  if (NAMED_FACILITIES.some((f) => f.name === name.toLowerCase() && metresBetween(place, f) < 60)) return true
+  if (!AMENITY.test(name)) return false
+  return !!place.indoor || venues.some((v) => v.kind === 'airport' && metresBetween(place, v) <= v.radius * 1.3)
 }
 
 const STORE = 'kova.venues.v1'

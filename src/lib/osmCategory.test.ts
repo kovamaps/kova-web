@@ -10,5 +10,6 @@ describe('floor-plan directory groups', () => {
     expect(osmCategory({ kind: 'amenity', icon: '☕' }, false)).toBe('food')
     expect(osmCategory({ kind: 'shop' }, false)).toBe('shops')
     expect(osmCategory({ kind: 'gate' }, true)).toBe('gates')
+    expect([osmCategory({ kind: 'platform' }, false), osmCategory({ kind: 'entrance' }, false)]).toEqual(['travel', 'travel'])
   })
 })

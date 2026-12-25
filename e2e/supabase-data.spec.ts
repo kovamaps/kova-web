@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, openLayers, test } from './fixtures'
 
 test('Tower disabling indoor maps prevents venue and cell requests', async ({ page }) => {
   let requests = 0
@@ -23,13 +23,15 @@ test('posted speed data is opt-in and missing data leaves the map usable', async
   await page.goto('/?place=28.5383,-81.3792&q=Orlando')
   await expect(page.locator('.map.mapboxgl-map, .map.map-failed')).toBeVisible()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.getByRole('button', { name: /Layers: show/ }).hover()
-  const toggle = page.getByRole('button', { name: 'Posted limits' })
+  const toggle = (await openLayers(page)).getByRole('button', { name: 'Posted limits' })
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   expect(reads).toBe(0)
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  if (!await page.locator('.map.map-failed').count()) await expect.poll(() => reads).toBeGreaterThan(0)
+  if (!await page.locator('.map.map-failed').count()) {
+    // Asked for once the map has drawn, which takes software WebGL a while.
+    await expect.poll(() => reads, { timeout: 30_000 }).toBeGreaterThan(0)
+  }
   await toggle.click()
   await expect(page.getByLabel('Search Kova Maps')).toBeVisible()
   expect(errors).toEqual([])

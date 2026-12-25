@@ -3,11 +3,15 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import { useEffect, useRef, useState } from 'react'
 import { applyMapDetail } from '../lib/mapDetail'
 import { syncStreetPlaceLabels } from '../lib/venuePlaces'
-import { initialCamera, rememberCamera } from '../lib/camera'
-import { addBelowLabels, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
+import { clearOfCard, initialCamera, rememberCamera } from '../lib/camera'
+import { addBelowLabels, configFor, isStandard, placesAt, prefers3D, standardConfig } from '../lib/mapStyle'
+import { indoorPlaceAt } from '../lib/indoorLayers'
+import { handleOwnTap, ownTapAt } from '../lib/ownTaps'
+import { LOOK_INSIDE_ZOOM, lookInsideAt } from '../lib/lookInside'
 import { browserMapBudget } from '../lib/performance'
 import { config } from '../lib/config'
 import { REPORT_KINDS, ageLabel, type Bounds, type TrafficReport } from '../lib/reports'
+import { placeOfFavorite } from '../lib/favorites'
 import type { FavoritePlace, Place, Route } from '../lib/types'
 
 mapboxgl.accessToken = config.mapbox.token
@@ -39,6 +43,8 @@ interface Props {
   reports: TrafficReport[]
   currentUserID: string | null
   flyTo: { latitude: number; longitude: number; zoom?: number } | null
+  /** A place opened by a tap on the map: brought clear of its card if that covers it. */
+  reveal: Place | null
   fitTo: { south: number; west: number; north: number; east: number } | null
   leftInset: number
   onSelectRoute?: (index: number) => void
@@ -48,7 +54,8 @@ interface Props {
   onMapClick: (latitude: number, longitude: number) => void
   onPoiClick: (place: Place) => void
   onResultClick: (id: string) => void
-  onReady?: (map: mapboxgl.Map) => void
+  /** The map once it has loaded, and null when it is removed, so nothing keeps using it. */
+  onReady?: (map: mapboxgl.Map | null) => void
 }
 
 const CONGESTION: Record<string, string> = { low: '#0e809c', moderate: '#f29900', heavy: '#d93025', severe: '#8c1d18', unknown: '#0e809c' }
@@ -137,7 +144,7 @@ export function MapView(p: Props) {
 
   const addCustomLayers = () => {
     const map = mapRef.current!
-    if (isStandard(map)) map.setConfig('basemap', standardConfig(props.current.dark, props.current.base === 'satellite') as never)
+    if (isStandard(map)) map.setConfig('basemap', configFor(map, props.current.dark, props.current.base === 'satellite') as never)
     else if (props.current.ruralDetail) applyMapDetail(map, props.current.base === 'satellite', props.current.dark)
     syncStreetPlaceLabels(map, props.current.placeLabels && props.current.base !== 'satellite', props.current.dark)
     const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -196,8 +203,18 @@ export function MapView(p: Props) {
     map.on('click', (e) => {
       const alt = map.queryRenderedFeatures(e.point, { layers: ['alt-line'] })
       if (alt.length && props.current.onSelectRoute) return props.current.onSelectRoute(alt[0].properties!.index as number)
+      const pin: [[number, number], [number, number]] = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]]
+      // A camera or a station of ours answers for itself.
+      if (handleOwnTap(map, pin)) return
+      // A place on an airport's floor plan, unnamed restrooms and lifts included, before the basemap's.
+      const near: [[number, number], [number, number]] = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]
+      const indoor = indoorPlaceAt(map, near)
+      if (indoor) return props.current.onPoiClick(indoor)
+      // A terminal's "Look Inside" flies in.
+      const inside = lookInsideAt(map, near)
+      if (inside) return void map.flyTo({ center: inside, zoom: LOOK_INSIDE_ZOOM, offset: [props.current.leftInset / 2, 0], duration: browserMapBudget().cameraDuration })
       // A named POI on the basemap opens like a search result, as in Google Maps.
-      const poi = placesAt(map, [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]]).find((f) => f.properties?.name)
+      const poi = placesAt(map, near).find((f) => f.properties?.name)
       if (poi && poi.geometry.type === 'Point') {
         const [lng, lat] = poi.geometry.coordinates as [number, number]
         return props.current.onPoiClick({ title: String(poi.properties!.name), subtitle: '', latitude: lat, longitude: lng, kind: (poi.properties!.class ?? poi.properties!.group) as string | undefined })
@@ -214,13 +231,23 @@ export function MapView(p: Props) {
         if (!hoverPoint || map.isMoving() || !map.isStyleLoaded()) return
         if (!map.getStyle()) return
         const box: [[number, number], [number, number]] = [[hoverPoint.x - 2, hoverPoint.y - 2], [hoverPoint.x + 2, hoverPoint.y + 2]]
-        const hit = placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
+        const hit = ownTapAt(map, box) || !!indoorPlaceAt(map, box) || !!lookInsideAt(map, box) || placesAt(map, box).length > 0 || (!!map.getLayer('alt-line') && map.queryRenderedFeatures(hoverPoint, { layers: ['alt-line'] }).length > 0)
         map.getCanvas().style.cursor = hit ? 'pointer' : ''
       })
     }
     map.on('mousemove', onHover)
+    // Mapbox measures only when the window resizes. While the rest of the app loads the map is hidden,
+    // so a phone turned just then left it 400 by 300 in the corner. Measure again once it shows.
+    const el = map.getContainer()
+    const sized = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = map.getCanvas()
+      if (el.clientWidth && el.clientHeight && (el.clientWidth !== clientWidth || el.clientHeight !== clientHeight)) map.resize()
+    })
+    sized.observe(el)
     return () => {
+      sized.disconnect()
       cancelAnimationFrame(hoverFrame)
+      props.current.onReady?.(null)
       map.remove()
       mapRef.current = null
     }
@@ -233,7 +260,7 @@ export function MapView(p: Props) {
     const next = styleKey(p.base, p.dark)
     // Standard switches day and night with a config change, no reload.
     if (mapRef.current && next === currentStyle.current && isStandard(mapRef.current)) {
-      try { mapRef.current.setConfig('basemap', standardConfig(p.dark, p.base === 'satellite') as never) } catch { /* style loading; style.load applies it */ }
+      try { mapRef.current.setConfig('basemap', configFor(mapRef.current, p.dark, p.base === 'satellite') as never) } catch { /* style loading; style.load applies it */ }
       return
     }
     if (!mapRef.current || next === currentStyle.current) return
@@ -286,6 +313,19 @@ export function MapView(p: Props) {
     map.flyTo({ center: [p.flyTo.longitude, p.flyTo.latitude], zoom: p.flyTo.zoom ?? Math.max(map.getZoom(), 15), offset: narrow ? [0, -window.innerHeight * 0.27] : [p.leftInset / 2, 0], duration: browserMapBudget().cameraDuration })
   }, [p.flyTo]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The card opens over the map: a place under it, or at the edge, glides into the part still showing.
+  // Zoom, turn and tilt stay, so a tap inside a terminal stays inside it.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !p.reveal) return
+    const { width, height } = map.getContainer().getBoundingClientRect()
+    const at = map.project([p.reveal.longitude, p.reveal.latitude])
+    const clear = clearOfCard(width, height, window.innerWidth < 760, p.leftInset)
+    if (at.x >= clear.left && at.x <= clear.right && at.y >= clear.top && at.y <= clear.bottom) return
+    const middle: [number, number] = [(clear.left + clear.right) / 2 - width / 2, (clear.top + clear.bottom) / 2 - height / 2]
+    map.easeTo({ center: [p.reveal.longitude, p.reveal.latitude], offset: middle, duration: browserMapBudget().cameraDuration })
+  }, [p.reveal]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
@@ -324,7 +364,7 @@ export function MapView(p: Props) {
       el.style.background = f.colorHex ?? '#0e809c'
       el.textContent = f.emoji ?? '★'
       el.title = f.customTitle || f.title
-      el.addEventListener('click', (e) => { e.stopPropagation(); props.current.onPoiClick({ title: f.customTitle || f.title, subtitle: f.subtitle, latitude: f.latitude, longitude: f.longitude }) })
+      el.addEventListener('click', (e) => { e.stopPropagation(); props.current.onPoiClick(placeOfFavorite(f)) })
       return new mapboxgl.Marker({ element: el }).setLngLat([f.longitude, f.latitude]).addTo(map)
     })
   }, [p.favorites, ready])
