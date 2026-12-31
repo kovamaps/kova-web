@@ -23,7 +23,7 @@ export function hasEnterpriseFields(mask: string): boolean {
   return mask.split(',').some((f) => ENTERPRISE_OR_ATMOSPHERE.some((e) => f === e || f === `places.${e}` || f.startsWith(`${e}.`) || f.startsWith(`places.${e}.`)))
 }
 
-export type Route = 'search' | 'list' | 'nearby' | 'photo' | 'transit'
+export type Route = 'search' | 'list' | 'nearby' | 'photo' | 'transit' | 'bus'
 
 const DAY = 86_400
 /**
@@ -39,6 +39,7 @@ export const CACHE_TTL_SECONDS: Record<Route, number> = {
   nearby: 0,
   photo: 0,
   transit: 0,
+  bus: 0, // not Google; shared in memory for 30 s (bustime.ts)
 }
 
 /**
@@ -62,6 +63,10 @@ export interface Limits {
   dailyBudgetMills: number
   /** One caller IP, per UTC day, in mills: so one script can't spend the whole day's budget. */
   ipDailyBudgetMills: number
+  /** MTA Bus Time calls (cache misses) all callers together may cause per minute. */
+  busUpstreamPerMinute: number
+  /** The same, for one caller IP: a share of the total, so one network can't use it all up. */
+  busIpPerMinute: number
 }
 
 function positive(v: string | undefined, fallback: number): number {
@@ -69,13 +74,25 @@ function positive(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
+/** A whole number of at least 1, or the fallback. */
+function wholeLimit(v: string | undefined, fallback: number): number {
+  return Math.floor(positive(v, fallback)) || fallback
+}
+
 /** Limits from the environment. GOOGLE_DISABLED=1 (or true) is the kill switch. */
 export function limitsFrom(env: (name: string) => string | undefined): Limits {
+  const busUpstreamPerMinute = wholeLimit(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120)
+  // A quarter of whatever the total is, so lowering the total alone keeps the share fair. A share
+  // as large as the total would let one network use it all up, so that is not accepted.
+  const quarter = Math.max(1, Math.floor(busUpstreamPerMinute / 4))
+  const busShare = wholeLimit(env('GOOGLE_BUS_IP_PER_MINUTE'), quarter)
   return {
     disabled: /^(1|true|yes|on)$/i.test(env('GOOGLE_DISABLED')?.trim() ?? ''),
     perIpPerMinute: Math.floor(positive(env('GOOGLE_IP_PER_MINUTE'), 120)),
     dailyBudgetMills: Math.round(positive(env('GOOGLE_DAILY_BUDGET_USD'), 20) * 1000),
     ipDailyBudgetMills: Math.round(positive(env('GOOGLE_IP_DAILY_BUDGET_USD'), 3) * 1000),
+    busUpstreamPerMinute,
+    busIpPerMinute: busShare < busUpstreamPerMinute ? busShare : quarter,
   }
 }
 

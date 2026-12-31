@@ -6,6 +6,7 @@
 //   POST /google/places/list     { query, center, radius }                      → up to 20 places, Google-ranked
 //   POST /google/places/nearby   { latitude, longitude, radius, types: [...] }  → places for the guides shelves
 //   POST /google/transit         { origin, destination, departureTime?, arrivalTime? } → Routes API transit routes
+//   POST /google/mta/bus-arrivals { line, stopId, operator?, maxVisits? }        → MTA Bus Time: next buses at a stop and where they are (docs/google-proxy.md)
 //
 // Callers must send the project's publishable key in `apikey` (the same thing the Supabase client
 // sends), and browsers must come from an allowed origin. Deployed with --no-verify-jwt because the
@@ -18,6 +19,8 @@
 //     Google spend a UTC day; all callers together get GOOGLE_DAILY_BUDGET_USD a day. Spend is
 //     reserved at list price right before each billed call. Over any limit: 429. If the limits
 //     can't be checked, Google routes return 503 (fail closed).
+//   - Bus Time calls (free) have their own minute limits: GOOGLE_BUS_IP_PER_MINUTE for each caller
+//     IP, GOOGLE_BUS_UPSTREAM_PER_MINUTE for all callers together.
 //   - GOOGLE_DISABLED=1 turns every Google route off (503).
 //   - Billed calls answer 503 until GOOGLE_IP_HEADER is pinned (GOOGLE_IP_UNPINNED_OK=1 for local serve only).
 //   - Results are cached server-side only where Google's terms allow it (policy.ts).
@@ -77,6 +80,7 @@ function postgresStore(): Store | null {
 Deno.serve(createHandler({
   config: {
     googleKey: Deno.env.get('GOOGLE_API_KEY') ?? '',
+    busTimeKey: Deno.env.get('MTA_BUS_TIME_API_KEY')?.trim() || undefined,
     anonKey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
     bundleId: Deno.env.get('IOS_BUNDLE_ID') ?? 'com.danielguzman.waypoint',
     origins: allowedOrigins(Deno.env.get('ALLOWED_ORIGINS')),

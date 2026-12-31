@@ -48,14 +48,24 @@ describe('cache rules follow Google’s terms', () => {
 describe('limits and origins', () => {
   const env = (vars: Record<string, string>) => (n: string) => vars[n]
   it('defaults', () => {
-    expect(limitsFrom(env({}))).toEqual({ disabled: false, perIpPerMinute: 120, dailyBudgetMills: 20_000, ipDailyBudgetMills: 3_000 })
+    expect(limitsFrom(env({}))).toEqual({ disabled: false, perIpPerMinute: 120, dailyBudgetMills: 20_000, ipDailyBudgetMills: 3_000, busUpstreamPerMinute: 120, busIpPerMinute: 30 })
   })
   it('kill switch and overrides', () => {
     expect(limitsFrom(env({ GOOGLE_DISABLED: 'true', GOOGLE_IP_PER_MINUTE: '30', GOOGLE_DAILY_BUDGET_USD: '7.5', GOOGLE_IP_DAILY_BUDGET_USD: '0.25' })))
-      .toEqual({ disabled: true, perIpPerMinute: 30, dailyBudgetMills: 7_500, ipDailyBudgetMills: 250 })
+      .toEqual({ disabled: true, perIpPerMinute: 30, dailyBudgetMills: 7_500, ipDailyBudgetMills: 250, busUpstreamPerMinute: 120, busIpPerMinute: 30 })
     expect(limitsFrom(env({ GOOGLE_DISABLED: '1' })).disabled).toBe(true)
     expect(limitsFrom(env({ GOOGLE_DISABLED: '0' })).disabled).toBe(false)
     expect(limitsFrom(env({ GOOGLE_DAILY_BUDGET_USD: '-5', GOOGLE_IP_PER_MINUTE: 'lots' }))).toMatchObject({ perIpPerMinute: 120, dailyBudgetMills: 20_000 })
+  })
+  it('one network’s share of Bus Time calls is a quarter of the total unless it is set', () => {
+    const share = (vars: Record<string, string>) => limitsFrom(env(vars)).busIpPerMinute
+    expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '50' })).toBe(12)
+    expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '2' })).toBe(1)
+    expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '1' })).toBe(1) // can't be split
+    expect(share({ GOOGLE_BUS_IP_PER_MINUTE: '45' })).toBe(45)
+    // A share that would block every call, or be no share at all, is not accepted.
+    for (const bad of ['lots', '0.5', '0', '-5', '120', '500']) expect(share({ GOOGLE_BUS_IP_PER_MINUTE: bad }), bad).toBe(30)
+    expect(limitsFrom(env({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '0.5' })).busUpstreamPerMinute).toBe(120)
   })
   it('Retry-After for a daily limit runs to UTC midnight', () => {
     expect(secondsToUtcMidnight(new Date('2026-11-28T23:00:00Z'))).toBe(3600)
