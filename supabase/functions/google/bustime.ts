@@ -39,11 +39,15 @@ export function parseBusRequest(b: Record<string, unknown>): BusRequest | string
   return { line, stopId: stop, operator: operator as BusOperator, maxVisits }
 }
 
-/** Whether a reply holds the key: as it is, or as a URL would carry it. */
+/** Whether any text in a reply holds the key, as it is or URL-encoded in any way (all of it or
+ *  part, either case of escape). Letter case is ignored: refusing too much is the safe side. */
 export function quotesKey(body: unknown, key: string): boolean {
-  const sent = JSON.stringify(body)
-  return [key, encodeURIComponent(key), new URLSearchParams({ k: key }).toString().slice(2)]
-    .some((k) => sent.includes(JSON.stringify(k).slice(1, -1)))
+  const plain = (s: string) => s.replaceAll('+', ' ').toLowerCase()
+  const decoded = (s: string) => s.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+  const holds = (v: unknown): boolean => typeof v === 'string'
+    ? plain(v).includes(plain(key)) || plain(decoded(v)).includes(plain(key))
+    : !!v && typeof v === 'object' && Object.values(v).some(holds)
+  return holds(body)
 }
 
 /** The Bus Time URL for a request. The key is added last and never logged or returned. */

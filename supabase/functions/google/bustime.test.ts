@@ -88,7 +88,8 @@ describe('MTA Bus Time replies', () => {
   })
   it('finds the key in a reply however it is written', () => {
     const key = 'a"b+/= c'
-    for (const k of [key, encodeURIComponent(key), 'a%22b%2B%2F%3D+c']) expect(quotesKey({ a: [`x ${k} y`] }, key)).toBe(true)
+    for (const k of [key, encodeURIComponent(key), 'a%22b%2B%2F%3D+c', 'a%22b%2b%2f%3d+c', 'a"b+%2F= c']) expect(quotesKey({ a: [`x ${k} y`] }, key)).toBe(true)
+    expect(quotesKey({ a: 'x a%2541 y' }, 'a%41')).toBe(true)
     expect(quotesKey(busArrivalsM15, key)).toBe(false)
   })
   it('a stop with no buses is an empty list; a body that isn’t SIRI is null', () => {
