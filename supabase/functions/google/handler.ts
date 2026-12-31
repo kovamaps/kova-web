@@ -141,7 +141,9 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       return keep({ until: performance.now() + BUS_FAILURE_CACHE_MS, body: null })
     }
     try {
-      // The asking network's share first: once over it, it must not touch the total.
+      // The asking network's share first: once over it, it must not touch the total. A call the total
+      // then refuses has still used some share, which changes little: until the minute ends, and both
+      // counts with it, a new call would be refused anyway.
       if (!(await store!.takeIp(`bus:${ipHash}`, config.limits.busIpPerMinute))) return { overShare: ipHash }
       // Every caller together, so many networks can't use up the server's MTA key.
       if (!(await store!.takeIp('bus-upstream', config.limits.busUpstreamPerMinute))) return 'busy'

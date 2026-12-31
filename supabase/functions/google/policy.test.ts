@@ -61,6 +61,7 @@ describe('limits and origins', () => {
     const share = (vars: Record<string, string>) => limitsFrom(env(vars)).busIpPerMinute
     expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '50' })).toBe(12)
     expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '2' })).toBe(1)
+    expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '1' })).toBe(1) // can't be split
     expect(share({ GOOGLE_BUS_IP_PER_MINUTE: '45' })).toBe(45)
     // A share that would block every call, or be no share at all, is not accepted.
     for (const bad of ['lots', '0.5', '0', '-5', '120', '500']) expect(share({ GOOGLE_BUS_IP_PER_MINUTE: bad }), bad).toBe(30)

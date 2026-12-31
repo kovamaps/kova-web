@@ -775,8 +775,17 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
     store.takeIp = async (hash, limit) => { if (hash.startsWith('bus:') && held++ === 0) await gate; return takeIp(hash, limit) }
     const first = handle(ask(M15, '192.0.2.1'))
     await vi.waitFor(() => expect(held).toBe(1))
-    const rest = ['192.0.2.1', '192.0.2.2', '192.0.2.2'].map((ip) => handle(ask(M15, ip)))
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    let read = 0
+    const rest = ['192.0.2.1', '192.0.2.2', '192.0.2.2'].map((ip) => {
+      const req = ask(M15, ip)
+      const json = req.json.bind(req)
+      req.json = async () => { const body = await json(); read++; return body }
+      return handle(req)
+    })
+    // Nothing between reading its body and waiting on the shared call leaves the microtask queue,
+    // so once every body is read, one timer tick has them all waiting.
+    await vi.waitFor(() => expect(read).toBe(3))
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(held).toBe(1) // nobody else has been counted: they are waiting
     open()
     expect((await Promise.all([first, ...rest])).map((r) => r.status)).toEqual([429, 429, 200, 200])
