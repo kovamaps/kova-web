@@ -65,6 +65,8 @@ export interface Limits {
   ipDailyBudgetMills: number
   /** MTA Bus Time calls (cache misses) all callers together may cause per minute. */
   busUpstreamPerMinute: number
+  /** The same, for one caller IP: a share of the total, so one network can't use it all up. */
+  busIpPerMinute: number
 }
 
 function positive(v: string | undefined, fallback: number): number {
@@ -74,12 +76,15 @@ function positive(v: string | undefined, fallback: number): number {
 
 /** Limits from the environment. GOOGLE_DISABLED=1 (or true) is the kill switch. */
 export function limitsFrom(env: (name: string) => string | undefined): Limits {
+  const busUpstreamPerMinute = Math.floor(positive(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120))
   return {
     disabled: /^(1|true|yes|on)$/i.test(env('GOOGLE_DISABLED')?.trim() ?? ''),
     perIpPerMinute: Math.floor(positive(env('GOOGLE_IP_PER_MINUTE'), 120)),
     dailyBudgetMills: Math.round(positive(env('GOOGLE_DAILY_BUDGET_USD'), 20) * 1000),
     ipDailyBudgetMills: Math.round(positive(env('GOOGLE_IP_DAILY_BUDGET_USD'), 3) * 1000),
-    busUpstreamPerMinute: Math.floor(positive(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120)),
+    busUpstreamPerMinute,
+    // A quarter of whatever the total is, so lowering the total alone keeps the share fair.
+    busIpPerMinute: Math.floor(positive(env('GOOGLE_BUS_IP_PER_MINUTE'), Math.max(1, busUpstreamPerMinute / 4))),
   }
 }
 

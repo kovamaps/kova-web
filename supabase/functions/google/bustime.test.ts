@@ -52,6 +52,7 @@ describe('MTA Bus Time replies', () => {
     expect(status(['prevTrip'])).toEqual(['prevTrip'])
     expect(status('layover')).toBe('layover')
     expect(status('prevTrip,layover')).toBe('prevTrip,layover')
+    expect(status(['layover,prevTrip'])).toEqual(['layover,prevTrip'])
     for (const none of [undefined, null, [], 7]) expect(status(none)).toBeUndefined()
   })
   it('leaves out what a visit lacks or sends in another shape, and keeps the rest', () => {
@@ -90,6 +91,9 @@ describe('MTA Bus Time replies', () => {
     const key = 'a"b+/= c'
     for (const k of [key, encodeURIComponent(key), 'a%22b%2B%2F%3D+c', 'a%22b%2b%2f%3d+c', 'a"b+%2F= c']) expect(quotesKey({ a: [`x ${k} y`] }, key)).toBe(true)
     expect(quotesKey({ a: 'x a%2541 y' }, 'a%41')).toBe(true)
+    const twice = encodeURIComponent(encodeURIComponent(key))
+    for (const k of [twice, encodeURIComponent(twice)]) expect(quotesKey({ a: `x ${k} y` }, key)).toBe(true)
+    expect(quotesKey({ a: '100%25 %zz %2525' }, key)).toBe(false)
     for (const k of ['faké+/= x', 'fak%C3%A9%2B%2F%3D+x', 'faké%2b/= x']) expect(quotesKey({ a: k }, 'faké+/= x')).toBe(true)
     expect(quotesKey(busArrivalsM15, key)).toBe(false)
   })

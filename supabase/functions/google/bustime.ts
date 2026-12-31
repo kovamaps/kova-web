@@ -8,6 +8,8 @@ import { asObject, isLatLng } from './policy.ts'
 export const BUS_TIME_URL = 'https://bustime.mta.info/api/siri/stop-monitoring.json'
 /** How long one stop/line answer is shared between callers (Bus Time updates about every 30 s). */
 export const BUS_CACHE_MS = 30_000
+/** How long a failed call answers for its stop/line, so an outage isn't met with a call per request. */
+export const BUS_FAILURE_CACHE_MS = 10_000
 
 /** MTA's two bus operators, as Bus Time namespaces line ids. */
 const OPERATORS = ['MTA NYCT', 'MTABC'] as const
@@ -40,13 +42,19 @@ export function parseBusRequest(b: Record<string, unknown>): BusRequest | string
 }
 
 /** Whether any text in a reply holds the key, as it is or URL-encoded in any way (all of it or
- *  part, either case of escape). Letter case is ignored: refusing too much is the safe side. */
+ *  part, either case of escape, once or several times over). Letter case is ignored: refusing too much is the safe side. */
 export function quotesKey(body: unknown, key: string): boolean {
   // As UTF-8 bytes, one character each, which is what percent escapes stand for.
   const plain = (s: string) => Array.from(new TextEncoder().encode(s), (b) => String.fromCharCode(b)).join('').replaceAll('+', ' ').toLowerCase()
   const decoded = (s: string) => s.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+  const wanted = plain(key)
+  const inText = (s: string): boolean => {
+    if (s.includes(wanted)) return true
+    const next = decoded(s).replaceAll('+', ' ').toLowerCase()
+    return next !== s && inText(next) // each round is shorter, so this ends
+  }
   const holds = (v: unknown): boolean => typeof v === 'string'
-    ? plain(v).includes(plain(key)) || decoded(plain(v)).replaceAll('+', ' ').toLowerCase().includes(plain(key))
+    ? inText(plain(v))
     : !!v && typeof v === 'object' && Object.values(v).some(holds)
   return holds(body)
 }

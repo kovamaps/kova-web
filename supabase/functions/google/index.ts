@@ -19,6 +19,8 @@
 //     Google spend a UTC day; all callers together get GOOGLE_DAILY_BUDGET_USD a day. Spend is
 //     reserved at list price right before each billed call. Over any limit: 429. If the limits
 //     can't be checked, Google routes return 503 (fail closed).
+//   - Bus Time calls (free) have their own minute limits: GOOGLE_BUS_IP_PER_MINUTE for each caller
+//     IP, GOOGLE_BUS_UPSTREAM_PER_MINUTE for all callers together.
 //   - GOOGLE_DISABLED=1 turns every Google route off (503).
 //   - Billed calls answer 503 until GOOGLE_IP_HEADER is pinned (GOOGLE_IP_UNPINNED_OK=1 for local serve only).
 //   - Results are cached server-side only where Google's terms allow it (policy.ts).

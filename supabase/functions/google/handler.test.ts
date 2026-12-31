@@ -15,7 +15,7 @@ const PLACE_ID = 'ChIJOwg_06VPwokRYv534QaPC8g'
 const NEW_ID = 'ChIJnewIdAfterGoogleMovedIt'
 
 function config(over: Partial<Config['limits']> = {}): Config {
-  return { googleKey: 'g', anonKey: ANON, bundleId: 'b', origins: [ORIGIN], ipKey: 'test-secret', limits: { disabled: false, perIpPerMinute: 5, dailyBudgetMills: 1000, ipDailyBudgetMills: 1000, busUpstreamPerMinute: 100, ...over } }
+  return { googleKey: 'g', anonKey: ANON, bundleId: 'b', origins: [ORIGIN], ipKey: 'test-secret', limits: { disabled: false, perIpPerMinute: 5, dailyBudgetMills: 1000, ipDailyBudgetMills: 1000, busUpstreamPerMinute: 100, busIpPerMinute: 100, ...over } }
 }
 
 class MemoryStore implements Store {
@@ -617,7 +617,8 @@ describe('lists, shelves and photos', () => {
 describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
   const KEY = 'mta-secret'
   const M15 = { line: 'M15', stopId: 'MTA_401706', maxVisits: 4 }
-  const ask = (body: unknown = M15) => request('/mta/bus-arrivals', body)
+  const ask = (body: unknown = M15, ip = '203.0.113.7') => request('/mta/bus-arrivals', body, { 'x-real-ip': ip })
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {})
   const setup = (over: Partial<Config> = {}, reply: () => Response | Promise<Response> = () => Response.json(bustimeM15)) => {
     const urls: URL[] = []
     const store = new MemoryStore()
@@ -653,15 +654,49 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
     expect(urls).toHaveLength(4)
   })
 
-  it('counts the age of an answer from when Bus Time was asked, and doesn’t keep a failure', async () => {
+  it('counts the age of an answer from when Bus Time was asked, and keeps a failure for 10 s only', async () => {
+    quiet()
     let now = 1_800_000_000_000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     let down = true
     const { handle, urls } = setup({}, () => { now += 5000; return down ? new Response('', { status: 500 }) : Response.json(bustimeM15) })
     expect((await handle(ask())).status).toBe(502)
     down = false
+    now += 9_999
+    const again = await handle(ask())
+    expect([again.status, again.headers.get('Cache-Control'), await again.text()]).toEqual([502, 'no-store', '{"error":"bus times unavailable"}'])
+    expect(urls).toHaveLength(1)
+    now += 1
     expect((await handle(ask())).headers.get('Cache-Control')).toBe('private, max-age=25')
     expect(urls).toHaveLength(2)
+  })
+
+  it('keeps a failure per line, stop and maxVisits', async () => {
+    quiet()
+    const { handle, urls } = setup({}, () => new Response('', { status: 500 }))
+    const asks = [M15, { ...M15, stopId: '401708' }, { ...M15, line: 'M15+' }, { ...M15, maxVisits: 5 }]
+    for (const body of [...asks, ...asks]) expect((await handle(ask(body))).status).toBe(502)
+    expect(urls).toHaveLength(4)
+  })
+
+  it('logs the status and the kind of a failure, and nothing else', async () => {
+    const error = quiet()
+    const secret = `https://bustime.mta.info/?key=${KEY}`
+    const brokenBody = (e: Error) => new Response(new ReadableStream({ start: (c) => c.error(e) }))
+    const cases: [() => Response, string][] = [
+      [() => new Response(secret, { status: 403, statusText: KEY }), 'http, status 403'],
+      [() => { throw new TypeError(secret) }, 'network, status none'],
+      [() => { throw new DOMException(secret, 'TimeoutError') }, 'timeout, status none'],
+      [() => brokenBody(new DOMException(secret, 'TimeoutError')), 'timeout, status 200'],
+      [() => new Response(secret), 'unreadable, status 200'],
+      [() => Response.json({ error: secret }), 'not-siri, status 200'],
+      [() => Response.json({ Siri: { ServiceDelivery: { ResponseTimestamp: KEY } } }), 'quoted-key, status 200'],
+    ]
+    for (const [reply, line] of cases) {
+      error.mockClear()
+      await setup({}, reply).handle(ask())
+      expect(error.mock.calls).toEqual([[`google: Bus Time failed: ${line}`]])
+    }
   })
 
   it('never shows the MTA key in a reply or a log', async () => {
@@ -700,6 +735,29 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
       expect((await handle(ask(body))).status).toBe(status)
       expect(urls).toHaveLength(0)
     }
+  })
+
+  it('keeps one network to its share of Bus Time calls, so others still get theirs', async () => {
+    const { handle, urls, store } = setup({ limits: config({ perIpPerMinute: 100, busUpstreamPerMinute: 4, busIpPerMinute: 2 }).limits })
+    const statuses = async (ip: string, stops: string[]) => {
+      const out = []
+      for (const stopId of stops) out.push((await handle(ask({ ...M15, stopId }, ip))).status)
+      return out
+    }
+    // Shared answers cost nothing, before the limit or after it.
+    expect(await statuses('192.0.2.1', ['1', '1', '2', '3', '4', '1'])).toEqual([200, 200, 200, 429, 429, 200])
+    expect(store.ip.get('bus-upstream')).toBe(2)
+    expect(await statuses('192.0.2.2', ['1', '3', '4'])).toEqual([200, 200, 200])
+    expect(urls).toHaveLength(4)
+  })
+
+  it('refuses when a network’s share can’t be checked', async () => {
+    quiet()
+    const { handle, urls, store } = setup()
+    const takeIp = store.takeIp.bind(store)
+    store.takeIp = async (hash, limit) => { if (hash.startsWith('bus:')) throw new Error('db down'); return takeIp(hash, limit) }
+    expect((await handle(ask())).status).toBe(503)
+    expect(urls).toHaveLength(0)
   })
 
   it('limits each caller and, for calls to Bus Time, all callers together', async () => {

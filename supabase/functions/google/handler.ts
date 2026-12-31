@@ -1,7 +1,7 @@
 // The Google proxy's request handling, with its database and network passed in so Vitest can
 // run it offline (handler.test.ts). index.ts wires it to Deno, Supabase and the real fetch.
 
-import { BUS_CACHE_MS, busTimeUrl, parseBusRequest, quotesKey, trimBusReply, type BusRequest } from './bustime.ts'
+import { BUS_CACHE_MS, BUS_FAILURE_CACHE_MS, busTimeUrl, parseBusRequest, quotesKey, trimBusReply, type BusRequest } from './bustime.ts'
 import {
   CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, LIST_FIELDS, SEARCH_ID_FIELDS, asObject, clientIp, isLatLng, isPlaceId,
   isHttpsUrl, isPlaceTypes, isQuery, isTimestamp, photoMediaUrl, searchCacheKey, secondsToUtcMidnight, hmacHex, type Limits, type Route, type Sku,
@@ -116,13 +116,29 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
     })
     return JSON.stringify(cameras)
   }
-  /** Bus Time answers by stop and line, shared for BUS_CACHE_MS. */
+  /** Bus Time answers by stop and line, shared for BUS_CACHE_MS; failures for BUS_FAILURE_CACHE_MS. */
   const busAnswers = new Map<string, BusAnswer>()
   /** Bus Time calls in progress, so callers that arrive together share one. */
   const busPending = new Map<string, Promise<BusOutcome>>()
-  type BusAnswer = { at: number; body: Record<string, unknown> } // `at`: when Bus Time was asked, on the clock that never goes back
-  type BusOutcome = BusAnswer | 'failed' | 'busy' | 'unavailable'
-  const fetchBus = async (r: BusRequest, key: string): Promise<BusOutcome> => {
+  type BusAnswer = { until: number; body: Record<string, unknown> | null } // `until`: on the clock that never goes back; no body: Bus Time failed
+  type BusOutcome = BusAnswer | 'busy' | 'unavailable'
+  /** The answer for a stop and line that may still be shared, if there is one. */
+  const freshBus = (cacheKey: string): BusAnswer | undefined => {
+    const known = busAnswers.get(cacheKey)
+    return known && performance.now() < known.until ? known : undefined
+  }
+  const fetchBus = async (r: BusRequest, key: string, cacheKey: string): Promise<BusOutcome> => {
+    const keep = (answer: BusAnswer): BusAnswer => {
+      if (busAnswers.size >= 5000) busAnswers.clear()
+      busAnswers.set(cacheKey, answer)
+      return answer
+    }
+    /** Only a fixed word and the status are logged: an error, URL or body could quote the key. */
+    const failed = (kind: 'http' | 'timeout' | 'network' | 'unreadable' | 'not-siri' | 'quoted-key', status?: number): BusAnswer => {
+      console.error(`google: Bus Time failed: ${kind}, status ${status ?? 'none'}`)
+      // Counted from now, not from when it was asked: a timeout alone takes 8 s.
+      return keep({ until: performance.now() + BUS_FAILURE_CACHE_MS, body: null })
+    }
     try {
       // Every caller together, so many networks can't use up the server's MTA key.
       if (!(await store!.takeIp('bus-upstream', config.limits.busUpstreamPerMinute))) return 'busy'
@@ -131,14 +147,19 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       return 'unavailable'
     }
     const at = performance.now()
-    // The URL carries the key: it is never logged, and neither is an error that could quote it.
+    let status: number | undefined
     try {
       const res = await fetchImpl(busTimeUrl(r, key), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) })
-      const body = res.ok ? trimBusReply(await res.json()) : null
+      status = res.status
+      if (!res.ok) return failed('http', status)
+      const body = trimBusReply(await res.json())
+      if (!body) return failed('not-siri', status)
       // Bus Time's error texts are passed on; one that quoted the key would not be.
-      return body && !quotesKey(body, key) ? { at, body } : 'failed'
-    } catch {
-      return 'failed'
+      if (quotesKey(body, key)) return failed('quoted-key', status)
+      return keep({ until: at + BUS_CACHE_MS, body })
+    } catch (e) {
+      const timedOut = e instanceof DOMException && e.name === 'TimeoutError'
+      return failed(timedOut ? 'timeout' : status === undefined ? 'network' : 'unreadable', status)
     }
   }
   const cors = (origin: string | null): HeadersInit => ({
@@ -295,23 +316,32 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
         if (typeof parsed === 'string') return json({ error: parsed }, 400, h)
         requirePin()
         const key = `${parsed.operator}|${parsed.line}|${parsed.stopId}|${parsed.maxVisits}`
-        let known = busAnswers.get(key)
-        if (!known || performance.now() - known.at >= BUS_CACHE_MS) {
+        if (!freshBus(key) && !busPending.has(key)) {
+          // This caller would cause a call to Bus Time, so it counts against its network's share,
+          // before the total, which a network over its share must not touch.
+          try {
+            if (!(await store!.takeIp(`bus:${ipHash}`, config.limits.busIpPerMinute))) return json({ error: 'Too many requests. Try again in a minute.' }, 429, h, 0, { 'Retry-After': '60' })
+          } catch (e) {
+            console.error('google: bus network limit failed', (e as Error).message)
+            return unavailable()
+          }
+        }
+        // Looked up again: another caller may have asked meanwhile.
+        let known = freshBus(key)
+        if (!known) {
           let pending = busPending.get(key)
           if (!pending) {
-            pending = fetchBus(parsed, busKey).finally(() => busPending.delete(key))
+            pending = fetchBus(parsed, busKey, key).finally(() => busPending.delete(key))
             busPending.set(key, pending)
           }
           const answer = await pending
           if (answer === 'unavailable') return unavailable()
           if (answer === 'busy') return noBuses(503, 60)
-          if (answer === 'failed') return noBuses(502, 30)
           known = answer
-          if (busAnswers.size >= 5000) busAnswers.clear()
-          busAnswers.set(key, known)
         }
+        if (!known.body) return noBuses(502, 30)
         // Only for what is left of the 30 s, so the caller's own cache can't add another 30.
-        return json(known.body, 200, h, Math.max(0, Math.floor((known.at + BUS_CACHE_MS - performance.now()) / 1000)))
+        return json(known.body, 200, h, Math.max(0, Math.floor((known.until - performance.now()) / 1000)))
       }
 
       if (route === 'search') {

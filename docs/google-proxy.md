@@ -72,7 +72,7 @@ out; it is never `null`. Values are passed on as sent.
 | `Bearing` | Degrees **anticlockwise from east**, Bus Time's convention. Not a compass heading: that is `(90 - Bearing + 360) % 360`. |
 | `Monitored` | `false`: the bus isn't being tracked. |
 | `DirectionRef` | `"0"` or `"1"`. |
-| `ProgressStatus` | A list in SIRI v2, a string in v1; read both. `prevTrip`: still finishing the trip before, often on another street. `layover`: waiting to start. Missing for a bus on its way. |
+| `ProgressStatus` | A list in SIRI v2, a string in v1; read both. `prevTrip`: still finishing the trip before, often on another street. `layover`: waiting to start. One text can hold several, joined by commas: `["layover,prevTrip"]` is one entry with both, in either order. Split each entry on `,` instead of comparing it whole. Missing for a bus on its way. |
 | `PublishedLineName`, `DestinationName` | A list in v2, a string in v1. |
 | `NumberOfStopsAway` | Stops left before this one. `Extensions.Distances.StopsFromCall` repeats it for app builds that read only that. |
 | `AimedArrivalTime` | The timetable's time. Bus Time sometimes gives it the wrong day, as above; prefer `ExpectedArrivalTime`. |
@@ -93,6 +93,9 @@ when Bus Time was asked. `Cache-Control: private, max-age` is what is left of th
 caller's own HTTP cache doesn't add to them. An app that keeps an answer itself adds that time on
 top, so judge a bus by `RecordedAtTime`. Bus Time asks not to be polled more often than that.
 
+A failed call to Bus Time is shared too, for 10 s: the same line, stop and `maxVisits` answers 502 at
+once, without asking again. The 502 itself is `no-store`.
+
 ### Errors
 
 The app keeps its scheduled times on any of these.
@@ -101,11 +104,12 @@ The app keeps its scheduled times on any of these.
 |---|---|
 | 400 | The request is malformed. |
 | 401, 403 | Wrong `apikey`, or a browser origin that isn't allowed. |
-| 429 | Over `GOOGLE_IP_PER_MINUTE` for this network. |
+| 429 | This network is over `GOOGLE_IP_PER_MINUTE`, or over `GOOGLE_BUS_IP_PER_MINUTE` for answers that aren't shared ones. |
 | 502 | Bus Time is down, refused the key, or didn't answer with SIRI. |
 | 503 | No `MTA_BUS_TIME_API_KEY` on the server, limits can't be checked, `GOOGLE_IP_HEADER` isn't pinned, or all callers together are over `GOOGLE_BUS_UPSTREAM_PER_MINUTE`. |
 
 `GOOGLE_DISABLED` and a missing `GOOGLE_API_KEY` don't stop this route, and it spends no Google budget.
 
 The MTA key goes only into the request to Bus Time. It is never logged, and a reply that contained
-it would be refused with a 502.
+it would be refused with a 502. When Bus Time fails, the log gets its status code and one word for
+the kind of failure (`http`, `timeout`, `network`, `unreadable`, `not-siri` or `quoted-key`), nothing else.
