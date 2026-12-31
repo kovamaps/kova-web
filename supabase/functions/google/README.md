@@ -8,7 +8,7 @@ Android clients build against (agreed with the iOS `sec/hardening` and Android
 A change to a route's body, field allowlist, status codes or headers is a contract change: update
 this file, `requests.ts` and its tests together, and tell the app teams before it ships.
 
-**Contract version: 2026-12-05.**
+**Contract version: 2026-12-31** (2026-12-05 plus live bus positions).
 
 Base URL: `{SUPABASE_URL}/functions/v1/google`
 
@@ -247,38 +247,20 @@ This is the Places Photos media call for every client.
 
 ### `POST /mta/bus-arrivals` (MTA Bus Time, not Google)
 
-Live bus arrivals at one stop for one route, so the apps need no MTA key (the server holds
-`MTA_BUS_TIME_API_KEY`). No Google call and no spend budget, but the per-network and per-user
-minute limits apply, and answers are shared between callers for 30 s.
+The next buses at one stop of one line, and where each one is. The request, reply and errors are in
+[`docs/google-proxy.md`](../../../docs/google-proxy.md).
 
-```json
-{ "line": "M15+", "stopId": "308209", "operator?": "MTA NYCT|MTABC", "maxVisits?": 1-10 }
-```
+Its limits, apart from the usual minute limits (it spends no Google budget):
 
-- `line`: a bus route as Bus Time names it (`M15`, `M15+`, `Bx12+`, `Q44+`, `SIM1C`).
-- `stopId`: the Bus Time stop code, digits only (`MTA_308209` is accepted too).
-- `operator`: `MTA NYCT` (default; the proxy sends `LineRef` = `MTA NYCT_M15+`) or `MTABC` for
-  MTA Bus Company routes. `maxVisits` defaults to 4. Unknown fields are a 400.
-- Reply **200**, cacheable 30 s: Bus Time's SIRI stop-monitoring JSON cut down to the arrival
-  times, in the same nesting, so an existing SIRI parser keeps working:
+| Limit | Default | Counts | Over it |
+|---|---|---|---|
+| `GOOGLE_BUS_IP_PER_MINUTE` | a quarter of the total below (30) | one network's calls to Bus Time | **429**, 60 s |
+| `GOOGLE_BUS_UPSTREAM_PER_MINUTE` | 120 | all networks' calls to Bus Time | **503**, 60 s |
+| `GOOGLE_BUS_IP_DAILY` | 2,000 | one network's requests, shared answers included | **429** `limit: "bus"`, until UTC midnight |
+| `GOOGLE_BUS_UPSTREAM_DAILY` | 20,000 | all networks' calls to Bus Time | **503**, until UTC midnight |
 
-```json
-{ "Siri": { "ServiceDelivery": { "StopMonitoringDelivery": [ { "MonitoredStopVisit": [
-  { "MonitoredVehicleJourney": { "MonitoredCall": {
-      "ExpectedArrivalTime?": "2026-12-06T10:00:00.000-05:00",
-      "AimedArrivalTime?": "2026-12-06T09:59:00.000-05:00",
-      "Extensions?": { "Distances": { "StopsFromCall": 2 } } } } } ] } ] } } }
-```
-
-  Visits with neither time are dropped; a stop with no buses due is an empty list.
-- **502** when Bus Time is down or answers with something that isn't SIRI; **503** when the server
-  has no MTA key, or when the caller limits can't be checked (also before `GOOGLE_IP_HEADER` is
-  pinned in production). Either way the app keeps its scheduled times, as it does today without a key.
-- Bus Time doesn't depend on Google: `GOOGLE_DISABLED` and a missing `GOOGLE_API_KEY` don't stop it.
-- Each network also has a daily allowance of Bus Time requests (`GOOGLE_BUS_IP_DAILY`, 2,000;
-  cached answers count). Over it: **429** `limit: "bus"` with `Retry-After` until UTC midnight.
-- All networks together have a daily allowance of calls upstream to MTA (`GOOGLE_BUS_UPSTREAM_DAILY`,
-  20,000; only cache misses count). Over it: **503** with `Retry-After` until UTC midnight.
+The two minute limits are counted with `google_take_ip`, because `google_take_minute` accepts only
+`ip`, `ipu`, `ipv` and `user` keys. So this route needs `google_take_ip` to stay in the database.
 
 ## Limits (summary)
 
@@ -317,6 +299,6 @@ anonymous callers spend from separate buckets, so neither can use up the other's
 ## Shipping order
 
 The function must be deployed (with its migration) **before** any client that uses these routes or
-headers: the version deployed today doesn't allow the `x-kova-install` / `x-kova-platform` headers
-in CORS, so a web build sent first would break every Google call. Apps that drop their Google keys
+headers (version 11, live since 2026-12-19, has all of them; versions before it don't allow the
+`x-kova-install` / `x-kova-platform` headers in CORS, so a web build sent first would break every Google call). Apps that drop their Google keys
 must also wait for it. See `docs/google-cost.md` → Rollout.

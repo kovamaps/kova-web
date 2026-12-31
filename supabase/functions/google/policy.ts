@@ -108,6 +108,11 @@ export interface Limits {
   /** MTA Bus Time calls the proxy makes upstream (cache misses), all networks together, per UTC day
    *  (GOOGLE_BUS_UPSTREAM_DAILY): many networks together can't spend the server key's MTA quota. */
   busUpstreamDaily: number
+  /** The same calls (cache misses), all networks together, per minute (GOOGLE_BUS_UPSTREAM_PER_MINUTE). */
+  busUpstreamPerMinute: number
+  /** The same, for one network (GOOGLE_BUS_IP_PER_MINUTE): a share of the total, so one network
+   *  can't use it all up. */
+  busIpPerMinute: number
   /** One signed-in user, requests per minute. */
   perUserPerMinute: number
   /** All callers together, per UTC day, in mills. */
@@ -135,6 +140,11 @@ function positive(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
+/** A whole number of at least 1, or the fallback. */
+function wholeLimit(v: string | undefined, fallback: number): number {
+  return Math.floor(positive(v, fallback)) || fallback
+}
+
 function share(v: string | undefined, fallback: number): number {
   const n = Number(v)
   return v !== undefined && v.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 0.9 ? n : fallback
@@ -143,6 +153,11 @@ function share(v: string | undefined, fallback: number): number {
 /** Limits from the environment. GOOGLE_DISABLED=1 (or true) is the kill switch. */
 export function limitsFrom(env: (name: string) => string | undefined): Limits {
   const usd = (name: string, fallback: number) => Math.round(positive(env(name), fallback) * 1000)
+  const busUpstreamPerMinute = wholeLimit(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120)
+  // A quarter of whatever the total is, so lowering the total alone keeps the share fair. A share
+  // as large as the total would let one network use it all up, so that is not accepted.
+  const quarter = Math.max(1, Math.floor(busUpstreamPerMinute / 4))
+  const busShare = wholeLimit(env('GOOGLE_BUS_IP_PER_MINUTE'), quarter)
   return {
     disabled: /^(1|true|yes|on)$/i.test(env('GOOGLE_DISABLED')?.trim() ?? ''),
     perIpPerMinute: Math.floor(positive(env('GOOGLE_IP_PER_MINUTE'), 120)),
@@ -151,6 +166,8 @@ export function limitsFrom(env: (name: string) => string | undefined): Limits {
     ipLookupsPerMinute: Math.floor(positive(env('GOOGLE_IP_LOOKUPS_PER_MINUTE'), 60)),
     busIpDaily: Math.floor(positive(env('GOOGLE_BUS_IP_DAILY'), 2000)),
     busUpstreamDaily: Math.floor(positive(env('GOOGLE_BUS_UPSTREAM_DAILY'), 20_000)),
+    busUpstreamPerMinute,
+    busIpPerMinute: busShare < busUpstreamPerMinute ? busShare : quarter,
     dailyBudgetMills: usd('GOOGLE_DAILY_BUDGET_USD', 20),
     ipDailyBudgetMills: usd('GOOGLE_IP_DAILY_BUDGET_USD', 3),
     signedInIpDailyBudgetMills: usd('GOOGLE_SIGNED_IN_IP_DAILY_BUDGET_USD', 15),

@@ -8,6 +8,7 @@
 //   POST /google/transit         { origin, destination, departureTime?, arrivalTime? } → Routes API transit routes
 //   iOS and Android: POST /places/autocomplete, /places/textsearch, /places/nearbysearch,
 //   /places/details, /routes and /gemini (signed-in only). The contract is README.md (next to this file).
+//   POST /google/mta/bus-arrivals { line, stopId, operator?, maxVisits? }        → MTA Bus Time: next buses at a stop and where they are (docs/google-proxy.md)
 //   POST /google/photo-ticket (signed in)  → { ticket, day }: lets the web's <img> photo requests
 //   (…/places/photo?…&t=ticket) spend from the user's budget instead of the anonymous share.
 //
@@ -24,6 +25,8 @@
 //     signed-in: global, per user, signed-in users per IP; anonymous: global, anonymous share, per
 //     IP, per install, expensive calls per IP (README.md). Per-minute caps per IP and per user. Over any limit: 429. If the
 //     limits can't be checked, Google routes return 503 (fail closed).
+//   - Bus Time calls (free) have their own limits: GOOGLE_BUS_IP_PER_MINUTE and GOOGLE_BUS_IP_DAILY
+//     for each network, GOOGLE_BUS_UPSTREAM_PER_MINUTE and GOOGLE_BUS_UPSTREAM_DAILY for all together.
 //   - GOOGLE_DISABLED=1 turns every Google route off (503).
 //   - Billed calls answer 503 until GOOGLE_IP_HEADER is pinned (GOOGLE_IP_UNPINNED_OK=1 for local serve only).
 //   - Results are cached server-side only where Google's terms allow it (policy.ts).
@@ -49,6 +52,9 @@ function postgresStore(): Store | null {
   }
   return {
     takeMinute: async (key, limit) => (await rpc('google_take_minute', { p_key: key, p_limit: limit })) === true,
+    // google_take_minute accepts only its own four kinds of key; google_take_ip, the function the
+    // previous version counted with, takes any. Its rows ('ip:bus…') are used by nothing else.
+    takeBusMinute: async (key, limit) => (await rpc('google_take_ip', { p_ip_hash: key, p_limit: limit })) === true,
     async reserve(buckets, mills, alertBudget) {
       // '<ok|half|overN>:<YYYYMMDD>'
       const reply = String(await rpc('google_reserve', {
@@ -109,7 +115,7 @@ Deno.serve(createHandler({
   config: {
     googleKey: env('GOOGLE_API_KEY') ?? '',
     geminiKey: env('GEMINI_API_KEY') ?? '',
-    busTimeKey: env('MTA_BUS_TIME_API_KEY') ?? '',
+    busTimeKey: env('MTA_BUS_TIME_API_KEY')?.trim() || undefined,
     gemini: geminiFrom(env),
     // The project's public keys: the anon JWT and/or the publishable key, plus any listed in
     // KOVA_PUBLIC_KEYS (comma-separated), e.g. the key a shipped app version still sends.

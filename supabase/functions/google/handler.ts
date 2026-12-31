@@ -1,7 +1,7 @@
 // The Google proxy's request handling, with its database and network passed in so Vitest can
 // run it offline (handler.test.ts). index.ts wires it to Deno, Supabase and the real fetch.
 
-import { BUS_CACHE_MS, busTimeUrl, parseBusRequest, trimBusReply, type BusRequest } from './bustime.ts'
+import { BUS_CACHE_MS, BUS_FAILURE_CACHE_MS, busTimeUrl, parseBusRequest, quotesKey, trimBusReply, type BusRequest } from './bustime.ts'
 import {
   CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, EXPENSIVE_SKUS, LIST_FIELDS, SEARCH_ID_FIELDS, SIGNED_IN_ONLY_SKUS, asObject, clientIp,
   isInstallId, isLatLng, isPlaceId, isPlatform, isGooglePhotoUrl, isPlaceTypes, isQuery, isTimestamp, photoMediaUrl, safeEqual, searchCacheKey,
@@ -26,6 +26,9 @@ export interface Bucket { key: string; budget: number; kind: BucketKind }
 export interface Store {
   /** Counts one request for this key ('ip:…', 'ipu:…', 'ipv:…' or 'user:…') this minute; false when over `limit`. */
   takeMinute(key: string, limit: number): Promise<boolean>
+  /** Counts one call to Bus Time this minute, for 'bus:<network hash>' or 'bus-upstream' (all
+   *  networks together); false when over `limit`. */
+  takeBusMinute(key: string, limit: number): Promise<boolean>
   /** Reserves `mills` of today's spend in every bucket, or in none when any would be passed
    *  (`over` is that bucket's index). `alertBudget` is the global budget, for the 50% alert. */
   reserve(buckets: Bucket[], mills: number, alertBudget: number): Promise<Reservation>
@@ -212,16 +215,60 @@ export function createHandler({ config, store, fetch: fetchImpl, verifyUser }: D
     })
     return JSON.stringify(cameras)
   }
-  /** Bus Time answers by stop/line, shared for BUS_CACHE_MS; callers that arrive together share one fetch. */
-  const busAnswers = new Map<string, { at: number; body: Record<string, unknown> }>()
-  /** Upstream Bus Time calls in progress, by request: the reservation on the upstream allowance and
-   *  the call itself, shared by identical requests that arrive meanwhile (one reservation each). */
-  type BusOutcome = Record<string, unknown> | null | 'over' | 'unavailable'
+  /** Bus Time answers by stop and line, shared for BUS_CACHE_MS; failures for BUS_FAILURE_CACHE_MS. */
+  const busAnswers = new Map<string, BusAnswer>()
+  /** Bus Time calls in progress, so callers that arrive together share one. */
   const busPending = new Map<string, Promise<BusOutcome>>()
-  const fetchBus = async (r: BusRequest): Promise<Record<string, unknown> | null> => {
-    const res = await fetchImpl(busTimeUrl(r, config.busTimeKey!), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) }).catch(() => null)
-    if (!res || !res.ok) return null
-    return trimBusReply(await res.json().catch(() => null))
+  type BusAnswer = { until: number; body: Record<string, unknown> | null } // `until`: on the clock that never goes back; no body: Bus Time failed
+  /** `overShare`: the network that asked has used its share, which says nothing about other callers.
+   *  'busy': all networks together are over the minute's total; 'over': over the day's. */
+  type BusOutcome = BusAnswer | { overShare: string } | 'busy' | 'over' | 'unavailable'
+  /** The answer for a stop and line that may still be shared, if there is one. */
+  const freshBus = (cacheKey: string): BusAnswer | undefined => {
+    const known = busAnswers.get(cacheKey)
+    return known && performance.now() < known.until ? known : undefined
+  }
+  const fetchBus = async (r: BusRequest, key: string, cacheKey: string, ipHash: string): Promise<BusOutcome> => {
+    const keep = (answer: BusAnswer): BusAnswer => {
+      if (busAnswers.size >= 5000) busAnswers.clear()
+      busAnswers.set(cacheKey, answer)
+      return answer
+    }
+    /** Only a fixed word and the status are logged: an error, URL or body could quote the key. */
+    const failed = (kind: 'http' | 'timeout' | 'network' | 'unreadable' | 'not-siri' | 'quoted-key', status?: number): BusAnswer => {
+      console.error(`google: Bus Time failed: ${kind}, status ${status ?? 'none'}`)
+      // Counted from now, not from when it was asked: a timeout alone takes 8 s.
+      return keep({ until: performance.now() + BUS_FAILURE_CACHE_MS, body: null })
+    }
+    try {
+      // The asking network's share first: once over it, it must not touch the totals. A call a total
+      // then refuses has still used some share, which changes little: until the minute ends, and both
+      // counts with it, a new call would be refused anyway.
+      if (!(await store!.takeBusMinute(`bus:${ipHash}`, config.limits.busIpPerMinute))) return { overShare: ipHash }
+      // Every caller together, so many networks can't use up the server's MTA key: this minute, and
+      // then today (last, so a call the minute refuses uses none of the day's allowance).
+      if (!(await store!.takeBusMinute('bus-upstream', config.limits.busUpstreamPerMinute))) return 'busy'
+      const upstream = await store!.reserve([{ key: 'busup', budget: config.limits.busUpstreamDaily, kind: 'bus' }], 1, config.limits.dailyBudgetMills)
+      if (upstream.verdict === 'over') return 'over'
+    } catch (e) {
+      console.error('google: bus limits failed', (e as Error).message)
+      return 'unavailable'
+    }
+    const at = performance.now()
+    let status: number | undefined
+    try {
+      const res = await fetchImpl(busTimeUrl(r, key), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) })
+      status = res.status
+      if (!res.ok) return failed('http', status)
+      const body = trimBusReply(await res.json())
+      if (!body) return failed('not-siri', status)
+      // Bus Time's error texts are passed on; one that quoted the key would not be.
+      if (quotesKey(body, key)) return failed('quoted-key', status)
+      return keep({ until: at + BUS_CACHE_MS, body })
+    } catch (e) {
+      const timedOut = e instanceof DOMException && e.name === 'TimeoutError'
+      return failed(timedOut ? 'timeout' : status === undefined ? 'network' : 'unreadable', status)
+    }
   }
   const cors = (origin: string | null): Record<string, string> => ({
     'Access-Control-Allow-Origin': origin && config.origins.includes(origin) ? origin : config.origins[0],
@@ -528,7 +575,9 @@ export function createHandler({ config, store, fetch: fetchImpl, verifyUser }: D
 
     try {
       if (route === 'bus') {
-        if (!config.busTimeKey) return json({ error: 'bus times unavailable' }, 503, h, 0, { 'Retry-After': '3600' })
+        const busKey = config.busTimeKey
+        const noBuses = (status: number, retryAfter: number) => json({ error: 'bus times unavailable' }, status, h, 0, { 'Retry-After': String(retryAfter) })
+        if (!busKey) return noBuses(503, 3600)
         const parsed = parseBusRequest(b)
         if (typeof parsed === 'string') return json({ error: parsed }, 400, h)
         requirePin()
@@ -543,31 +592,26 @@ export function createHandler({ config, store, fetch: fetchImpl, verifyUser }: D
         }
         if (busDay.verdict === 'over') throw await overBudget([{ key: `bus:${ipHash}`, budget: config.limits.busIpDaily, kind: 'bus' }], 0, 1)
         const key = `${parsed.operator}|${parsed.line}|${parsed.stopId}|${parsed.maxVisits}`
-        const known = busAnswers.get(key)
-        if (known && Date.now() - known.at < BUS_CACHE_MS) return json(known.body, 200, h, 30)
-        let pending = busPending.get(key)
-        if (!pending) {
-          // A call upstream (not a cached or shared answer): counted on the global allowance. The
-          // promise is published before anything is awaited, so identical requests share it.
-          pending = (async (): Promise<BusOutcome> => {
-            try {
-              const upstream = await store!.reserve([{ key: 'busup', budget: config.limits.busUpstreamDaily, kind: 'bus' }], 1, config.limits.dailyBudgetMills)
-              if (upstream.verdict === 'over') return 'over'
-            } catch (e) {
-              console.error('google: bus upstream allowance check failed', (e as Error).message)
-              return 'unavailable'
-            }
-            return fetchBus(parsed)
-          })().finally(() => busPending.delete(key))
-          busPending.set(key, pending)
+        let known = freshBus(key)
+        while (!known) {
+          let pending = busPending.get(key)
+          if (!pending) {
+            // Published before anything is awaited, so identical requests share it.
+            pending = fetchBus(parsed, busKey, key, ipHash).finally(() => busPending.delete(key))
+            busPending.set(key, pending)
+          }
+          const answer = await pending
+          if (answer === 'unavailable') return unavailable()
+          if (answer === 'busy') return noBuses(503, 60)
+          if (answer === 'over') return noBuses(503, secondsToUtcMidnight())
+          if ('overShare' in answer) {
+            if (answer.overShare === ipHash) return json({ error: 'Too many requests. Try again in a minute.' }, 429, h, 0, { 'Retry-After': '60' })
+            known = freshBus(key) // another network was refused, not this one: ask on this one's share
+          } else known = answer
         }
-        const answer = await pending
-        if (answer === 'unavailable') return unavailable()
-        if (answer === 'over') return json({ error: 'bus times unavailable' }, 503, h, 0, { 'Retry-After': String(secondsToUtcMidnight()) })
-        if (!answer) return json({ error: 'bus times unavailable' }, 502, h, 0, { 'Retry-After': '30' })
-        if (busAnswers.size >= 5000) busAnswers.clear()
-        busAnswers.set(key, { at: Date.now(), body: answer })
-        return json(answer, 200, h, 30)
+        if (!known.body) return noBuses(502, 30)
+        // Only for what is left of the 30 s, so the caller's own cache can't add another 30.
+        return json(known.body, 200, h, Math.max(0, Math.floor((known.until - performance.now()) / 1000)))
       }
 
       if (route === 'ticket') {
