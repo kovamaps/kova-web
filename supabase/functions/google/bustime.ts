@@ -42,10 +42,11 @@ export function parseBusRequest(b: Record<string, unknown>): BusRequest | string
 /** Whether any text in a reply holds the key, as it is or URL-encoded in any way (all of it or
  *  part, either case of escape). Letter case is ignored: refusing too much is the safe side. */
 export function quotesKey(body: unknown, key: string): boolean {
-  const plain = (s: string) => s.replaceAll('+', ' ').toLowerCase()
+  // As UTF-8 bytes, one character each, which is what percent escapes stand for.
+  const plain = (s: string) => Array.from(new TextEncoder().encode(s), (b) => String.fromCharCode(b)).join('').replaceAll('+', ' ').toLowerCase()
   const decoded = (s: string) => s.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
   const holds = (v: unknown): boolean => typeof v === 'string'
-    ? plain(v).includes(plain(key)) || plain(decoded(v)).includes(plain(key))
+    ? plain(v).includes(plain(key)) || decoded(plain(v)).replaceAll('+', ' ').toLowerCase().includes(plain(key))
     : !!v && typeof v === 'object' && Object.values(v).some(holds)
   return holds(body)
 }
