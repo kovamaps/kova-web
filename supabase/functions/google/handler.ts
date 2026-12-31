@@ -1,6 +1,7 @@
 // The Google proxy's request handling, with its database and network passed in so Vitest can
 // run it offline (handler.test.ts). index.ts wires it to Deno, Supabase and the real fetch.
 
+import { BUS_CACHE_MS, busTimeUrl, parseBusRequest, trimBusReply, type BusRequest } from './bustime.ts'
 import {
   CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, LIST_FIELDS, SEARCH_ID_FIELDS, asObject, clientIp, isLatLng, isPlaceId,
   isHttpsUrl, isPlaceTypes, isQuery, isTimestamp, photoMediaUrl, searchCacheKey, secondsToUtcMidnight, hmacHex, type Limits, type Route, type Sku,
@@ -32,6 +33,8 @@ export interface Config {
   googleKey: string
   anonKey: string
   bundleId: string
+  /** MTA Bus Time key (MTA_BUS_TIME_API_KEY); /mta/bus-arrivals answers 503 without it. */
+  busTimeKey?: string
   origins: string[]
   limits: Limits
   /** The one header that carries the caller's IP, when pinned (GOOGLE_IP_HEADER). */
@@ -63,6 +66,8 @@ const ROUTES: Record<string, Route> = {
   'POST /places/list': 'list',
   'POST /places/nearby': 'nearby',
   'POST /transit': 'transit',
+  // The apps' live buses: MTA Bus Time, not Google. No spend budget, same minute limit.
+  'POST /mta/bus-arrivals': 'bus',
 }
 
 // Google content may only be kept on the user's own device, so every cacheable reply is
@@ -110,6 +115,28 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       return [{ id, name: typeof c.name === 'string' ? c.name : undefined, latitude, longitude, isOnline: 'true', imageUrl: c.imageUrl }]
     })
     return JSON.stringify(cameras)
+  }
+  /** Bus Time answers by stop and line, shared for BUS_CACHE_MS. */
+  const busAnswers = new Map<string, BusAnswer>()
+  /** Bus Time calls in progress, so callers that arrive together share one. */
+  const busPending = new Map<string, Promise<BusOutcome>>()
+  type BusAnswer = { at: number; body: Record<string, unknown> } // `at`: when Bus Time was asked
+  type BusOutcome = BusAnswer | 'failed' | 'busy' | 'unavailable'
+  const fetchBus = async (r: BusRequest, key: string): Promise<BusOutcome> => {
+    try {
+      // Every caller together, so many networks can't use up the server's MTA key.
+      if (!(await store!.takeIp('bus-upstream', config.limits.busUpstreamPerMinute))) return 'busy'
+    } catch (e) {
+      console.error('google: bus upstream limit failed', (e as Error).message)
+      return 'unavailable'
+    }
+    const at = Date.now()
+    // The URL carries the key: it is never logged, and neither is an error that could quote it.
+    const res = await fetchImpl(busTimeUrl(r, key), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) }).catch(() => null)
+    if (!res || !res.ok) return 'failed'
+    const body = trimBusReply(await res.json().catch(() => null))
+    // Bus Time's error texts are passed on; one that quoted the key would not be.
+    return body && !JSON.stringify(body).includes(key) ? { at, body } : 'failed'
   }
   const cors = (origin: string | null): HeadersInit => ({
     'Access-Control-Allow-Origin': origin && config.origins.includes(origin) ? origin : config.origins[0],
@@ -212,8 +239,11 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
     }
 
     if (route) {
-      if (config.limits.disabled) return json({ error: 'Google features are paused' }, 503, h, 0, { 'Retry-After': '3600' })
-      if (!config.googleKey) return json({ error: 'GOOGLE_API_KEY not configured' }, 500, h)
+      // Bus Time is not Google: Google's kill switch and key don't apply to it.
+      if (route !== 'bus') {
+        if (config.limits.disabled) return json({ error: 'Google features are paused' }, 503, h, 0, { 'Retry-After': '3600' })
+        if (!config.googleKey) return json({ error: 'GOOGLE_API_KEY not configured' }, 500, h)
+      }
       if (!store || !config.ipKey) {
         console.error('google limits unavailable: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing')
         return unavailable()
@@ -254,6 +284,33 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
     const b = body ?? {}
 
     try {
+      if (route === 'bus') {
+        const busKey = config.busTimeKey
+        const noBuses = (status: number, retryAfter: number) => json({ error: 'bus times unavailable' }, status, h, 0, { 'Retry-After': String(retryAfter) })
+        if (!busKey) return noBuses(503, 3600)
+        const parsed = parseBusRequest(b)
+        if (typeof parsed === 'string') return json({ error: parsed }, 400, h)
+        requirePin()
+        const key = `${parsed.operator}|${parsed.line}|${parsed.stopId}|${parsed.maxVisits}`
+        let known = busAnswers.get(key)
+        if (!known || Date.now() - known.at >= BUS_CACHE_MS) {
+          let pending = busPending.get(key)
+          if (!pending) {
+            pending = fetchBus(parsed, busKey).finally(() => busPending.delete(key))
+            busPending.set(key, pending)
+          }
+          const answer = await pending
+          if (answer === 'unavailable') return unavailable()
+          if (answer === 'busy') return noBuses(503, 60)
+          if (answer === 'failed') return noBuses(502, 30)
+          known = answer
+          if (busAnswers.size >= 5000) busAnswers.clear()
+          busAnswers.set(key, known)
+        }
+        // Only for what is left of the 30 s, so the caller's own cache can't add another 30.
+        return json(known.body, 200, h, Math.max(0, Math.floor((known.at + BUS_CACHE_MS - Date.now()) / 1000)))
+      }
+
       if (route === 'search') {
         const { query, near } = b
         if (!isQuery(query)) return json({ error: 'query required' }, 400, h)

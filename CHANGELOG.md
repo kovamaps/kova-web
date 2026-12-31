@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Live buses for the iPhone app through Kova's proxy** (#76): `POST /mta/bus-arrivals` on the `google` function returns the next buses at a stop and now also where each one is: its position, bearing, vehicle, direction, progress and report time, under Bus Time's own names. Before, only the times were left in. Stops away is there again (Bus Time had moved it), and Select Bus lines work as `M15-SBS`. Not deployed yet. The contract and a recorded M15 reply are in `docs/google-proxy.md`.
 - **Fixes from the review of the map stack** (#74):
   - **Transit comes back by itself:** if the list of cities can't be fetched, it is asked for again after half a minute, however much the map is moved meanwhile. Moving it used to cancel that until Transit was switched off and on.
   - **No gaps in transit:** a city whose lines haven't loaded keeps the map's own rails and stations, and one with no ferries of its own keeps the map's ferries.

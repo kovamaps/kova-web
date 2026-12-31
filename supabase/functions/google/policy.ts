@@ -23,7 +23,7 @@ export function hasEnterpriseFields(mask: string): boolean {
   return mask.split(',').some((f) => ENTERPRISE_OR_ATMOSPHERE.some((e) => f === e || f === `places.${e}` || f.startsWith(`${e}.`) || f.startsWith(`places.${e}.`)))
 }
 
-export type Route = 'search' | 'list' | 'nearby' | 'photo' | 'transit'
+export type Route = 'search' | 'list' | 'nearby' | 'photo' | 'transit' | 'bus'
 
 const DAY = 86_400
 /**
@@ -39,6 +39,7 @@ export const CACHE_TTL_SECONDS: Record<Route, number> = {
   nearby: 0,
   photo: 0,
   transit: 0,
+  bus: 0, // not Google; shared in memory for 30 s (bustime.ts)
 }
 
 /**
@@ -62,6 +63,8 @@ export interface Limits {
   dailyBudgetMills: number
   /** One caller IP, per UTC day, in mills: so one script can't spend the whole day's budget. */
   ipDailyBudgetMills: number
+  /** MTA Bus Time calls (cache misses) all callers together may cause per minute. */
+  busUpstreamPerMinute: number
 }
 
 function positive(v: string | undefined, fallback: number): number {
@@ -76,6 +79,7 @@ export function limitsFrom(env: (name: string) => string | undefined): Limits {
     perIpPerMinute: Math.floor(positive(env('GOOGLE_IP_PER_MINUTE'), 120)),
     dailyBudgetMills: Math.round(positive(env('GOOGLE_DAILY_BUDGET_USD'), 20) * 1000),
     ipDailyBudgetMills: Math.round(positive(env('GOOGLE_IP_DAILY_BUDGET_USD'), 3) * 1000),
+    busUpstreamPerMinute: Math.floor(positive(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120)),
   }
 }
 

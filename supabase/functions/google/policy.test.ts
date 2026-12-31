@@ -48,11 +48,11 @@ describe('cache rules follow Google’s terms', () => {
 describe('limits and origins', () => {
   const env = (vars: Record<string, string>) => (n: string) => vars[n]
   it('defaults', () => {
-    expect(limitsFrom(env({}))).toEqual({ disabled: false, perIpPerMinute: 120, dailyBudgetMills: 20_000, ipDailyBudgetMills: 3_000 })
+    expect(limitsFrom(env({}))).toEqual({ disabled: false, perIpPerMinute: 120, dailyBudgetMills: 20_000, ipDailyBudgetMills: 3_000, busUpstreamPerMinute: 120 })
   })
   it('kill switch and overrides', () => {
     expect(limitsFrom(env({ GOOGLE_DISABLED: 'true', GOOGLE_IP_PER_MINUTE: '30', GOOGLE_DAILY_BUDGET_USD: '7.5', GOOGLE_IP_DAILY_BUDGET_USD: '0.25' })))
-      .toEqual({ disabled: true, perIpPerMinute: 30, dailyBudgetMills: 7_500, ipDailyBudgetMills: 250 })
+      .toEqual({ disabled: true, perIpPerMinute: 30, dailyBudgetMills: 7_500, ipDailyBudgetMills: 250, busUpstreamPerMinute: 120 })
     expect(limitsFrom(env({ GOOGLE_DISABLED: '1' })).disabled).toBe(true)
     expect(limitsFrom(env({ GOOGLE_DISABLED: '0' })).disabled).toBe(false)
     expect(limitsFrom(env({ GOOGLE_DAILY_BUDGET_USD: '-5', GOOGLE_IP_PER_MINUTE: 'lots' }))).toMatchObject({ perIpPerMinute: 120, dailyBudgetMills: 20_000 })

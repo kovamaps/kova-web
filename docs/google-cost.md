@@ -32,6 +32,8 @@ These are edge function secrets:
 | `GOOGLE_IP_PER_MINUTE` | 120 | Requests per caller IP per clock minute. Over it: **429**, `Retry-After: 60`. The window is fixed, so up to twice this can pass across a minute boundary. |
 | `GOOGLE_IP_HEADER` | unset | **Set this during rollout** (step 4) to the one header that carries the caller's IP and can't be forged. While it is unset, billed Google calls return **503**, because the fallback headers (`cf-connecting-ip`, then `x-real-ip`, then the **last** `x-forwarded-for` entry) might be forgeable. Unbilled replies, such as the 400s the rollout probe uses, still answer. |
 | `GOOGLE_IP_UNPINNED_OK` | unset | Local `supabase functions serve` only: `1` allows billed calls with no pinned header. Never set it in production. |
+| `MTA_BUS_TIME_API_KEY` | unset | MTA Bus Time key for `POST /mta/bus-arrivals` ([contract](google-proxy.md)). Free, not Google spend. Without it that route answers **503** and the apps keep scheduled bus times. |
+| `GOOGLE_BUS_UPSTREAM_PER_MINUTE` | 120 | Calls to Bus Time per minute, all callers together, so they can't use up the MTA key. Shared answers don't count. Over it: **503**, `Retry-After: 60`. |
 | `ALLOWED_ORIGINS` | `https://app.kovamaps.com` | Comma-separated. Production has no localhost. For local `supabase functions serve`, set it in that env file only. |
 
 **Spend is counted in dollars, not calls,** because a Details call costs more than three times as much as a photo. `COST_MILLS` in `policy.ts` lists the price of each billed call: list price per 1,000 calls, above the free tier.

@@ -6,6 +6,7 @@
 //   POST /google/places/list     { query, center, radius }                      → up to 20 places, Google-ranked
 //   POST /google/places/nearby   { latitude, longitude, radius, types: [...] }  → places for the guides shelves
 //   POST /google/transit         { origin, destination, departureTime?, arrivalTime? } → Routes API transit routes
+//   POST /google/mta/bus-arrivals { line, stopId, operator?, maxVisits? }        → MTA Bus Time: next buses at a stop and where they are (docs/google-proxy.md)
 //
 // Callers must send the project's publishable key in `apikey` (the same thing the Supabase client
 // sends), and browsers must come from an allowed origin. Deployed with --no-verify-jwt because the
@@ -77,6 +78,7 @@ function postgresStore(): Store | null {
 Deno.serve(createHandler({
   config: {
     googleKey: Deno.env.get('GOOGLE_API_KEY') ?? '',
+    busTimeKey: Deno.env.get('MTA_BUS_TIME_API_KEY')?.trim() || undefined,
     anonKey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
     bundleId: Deno.env.get('IOS_BUNDLE_ID') ?? 'com.danielguzman.waypoint',
     origins: allowedOrigins(Deno.env.get('ALLOWED_ORIGINS')),
