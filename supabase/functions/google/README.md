@@ -298,7 +298,6 @@ anonymous callers spend from separate buckets, so neither can use up the other's
 
 ## Shipping order
 
-The function must be deployed (with its migration) **before** any client that uses these routes or
-headers (version 11, live since 2026-12-19, has all of them; versions before it don't allow the
-`x-kova-install` / `x-kova-platform` headers in CORS, so a web build sent first would break every Google call). Apps that drop their Google keys
-must also wait for it. See `docs/google-cost.md` → Rollout.
+Version 11, live since 2026-12-19, has every route and header here except the live bus positions,
+which need only the function deployed: **no migration**. See `docs/google-cost.md` → Releasing live
+bus positions. An app that reads bus positions through the proxy must wait for that deploy.

@@ -22,16 +22,28 @@ how to roll changes out.
 
 ## Limits
 
-These are edge function secrets. The function also has separate limits for signed-in users, installs,
-anonymous callers and Gemini, which this table doesn't list: see
-[its README](../supabase/functions/google/README.md#limits-summary).
+These are edge function secrets:
 
 | Secret | Default | Effect |
 |---|---|---|
 | `GOOGLE_DISABLED` | off | `1` or `true` makes every Google route return **503**. NYC cameras keep working. This is the kill switch. |
 | `GOOGLE_DAILY_BUDGET_USD` | 20 | Google spend per UTC day, across all callers, at list price. Over it: **429** until UTC midnight. |
-| `GOOGLE_IP_DAILY_BUDGET_USD` | 3 | The same, for one caller IP (IPv6: one /64), so one script can't use up the whole day. Known limit: a caller with many /64s (a /48 from a tunnel broker has 65,536) can still reach the global cap. Spend never passes it, but Google features then return 429 for everyone until UTC midnight. Lower the global cap or set `GOOGLE_DISABLED` if that happens. |
-| `GOOGLE_IP_PER_MINUTE` | 120 | Requests per caller IP per clock minute. Over it: **429**, `Retry-After: 60`. The window is fixed, so up to twice this can pass across a minute boundary. |
+| `GOOGLE_IP_DAILY_BUDGET_USD` | 3 | The same, for **anonymous** callers from one IP (IPv6: one /64), so one script can't use up the whole anonymous share. Known limit: a caller with many /64s (a /48 from a tunnel broker has 65,536) can still reach the global cap. Spend never passes it, but Google features then return 429 for everyone until UTC midnight. Lower the global cap or set `GOOGLE_DISABLED` if that happens. |
+| `GOOGLE_USER_DAILY_BUDGET_USD` | 3 | Google spend per UTC day for one signed-in user (JWT `sub`). Over it: **429** `limit: "user"`. Signed-in users don't use the anonymous per-IP, per-install or expensive-call buckets. |
+| `GOOGLE_SIGNED_IN_IP_DAILY_BUDGET_USD` | 15 | Signed-in users from one IP together. A separate bucket from the anonymous one, so anonymous traffic on a shared network can't stop signed-in users there; it bounds many accounts behind one address. Over it: **429** `limit: "ip"`. |
+| `GOOGLE_INSTALL_DAILY_BUDGET_USD` | 2 | The same for one anonymous install (`x-kova-install`). Install ids are chosen by the client, so this only stops a runaway honest client; the IP budget is the real bound. |
+| `GOOGLE_ANON_EXPENSIVE_DAILY_USD` | 1 | Expensive calls (Enterprise/Atmosphere Places fields, traffic-aware routes, the web place panel, Gemini) by **anonymous** callers from one IP. About 40 place views. Signed-in users don't use this bucket. |
+| `GOOGLE_SIGNED_IN_RESERVED_SHARE` | 0.4 | Share of `GOOGLE_DAILY_BUDGET_USD` that only signed-in users may spend. Anonymous callers together stop at the rest (429 `limit: "anon"`). 0–0.9. |
+| `GOOGLE_USER_PER_MINUTE` | 120 | Requests per signed-in user per clock minute, on top of the per-IP cap. (Web photos of a signed-in user count here too.) |
+| `GEMINI_API_KEY` | unset | Server-side Gemini key for `POST /gemini` (signed-in users only). Without it that route answers 500. |
+| `GEMINI_MODELS` | `gemini-3.8-flash,gemini-3.5-flash,gemini-3.1-flash-lite` | Enable a subset of the models whose input ceiling and price the proxy knows. Other models return 400. |
+| `GEMINI_MAX_OUTPUT_TOKENS` | 1024 | Larger `maxOutputTokens` requests are clamped to this (at most 8192). |
+| `GEMINI_PRICES` | See `DEFAULT_GEMINI_MODELS` in `policy.ts` | Raise price ceilings using `model=in:out,…` in US dollars per million tokens. The defaults cover the published standard prices, including 3.8 Flash's announced January 2027 change. |
+| `GEMINI_MAX_THINKING_TOKENS` | 8192 | Headroom added to the answer cap in the combined `maxOutputTokens` sent to Gemini. The reservation also covers the input, bounded by the request's size × 1.25 plus 4,096 framing tokens, and adds 10% for unitemised billable tokens. The proxy settles the reservation from reported usage, and charges any usage above it to every bucket the call held, the global cap included. |
+| `KOVA_PUBLIC_KEYS` | unset | Extra public keys accepted as `apikey` / anonymous bearer, comma-separated (for example the legacy anon JWT a shipped app still sends). `SUPABASE_ANON_KEY` and `SUPABASE_PUBLISHABLE_KEY` are always accepted. |
+| `GOOGLE_SIGNED_IN_IP_PER_MINUTE` | 600 | Requests per caller IP per clock minute that carry a user token or photo ticket. Counted apart from anonymous requests, so anonymous traffic on a shared network can't lock signed-in users out. Counted once the session is verified (or the photo ticket checked), so made-up tokens can't use it up. |
+| `GOOGLE_IP_LOOKUPS_PER_MINUTE` | 60 | Auth lookups per IP per minute. The proxy reserves a slot before contacting Auth. Cached verified sessions bypass this quota and use the signed-in network and user quotas. |
+| `GOOGLE_IP_PER_MINUTE` | 120 | Anonymous requests per caller IP per clock minute. Over it: **429**, `Retry-After: 60`. The window is fixed, so up to twice this can pass across a minute boundary. |
 | `GOOGLE_IP_HEADER` | unset | **Set this during rollout** (step 4) to the one header that carries the caller's IP and can't be forged. While it is unset, billed Google calls return **503**, because the fallback headers (`cf-connecting-ip`, then `x-real-ip`, then the **last** `x-forwarded-for` entry) might be forgeable. Unbilled replies, such as the 400s the rollout probe uses, still answer. |
 | `GOOGLE_IP_UNPINNED_OK` | unset | Local `supabase functions serve` only: `1` allows billed calls with no pinned header. Never set it in production. |
 | `MTA_BUS_TIME_API_KEY` | unset | MTA Bus Time key for `POST /mta/bus-arrivals` ([contract](google-proxy.md)). Free, not Google spend. Without it that route answers **503** and the apps keep scheduled bus times. |
@@ -39,7 +51,7 @@ anonymous callers and Gemini, which this table doesn't list: see
 | `GOOGLE_BUS_IP_PER_MINUTE` | a quarter of `GOOGLE_BUS_UPSTREAM_PER_MINUTE` (30) | The same, for one caller IP (IPv6: one /64), so one network can't use up everyone's. Shared answers don't count. Over it: **429**, `Retry-After: 60`. Keep it well below the total; a value that isn't below it is ignored and the default is used. (A total of 1 can't be shared out: whoever asks first gets it.) A call refused by the total still counts here. |
 | `GOOGLE_BUS_UPSTREAM_DAILY` | 20,000 | Calls to Bus Time per UTC day, all callers together. Over it: **503** until UTC midnight. |
 | `GOOGLE_BUS_IP_DAILY` | 2,000 | Bus requests per UTC day for one caller IP, shared answers included. Over it: **429** `limit: "bus"` until UTC midnight. |
-| `ALLOWED_ORIGINS` | `https://app.kovamaps.com` | Comma-separated. Production has no localhost. For local `supabase functions serve`, set it in that env file only. |
+| `ALLOWED_ORIGINS` | `https://app.kovamaps.com` | Comma-separated. Production has no localhost. For local `supabase functions serve`, set it in that env file only. Keeps other websites from using the proxy in their visitors' browsers; it does not stop scripts or apps, which can send any `Origin` (the spend limits do). |
 
 **Spend is counted in dollars, not calls,** because a Details call costs more than three times as much as a photo. `COST_MILLS` in `policy.ts` lists the price of each billed call: list price per 1,000 calls, above the free tier.
 
@@ -49,28 +61,29 @@ anonymous callers and Gemini, which this table doesn't list: see
 | Place photo | 7 |
 | List (Text Search Pro) | 32 |
 | Shelf (Nearby Search Pro) | 32 |
-| Transit (Compute Routes) | 5 |
+| Transit (Compute Routes with transit details, priced as Pro) | 10 |
 | Id-only search | free, not counted |
 
 - **Before** each billed call, its price is reserved from both the caller's budget and the global one. If either would go over, nothing is reserved and Google isn't called.
 - Bad requests use nothing. A cached place id saves only the free id search; the Details call is still paid.
-- **The free id search** is preceded by a read-only check (`google_budget_fits`) that a Details call would still fit. Once a budget is used up, searches stop reaching Google too.
+- **The free id search** is preceded by a read-only check (`google_fits`) that a Details call would still fit. Once a budget is used up, searches stop reaching Google too.
   - The check reserves nothing, so it never holds budget another call could use.
   - The Details call reserves its own cost when it runs.
-- **Unbilled calls are given back:** Google bills only successful calls. When Google answers with an error, the reservation is released (`google_release_daily`) to the UTC day it was taken from.
+- **Unbilled calls are given back:** Google bills only successful calls. When Google answers with an error, the reservation is released (`google_release`) to the UTC day it was taken from.
   - A call that never answers keeps its reservation, since Google may have billed it before the connection dropped.
 
 **What $20 a day buys:** a place view is one Details call ($0.025) plus the hero and the tiles on screen (about 2 × $0.007), so about $0.04 per view. That's about 500 place views a day.
 - That's enough for current traffic, with plenty of room.
 - It's below the ~2,900 views a day of the 1,000-user model in `docs/photo-cache.md`. At that scale, raise it to about $120 a day.
-- **Shared addresses:** a mobile carrier (carrier-grade NAT), office or campus can put many users behind one IPv4 address, and they all share its $3.
-  - If the function logs show 429s with "Too many Google requests from this network today", raise `GOOGLE_IP_DAILY_BUDGET_USD`.
-  - The global budget still caps the total.
+- **Shared addresses:** a mobile carrier (carrier-grade NAT), office or campus can put many users behind one IPv4 address. Anonymous users there share its $3; signed-in users there share a separate $15 and each keeps their own $3.
+  - If the function logs show 429s with "Too many Google requests from this network today", raise `GOOGLE_IP_DAILY_BUDGET_USD` (anonymous) or `GOOGLE_SIGNED_IN_IP_DAILY_BUDGET_USD`.
+  - The global budget still caps the total. This is a Kova proxy cap at configured Google prices. Use server-only keys to keep use of retired client keys outside the project.
+- **Anonymous callers can't use up the day:** together they stop at the anonymous share ($12 of $20 by default). Seven busy networks used to be enough to spend the whole $20; now signed-in users always keep at least $8, each up to their own $3.
 - **What $3 per IP buys:** about 75 quick place views, or about 30 places opened and scrolled through (hero plus 9 tiles is about $0.09). A phone carrier or office that puts many users behind one address shares that, so raise it if 429s show up from shared networks.
 - Watch the counter with `select count / 1000.0 as usd from google_counters where bucket like 'day:%' order by bucket desc limit 7;`.
 
-- **Counting:** the counters live in Postgres, in `google_counters`, through `google_take_ip()` and `google_reserve_daily()`.
-  - IPs are stored only as HMAC-SHA256 values keyed with the service-role key. Without that secret, a bucket (or the `X-Kova-Ip-Bucket` tag) can't be matched to an address by hashing every IPv4 address.
+- **Counting:** the counters live in Postgres, in `google_counters`, through `google_take_minute()` and `google_reserve()`. The two Bus Time minute limits use `google_take_ip()`, because `google_take_minute()` refuses bus keys: don't drop it.
+  - IPs are stored only as HMAC-SHA256 values keyed with `GOOGLE_BUCKET_SECRET` (a dedicated secret, not the service-role key; Google routes refuse without it). Without that secret, a bucket (or the `X-Kova-Ip-Bucket` tag) can't be matched to an address by hashing every IPv4 address.
   - Minute buckets expire after 2 minutes; daily buckets after 2 days.
 - **Fails closed:** if the counters can't be checked (no migration, database down, service-role settings missing), Google routes return **503**.
 - **Caller IP:** the first `x-forwarded-for` entry is never used, because a caller can write it. They can only prepend; the last entry is the one the nearest proxy added.
@@ -84,7 +97,7 @@ anonymous callers and Gemini, which this table doesn't list: see
 - **Bad input costs nothing:** request bodies, coordinates, place types, times and photo names are checked before any spend is reserved.
   - Photo URLs sent to Google are built from validated path segments.
 - **A pinned header that goes missing:** if `GOOGLE_IP_HEADER` is set but a request arrives without that header, Google routes return **503** and log `pinned caller IP header … is missing`. Putting every caller in one bucket would give the whole site one caller's limits. Re-run step 4 if this appears.
-- **Timeouts:** a Google call that hangs is given up after 10 s, and keeps its reservation.
+- **Timeouts:** the proxy times out Places and Routes after 10 s and Gemini after 30 s. It keeps the reservation if no usable reply arrives.
 - **Secrets aren't instant:** changing one, `GOOGLE_DISABLED` included, takes effect as function instances restart, usually within a minute or two. Budgets are read on every request, but only from the instance's environment.
 - **What users see:** when a route is refused (429 or 503), the place panel shows its "limited details" state, and lists show "Couldn't search right now".
 - **Alert:** once a day, the call that takes the day past half the global budget logs one line starting `GOOGLE_SPEND_ALERT`. Postgres keeps the flag, so a refund and a second crossing don't repeat it. Point a log alert at it (Supabase → Logs → Edge Functions, or a log drain).
@@ -141,9 +154,24 @@ anonymous callers and Gemini, which this table doesn't list: see
 - `npm test` also checks e2e test discovery: the live Google spec is never in `npm run e2e` or `npm run e2e:all`.
 - `bash scripts/test-google-limits-sql.sh`: applies the migration to a throwaway local Postgres. It checks the limits, the once-a-day alert, refunds across UTC midnight, concurrent reservations and refunds, and the grants (roles as on Supabase, with no default privileges).
 
-## Rollout
+## Releasing live bus positions (#76)
 
-Apply the migration **before** deploying the function. The new function fails closed: without the migration, every Google route returns 503.
+**Function only. No migration, and no `supabase db push`:** production already has everything it
+calls. It replaces version 11, whose exact source is commit `bb52e81`.
+
+1. `MTA_BUS_TIME_API_KEY` must be set on the server, or the bus route answers 503. Nothing else needs it.
+2. `supabase functions deploy google --no-verify-jwt`, from a checkout with this change. `GOOGLE_IP_HEADER` stays as it is.
+3. Check: `POST /mta/bus-arrivals` with `{ "line": "M15", "stopId": "MTA_401706" }` returns buses with a `VehicleLocation`, and opening a place on https://app.kovamaps.com still shows a rating.
+
+**To roll back:** deploy `supabase/functions/google` from commit `bb52e81` the same way.
+
+## Rollout: first-time setup
+
+Production is past this; it is for a new project. Set up the database **before** the
+function: without it the function fails closed, and every Google route returns 503. The migration below is not
+enough by itself. The function also needs `google_take_minute`, `google_fits`, `google_reserve`,
+`google_release` and `google_charge`, whose migrations are in #43 and already applied to production,
+and `GOOGLE_BUCKET_SECRET` (32 characters or more).
 
 1. `supabase db push`, or run `supabase/migrations/20261128120000_google_proxy_cache_and_limits.sql` in the SQL editor.
    - Check: `select public.google_take_ip('rollout-check', 120);` returns `true`.
