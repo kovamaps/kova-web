@@ -74,17 +74,25 @@ function positive(v: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
+/** A whole number of at least 1, or the fallback. */
+function wholeLimit(v: string | undefined, fallback: number): number {
+  return Math.floor(positive(v, fallback)) || fallback
+}
+
 /** Limits from the environment. GOOGLE_DISABLED=1 (or true) is the kill switch. */
 export function limitsFrom(env: (name: string) => string | undefined): Limits {
-  const busUpstreamPerMinute = Math.floor(positive(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120))
+  const busUpstreamPerMinute = wholeLimit(env('GOOGLE_BUS_UPSTREAM_PER_MINUTE'), 120)
+  // A quarter of whatever the total is, so lowering the total alone keeps the share fair. A share
+  // as large as the total would let one network use it all up, so that is not accepted.
+  const quarter = Math.max(1, Math.floor(busUpstreamPerMinute / 4))
+  const busShare = wholeLimit(env('GOOGLE_BUS_IP_PER_MINUTE'), quarter)
   return {
     disabled: /^(1|true|yes|on)$/i.test(env('GOOGLE_DISABLED')?.trim() ?? ''),
     perIpPerMinute: Math.floor(positive(env('GOOGLE_IP_PER_MINUTE'), 120)),
     dailyBudgetMills: Math.round(positive(env('GOOGLE_DAILY_BUDGET_USD'), 20) * 1000),
     ipDailyBudgetMills: Math.round(positive(env('GOOGLE_IP_DAILY_BUDGET_USD'), 3) * 1000),
     busUpstreamPerMinute,
-    // A quarter of whatever the total is, so lowering the total alone keeps the share fair.
-    busIpPerMinute: Math.floor(positive(env('GOOGLE_BUS_IP_PER_MINUTE'), Math.max(1, busUpstreamPerMinute / 4))),
+    busIpPerMinute: busShare < busUpstreamPerMinute ? busShare : quarter,
   }
 }
 

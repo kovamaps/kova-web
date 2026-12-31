@@ -62,7 +62,9 @@ describe('limits and origins', () => {
     expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '50' })).toBe(12)
     expect(share({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '2' })).toBe(1)
     expect(share({ GOOGLE_BUS_IP_PER_MINUTE: '45' })).toBe(45)
-    expect(share({ GOOGLE_BUS_IP_PER_MINUTE: 'lots' })).toBe(30)
+    // A share that would block every call, or be no share at all, is not accepted.
+    for (const bad of ['lots', '0.5', '0', '-5', '120', '500']) expect(share({ GOOGLE_BUS_IP_PER_MINUTE: bad }), bad).toBe(30)
+    expect(limitsFrom(env({ GOOGLE_BUS_UPSTREAM_PER_MINUTE: '0.5' })).busUpstreamPerMinute).toBe(120)
   })
   it('Retry-After for a daily limit runs to UTC midnight', () => {
     expect(secondsToUtcMidnight(new Date('2026-11-28T23:00:00Z'))).toBe(3600)

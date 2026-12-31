@@ -121,13 +121,14 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
   /** Bus Time calls in progress, so callers that arrive together share one. */
   const busPending = new Map<string, Promise<BusOutcome>>()
   type BusAnswer = { until: number; body: Record<string, unknown> | null } // `until`: on the clock that never goes back; no body: Bus Time failed
-  type BusOutcome = BusAnswer | 'busy' | 'unavailable'
+  /** `overShare`: the network that asked has used its share, which says nothing about other callers. */
+  type BusOutcome = BusAnswer | { overShare: string } | 'busy' | 'unavailable'
   /** The answer for a stop and line that may still be shared, if there is one. */
   const freshBus = (cacheKey: string): BusAnswer | undefined => {
     const known = busAnswers.get(cacheKey)
     return known && performance.now() < known.until ? known : undefined
   }
-  const fetchBus = async (r: BusRequest, key: string, cacheKey: string): Promise<BusOutcome> => {
+  const fetchBus = async (r: BusRequest, key: string, cacheKey: string, ipHash: string): Promise<BusOutcome> => {
     const keep = (answer: BusAnswer): BusAnswer => {
       if (busAnswers.size >= 5000) busAnswers.clear()
       busAnswers.set(cacheKey, answer)
@@ -140,10 +141,12 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       return keep({ until: performance.now() + BUS_FAILURE_CACHE_MS, body: null })
     }
     try {
+      // The asking network's share first: once over it, it must not touch the total.
+      if (!(await store!.takeIp(`bus:${ipHash}`, config.limits.busIpPerMinute))) return { overShare: ipHash }
       // Every caller together, so many networks can't use up the server's MTA key.
       if (!(await store!.takeIp('bus-upstream', config.limits.busUpstreamPerMinute))) return 'busy'
     } catch (e) {
-      console.error('google: bus upstream limit failed', (e as Error).message)
+      console.error('google: bus limits failed', (e as Error).message)
       return 'unavailable'
     }
     const at = performance.now()
@@ -316,28 +319,20 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
         if (typeof parsed === 'string') return json({ error: parsed }, 400, h)
         requirePin()
         const key = `${parsed.operator}|${parsed.line}|${parsed.stopId}|${parsed.maxVisits}`
-        if (!freshBus(key) && !busPending.has(key)) {
-          // This caller would cause a call to Bus Time, so it counts against its network's share,
-          // before the total, which a network over its share must not touch.
-          try {
-            if (!(await store!.takeIp(`bus:${ipHash}`, config.limits.busIpPerMinute))) return json({ error: 'Too many requests. Try again in a minute.' }, 429, h, 0, { 'Retry-After': '60' })
-          } catch (e) {
-            console.error('google: bus network limit failed', (e as Error).message)
-            return unavailable()
-          }
-        }
-        // Looked up again: another caller may have asked meanwhile.
         let known = freshBus(key)
-        if (!known) {
+        while (!known) {
           let pending = busPending.get(key)
           if (!pending) {
-            pending = fetchBus(parsed, busKey, key).finally(() => busPending.delete(key))
+            pending = fetchBus(parsed, busKey, key, ipHash).finally(() => busPending.delete(key))
             busPending.set(key, pending)
           }
           const answer = await pending
           if (answer === 'unavailable') return unavailable()
           if (answer === 'busy') return noBuses(503, 60)
-          known = answer
+          if ('overShare' in answer) {
+            if (answer.overShare === ipHash) return json({ error: 'Too many requests. Try again in a minute.' }, 429, h, 0, { 'Retry-After': '60' })
+            known = freshBus(key) // another network was refused, not this one: ask on this one's share
+          } else known = answer
         }
         if (!known.body) return noBuses(502, 30)
         // Only for what is left of the 30 s, so the caller's own cache can't add another 30.

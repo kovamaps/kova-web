@@ -673,6 +673,7 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
 
   it('keeps a failure per line, stop and maxVisits', async () => {
     quiet()
+    vi.spyOn(performance, 'now').mockReturnValue(1_800_000_000_000)
     const { handle, urls } = setup({}, () => new Response('', { status: 500 }))
     const asks = [M15, { ...M15, stopId: '401708' }, { ...M15, line: 'M15+' }, { ...M15, maxVisits: 5 }]
     for (const body of [...asks, ...asks]) expect((await handle(ask(body))).status).toBe(502)
@@ -738,6 +739,7 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
   })
 
   it('keeps one network to its share of Bus Time calls, so others still get theirs', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_800_000_000_000)
     const { handle, urls, store } = setup({ limits: config({ perIpPerMinute: 100, busUpstreamPerMinute: 4, busIpPerMinute: 2 }).limits })
     const statuses = async (ip: string, stops: string[]) => {
       const out = []
@@ -749,6 +751,50 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
     expect(store.ip.get('bus-upstream')).toBe(2)
     expect(await statuses('192.0.2.2', ['1', '3', '4'])).toEqual([200, 200, 200])
     expect(urls).toHaveLength(4)
+  })
+
+  it('counts callers that arrive together as one call, against one network', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_800_000_000_000)
+    const { handle, urls, store } = setup({ limits: config({ perIpPerMinute: 100, busIpPerMinute: 1 }).limits })
+    // The same stop, the same network twice and another one: one call, one share used.
+    const all = await Promise.all(['192.0.2.1', '192.0.2.1', '192.0.2.2'].map((ip) => handle(ask(M15, ip))))
+    expect(all.map((r) => r.status)).toEqual([200, 200, 200])
+    expect(urls).toHaveLength(1)
+    expect([...store.ip].filter(([k]) => k.startsWith('bus'))).toEqual([[expect.stringMatching(/^bus:/), 1], ['bus-upstream', 1]])
+  })
+
+  it('a network over its share is refused alone: others waiting on the same stop still get an answer', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_800_000_000_000)
+    const { handle, urls, store } = setup({ limits: config({ perIpPerMinute: 100, busIpPerMinute: 1 }).limits })
+    await handle(ask({ ...M15, stopId: '1' }, '192.0.2.1')) // its share is used
+    // Its check is held until the others are waiting on it.
+    const takeIp = store.takeIp.bind(store)
+    let open = () => {}
+    let held = 0
+    const gate = new Promise<void>((resolve) => { open = resolve })
+    store.takeIp = async (hash, limit) => { if (hash.startsWith('bus:') && held++ === 0) await gate; return takeIp(hash, limit) }
+    const first = handle(ask(M15, '192.0.2.1'))
+    await vi.waitFor(() => expect(held).toBe(1))
+    const rest = ['192.0.2.1', '192.0.2.2', '192.0.2.2'].map((ip) => handle(ask(M15, ip)))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(held).toBe(1) // nobody else has been counted: they are waiting
+    open()
+    expect((await Promise.all([first, ...rest])).map((r) => r.status)).toEqual([429, 429, 200, 200])
+    expect(held).toBe(2)
+    expect(urls).toHaveLength(2)
+    expect(store.ip.get('bus-upstream')).toBe(2)
+  })
+
+  it('an answer that runs out while it is looked up can’t skip the network’s share', async () => {
+    let now = 1_800_000_000_000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const { handle, urls, store } = setup()
+    await handle(ask())
+    now += 29_999
+    clock.mockImplementation(() => now++) // time passes at every look
+    for (let i = 0; i < 3; i++) await handle(ask())
+    const share = [...store.ip].find(([k]) => k.startsWith('bus:'))![1]
+    expect([urls.length, share, store.ip.get('bus-upstream')]).toEqual([2, 2, 2])
   })
 
   it('refuses when a network’s share can’t be checked', async () => {
