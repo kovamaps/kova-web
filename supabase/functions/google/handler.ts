@@ -1,7 +1,7 @@
 // The Google proxy's request handling, with its database and network passed in so Vitest can
 // run it offline (handler.test.ts). index.ts wires it to Deno, Supabase and the real fetch.
 
-import { BUS_CACHE_MS, busTimeUrl, parseBusRequest, trimBusReply, type BusRequest } from './bustime.ts'
+import { BUS_CACHE_MS, busTimeUrl, parseBusRequest, quotesKey, trimBusReply, type BusRequest } from './bustime.ts'
 import {
   CACHE_TTL_SECONDS, COST_MILLS, DETAIL_FIELDS, LIST_FIELDS, SEARCH_ID_FIELDS, asObject, clientIp, isLatLng, isPlaceId,
   isHttpsUrl, isPlaceTypes, isQuery, isTimestamp, photoMediaUrl, searchCacheKey, secondsToUtcMidnight, hmacHex, type Limits, type Route, type Sku,
@@ -120,7 +120,7 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
   const busAnswers = new Map<string, BusAnswer>()
   /** Bus Time calls in progress, so callers that arrive together share one. */
   const busPending = new Map<string, Promise<BusOutcome>>()
-  type BusAnswer = { at: number; body: Record<string, unknown> } // `at`: when Bus Time was asked
+  type BusAnswer = { at: number; body: Record<string, unknown> } // `at`: when Bus Time was asked, on the clock that never goes back
   type BusOutcome = BusAnswer | 'failed' | 'busy' | 'unavailable'
   const fetchBus = async (r: BusRequest, key: string): Promise<BusOutcome> => {
     try {
@@ -130,13 +130,16 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
       console.error('google: bus upstream limit failed', (e as Error).message)
       return 'unavailable'
     }
-    const at = Date.now()
+    const at = performance.now()
     // The URL carries the key: it is never logged, and neither is an error that could quote it.
-    const res = await fetchImpl(busTimeUrl(r, key), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) }).catch(() => null)
-    if (!res || !res.ok) return 'failed'
-    const body = trimBusReply(await res.json().catch(() => null))
-    // Bus Time's error texts are passed on; one that quoted the key would not be.
-    return body && !JSON.stringify(body).includes(key) ? { at, body } : 'failed'
+    try {
+      const res = await fetchImpl(busTimeUrl(r, key), { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) })
+      const body = res.ok ? trimBusReply(await res.json()) : null
+      // Bus Time's error texts are passed on; one that quoted the key would not be.
+      return body && !quotesKey(body, key) ? { at, body } : 'failed'
+    } catch {
+      return 'failed'
+    }
   }
   const cors = (origin: string | null): HeadersInit => ({
     'Access-Control-Allow-Origin': origin && config.origins.includes(origin) ? origin : config.origins[0],
@@ -293,7 +296,7 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
         requirePin()
         const key = `${parsed.operator}|${parsed.line}|${parsed.stopId}|${parsed.maxVisits}`
         let known = busAnswers.get(key)
-        if (!known || Date.now() - known.at >= BUS_CACHE_MS) {
+        if (!known || performance.now() - known.at >= BUS_CACHE_MS) {
           let pending = busPending.get(key)
           if (!pending) {
             pending = fetchBus(parsed, busKey).finally(() => busPending.delete(key))
@@ -308,7 +311,7 @@ export function createHandler({ config, store, fetch: fetchImpl }: Deps): (req: 
           busAnswers.set(key, known)
         }
         // Only for what is left of the 30 s, so the caller's own cache can't add another 30.
-        return json(known.body, 200, h, Math.max(0, Math.floor((known.at + BUS_CACHE_MS - Date.now()) / 1000)))
+        return json(known.body, 200, h, Math.max(0, Math.floor((known.at + BUS_CACHE_MS - performance.now()) / 1000)))
       }
 
       if (route === 'search') {

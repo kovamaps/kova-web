@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busTimeUrl, parseBusRequest, trimBusReply } from './bustime'
+import { busTimeUrl, parseBusRequest, quotesKey, trimBusReply } from './bustime'
 import bustimeM15 from './fixtures/bustime-m15.json'
 import busArrivalsM15 from './fixtures/bus-arrivals-m15.json'
 
@@ -18,7 +18,7 @@ describe('MTA Bus Time requests', () => {
     for (const bad of [
       { line: 'M15&key=x', stopId: '1' }, { line: 'M15', stopId: '1&LineRef=x' }, { line: '', stopId: '1' },
       { line: 'M15', stopId: 'MTA_abc' }, { line: 'M15', stopId: '1', operator: 'NJT' }, { line: 'M15', stopId: '1', maxVisits: 50 },
-      { line: 'M15', stopId: '1', key: 'mine' }, { line: 42, stopId: '1' },
+      { line: 'M15', stopId: '1', key: 'mine' }, { line: 'M15', stopId: '1', '': 0 }, { line: 42, stopId: '1' },
     ]) expect(typeof parseBusRequest(bad as Record<string, unknown>)).toBe('string')
   })
   it('sends the plus of a Select Bus line encoded, since a bare one is read as a space', () => {
@@ -63,6 +63,13 @@ describe('MTA Bus Time replies', () => {
       MonitoredVehicleJourney: { Bearing: 0, Monitored: false, DirectionRef: '0', MonitoredCall: { ExpectedArrivalTime: T } },
     })
   })
+  it('drops values that would spoil the rest for the apps: empty or broken text, a direction that isn’t one', () => {
+    const AimedArrivalTime = T
+    for (const ExpectedArrivalTime of ['', '\ud800']) {
+      expect(trimmed({ MonitoredVehicleJourney: { DirectionRef: '2', DestinationName: ['', '\ud800'], MonitoredCall: { ExpectedArrivalTime, AimedArrivalTime } } }))
+        .toEqual([{ MonitoredVehicleJourney: { MonitoredCall: { AimedArrivalTime } } }])
+    }
+  })
   it('keeps a bus with a place but no time, and drops a visit with neither', () => {
     const VehicleLocation = { Latitude: 40.7, Longitude: -73.9 }
     expect(trimmed({ MonitoredVehicleJourney: { VehicleLocation } }, { MonitoredVehicleJourney: { VehicleRef: 'x' } }, {}, null))
@@ -70,7 +77,7 @@ describe('MTA Bus Time replies', () => {
   })
   it('sends stops away where v2 and v1 put it, whichever Bus Time used', () => {
     const both = { ExpectedArrivalTime: T, NumberOfStopsAway: 0, Extensions: { Distances: { StopsFromCall: 0 } } }
-    for (const call of [{ NumberOfStopsAway: 0 }, { Extensions: { Distances: { StopsFromCall: 0, PresentableDistance: 'at stop' } } }]) {
+    for (const call of [{ NumberOfStopsAway: 0 }, { Extensions: { Distances: { StopsFromCall: 0, PresentableDistance: 'at stop' } } }, { NumberOfStopsAway: 0, Extensions: { Distances: { StopsFromCall: '0' } } }]) {
       expect(trimmed({ MonitoredVehicleJourney: { MonitoredCall: { ExpectedArrivalTime: T, ...call } } })).toEqual([{ MonitoredVehicleJourney: { MonitoredCall: both } }])
     }
   })
@@ -78,6 +85,11 @@ describe('MTA Bus Time replies', () => {
     const ErrorCondition = { OtherError: { ErrorText: 'No such route: MTA NYCT_M999.' }, Description: 'No such route: MTA NYCT_M999.' }
     expect(trimBusReply({ Siri: { ServiceDelivery: { ResponseTimestamp: T, StopMonitoringDelivery: [{ ResponseTimestamp: T, ErrorCondition, ValidUntil: T }] } } }))
       .toEqual({ Siri: { ServiceDelivery: { ResponseTimestamp: T, StopMonitoringDelivery: [{ ResponseTimestamp: T, ErrorCondition, MonitoredStopVisit: [] }] } } })
+  })
+  it('finds the key in a reply however it is written', () => {
+    const key = 'a"b+/= c'
+    for (const k of [key, encodeURIComponent(key), 'a%22b%2B%2F%3D+c']) expect(quotesKey({ a: [`x ${k} y`] }, key)).toBe(true)
+    expect(quotesKey(busArrivalsM15, key)).toBe(false)
   })
   it('a stop with no buses is an empty list; a body that isn’t SIRI is null', () => {
     expect(trimBusReply({ Siri: { ServiceDelivery: {} } })).toEqual(reply())

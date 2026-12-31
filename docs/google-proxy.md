@@ -90,7 +90,8 @@ Tests that use it need a fixed clock.
 
 Answers are shared between callers for 30 s, per line and stop (and `maxVisits`), counted from
 when Bus Time was asked. `Cache-Control: private, max-age` is what is left of those 30 s, so a
-caller's own cache doesn't add to them. Bus Time asks not to be polled more often than that.
+caller's own HTTP cache doesn't add to them. An app that keeps an answer itself adds that time on
+top, so judge a bus by `RecordedAtTime`. Bus Time asks not to be polled more often than that.
 
 ### Errors
 

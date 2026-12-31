@@ -23,7 +23,7 @@ export interface BusRequest {
 /** The app's request ({ line, stopId, operator?, maxVisits? }), or an error message. */
 export function parseBusRequest(b: Record<string, unknown>): BusRequest | string {
   const extra = Object.keys(b).find((k) => !['line', 'stopId', 'operator', 'maxVisits'].includes(k))
-  if (extra) return `unknown field ${extra}`
+  if (extra !== undefined) return `unknown field ${extra}`
   // Route names: M15, M15+, Bx12+, Q44+, S79+, BM1, SIM1C, X27, B44+ …
   // Bus Time knows Select Bus Service as "M15+"; the apps' bundled stops say "M15-SBS", which it
   // answers with "No such route".
@@ -39,6 +39,13 @@ export function parseBusRequest(b: Record<string, unknown>): BusRequest | string
   return { line, stopId: stop, operator: operator as BusOperator, maxVisits }
 }
 
+/** Whether a reply holds the key: as it is, or as a URL would carry it. */
+export function quotesKey(body: unknown, key: string): boolean {
+  const sent = JSON.stringify(body)
+  return [key, encodeURIComponent(key), new URLSearchParams({ k: key }).toString().slice(2)]
+    .some((k) => sent.includes(JSON.stringify(k).slice(1, -1)))
+}
+
 /** The Bus Time URL for a request. The key is added last and never logged or returned. */
 export function busTimeUrl(r: BusRequest, key: string): string {
   const q = new URLSearchParams({
@@ -51,7 +58,9 @@ export function busTimeUrl(r: BusRequest, key: string): string {
   return `${BUS_TIME_URL}?${q}`
 }
 
-const str = (v: unknown, max = 40) => (typeof v === 'string' && v.length <= max ? v : undefined)
+/** A usable string: not empty, not too long, and whole Unicode (Swift refuses a reply with half a character). */
+const str = (v: unknown, max = 40) => (typeof v === 'string' && v && v.length <= max && v.isWellFormed() ? v : undefined)
+const stopCount = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1000 ? v : undefined)
 /** A SIRI value sent as a string or as a list of them (v1 and v2 differ), kept as it came. */
 const text = (v: unknown, max = 200) => {
   if (!Array.isArray(v)) return str(v, max)
@@ -76,13 +85,12 @@ function trimVisit(v: unknown): Record<string, unknown> | null {
   if (!expected && !aimed && !location) return null
   // Bus Time v2 counts stops in NumberOfStopsAway, v1 in the extensions. Sent as both, since app
   // builds that came before live positions read only the extensions.
-  const stops = asObject(asObject(call.Extensions)?.Distances)?.StopsFromCall ?? call.NumberOfStopsAway
-  const stopsAway = Number.isInteger(stops) && (stops as number) >= 0 && (stops as number) < 1000 ? stops : undefined
+  const stopsAway = stopCount(asObject(asObject(call.Extensions)?.Distances)?.StopsFromCall) ?? stopCount(call.NumberOfStopsAway)
   return defined({
     RecordedAtTime: str(visit.RecordedAtTime),
     MonitoredVehicleJourney: defined({
       PublishedLineName: text(journey.PublishedLineName),
-      DirectionRef: str(journey.DirectionRef),
+      DirectionRef: journey.DirectionRef === '0' || journey.DirectionRef === '1' ? journey.DirectionRef : undefined,
       OriginRef: str(journey.OriginRef),
       DestinationRef: str(journey.DestinationRef),
       DestinationName: text(journey.DestinationName),

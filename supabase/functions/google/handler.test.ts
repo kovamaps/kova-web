@@ -638,7 +638,7 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
 
   it('shares one answer per stop and line for 30 s in all, the caller’s own cache included', async () => {
     let now = 1_800_000_000_000
-    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
     const { handle, urls } = setup()
     const [first] = await Promise.all([handle(ask()), handle(ask())])
     expect(first.headers.get('Cache-Control')).toBe('private, max-age=30')
@@ -655,7 +655,7 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
 
   it('counts the age of an answer from when Bus Time was asked, and doesn’t keep a failure', async () => {
     let now = 1_800_000_000_000
-    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
     let down = true
     const { handle, urls } = setup({}, () => { now += 5000; return down ? new Response('', { status: 500 }) : Response.json(bustimeM15) })
     expect((await handle(ask())).status).toBe(502)
@@ -681,6 +681,10 @@ describe('MTA Bus Time (POST /mta/bus-arrivals)', () => {
       expect(await res.text() + JSON.stringify([...res.headers])).not.toContain(KEY)
     }
     expect(statuses).toEqual([200, 502, 502, 502, 502, 502])
+    // A fetch that throws at once, instead of rejecting.
+    const throws = ((url: string) => { throw new Error(url) }) as unknown as typeof fetch
+    const res = await createHandler({ config: { ...config(), busTimeKey: KEY }, store: new MemoryStore(), fetch: throws })(ask())
+    expect([res.status, await res.text()]).toEqual([502, '{"error":"bus times unavailable"}'])
     expect(JSON.stringify(logs.flatMap((l) => l.mock.calls.map((c) => c.map(String))))).not.toContain(KEY)
   })
 
