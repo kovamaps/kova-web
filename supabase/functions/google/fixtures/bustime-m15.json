@@ -1,0 +1,942 @@
+{
+  "Siri": {
+    "ServiceDelivery": {
+      "ResponseTimestamp": "2026-12-31T00:57:07.685-05:00",
+      "StopMonitoringDelivery": [
+        {
+          "MonitoredStopVisit": [
+            {
+              "MonitoredVehicleJourney": {
+                "LineRef": "MTA NYCT_M15",
+                "DirectionRef": "0",
+                "FramedVehicleJourneyRef": {
+                  "DataFrameRef": "2026-12-30",
+                  "DatedVehicleJourneyRef": "MTA NYCT_OH_O6-Weekday-147800_M15_247"
+                },
+                "JourneyPatternRef": "MTA_M150066",
+                "PublishedLineName": [
+                  "M15"
+                ],
+                "OperatorRef": "MTA NYCT",
+                "OriginRef": "MTA_405083",
+                "DestinationRef": "MTA_803054",
+                "DestinationName": [
+                  "EAST HARLEM 125 ST via 1 AV"
+                ],
+                "SituationRef": [
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:32844"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:31064"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:37264"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:26106"
+                  }
+                ],
+                "Monitored": true,
+                "VehicleLocation": {
+                  "Longitude": -73.97676,
+                  "Latitude": 40.739313
+                },
+                "Bearing": 53.77424,
+                "ProgressRate": "normalProgress",
+                "Occupancy": "seatsAvailable",
+                "BlockRef": "MTA NYCT_OH_O6-Weekday_O_OH_22860_M15-216",
+                "VehicleRef": "MTA NYCT_6051",
+                "MonitoredCall": {
+                  "AimedArrivalTime": "2027-01-01T01:09:30.707-05:00",
+                  "ExpectedArrivalTime": "2026-12-31T01:05:47.640-05:00",
+                  "ArrivalProximityText": "1.9 miles away",
+                  "ExpectedDepartureTime": "2026-12-31T01:05:47.640-05:00",
+                  "DistanceFromStop": 3019,
+                  "NumberOfStopsAway": 14,
+                  "Extensions": {
+                    "Capacities": {
+                      "EstimatedPassengerCount": 21,
+                      "EstimatedPassengerCapacity": 80,
+                      "EstimatedPassengerLoadFactor": "manySeatsAvailable"
+                    }
+                  },
+                  "StopPointRef": "MTA_401706",
+                  "VisitNumber": 1,
+                  "StopPointName": [
+                    "1 AV/E 64 ST"
+                  ]
+                }
+              },
+              "RecordedAtTime": "2026-12-31T00:57:05.000-05:00"
+            },
+            {
+              "MonitoredVehicleJourney": {
+                "LineRef": "MTA NYCT_M15",
+                "DirectionRef": "0",
+                "FramedVehicleJourneyRef": {
+                  "DataFrameRef": "2026-12-30",
+                  "DatedVehicleJourneyRef": "MTA NYCT_OH_O6-Weekday-149300_M15_248"
+                },
+                "JourneyPatternRef": "MTA_M150066",
+                "PublishedLineName": [
+                  "M15"
+                ],
+                "OperatorRef": "MTA NYCT",
+                "OriginRef": "MTA_405083",
+                "DestinationRef": "MTA_803054",
+                "DestinationName": [
+                  "EAST HARLEM 125 ST via 1 AV"
+                ],
+                "SituationRef": [
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:32844"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:31064"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:37264"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:26106"
+                  }
+                ],
+                "Monitored": true,
+                "VehicleLocation": {
+                  "Longitude": -74.010862,
+                  "Latitude": 40.703106
+                },
+                "Bearing": 13.611524,
+                "ProgressRate": "normalProgress",
+                "BlockRef": "MTA NYCT_OH_O6-Weekday_O_OH_23640_M15-218",
+                "VehicleRef": "MTA NYCT_5316",
+                "MonitoredCall": {
+                  "AimedArrivalTime": "2027-01-01T01:22:30.713-05:00",
+                  "ExpectedArrivalTime": "2026-12-31T01:24:39.483-05:00",
+                  "ArrivalProximityText": "5.2 miles away",
+                  "ExpectedDepartureTime": "2026-12-31T01:24:39.483-05:00",
+                  "DistanceFromStop": 8320,
+                  "NumberOfStopsAway": 36,
+                  "StopPointRef": "MTA_401706",
+                  "VisitNumber": 1,
+                  "StopPointName": [
+                    "1 AV/E 64 ST"
+                  ]
+                }
+              },
+              "RecordedAtTime": "2026-12-31T00:56:23.000-05:00"
+            },
+            {
+              "MonitoredVehicleJourney": {
+                "LineRef": "MTA NYCT_M15",
+                "DirectionRef": "0",
+                "FramedVehicleJourneyRef": {
+                  "DataFrameRef": "2026-12-30",
+                  "DatedVehicleJourneyRef": "MTA NYCT_OH_O6-Weekday-150800_M15_249"
+                },
+                "JourneyPatternRef": "MTA_M150066",
+                "PublishedLineName": [
+                  "M15"
+                ],
+                "OperatorRef": "MTA NYCT",
+                "OriginRef": "MTA_405083",
+                "DestinationRef": "MTA_803054",
+                "DestinationName": [
+                  "EAST HARLEM 125 ST via 1 AV"
+                ],
+                "OriginAimedDepartureTime": "2026-12-31T01:08:00.000-05:00",
+                "SituationRef": [
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:32844"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:31064"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:37264"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:26106"
+                  }
+                ],
+                "Monitored": true,
+                "VehicleLocation": {
+                  "Longitude": -74.012738,
+                  "Latitude": 40.702022
+                },
+                "Bearing": 104.57422,
+                "ProgressRate": "noProgress",
+                "ProgressStatus": [
+                  "layover"
+                ],
+                "BlockRef": "MTA NYCT_OH_O6-Weekday_O_OH_16800_M15-209",
+                "VehicleRef": "MTA NYCT_5329",
+                "MonitoredCall": {
+                  "AimedArrivalTime": "2027-01-01T01:36:30.719-05:00",
+                  "ExpectedArrivalTime": "2026-12-31T01:36:42.187-05:00",
+                  "ArrivalProximityText": "5.3 miles away",
+                  "ExpectedDepartureTime": "2026-12-31T01:36:42.187-05:00",
+                  "DistanceFromStop": 8551,
+                  "NumberOfStopsAway": 36,
+                  "StopPointRef": "MTA_401706",
+                  "VisitNumber": 1,
+                  "StopPointName": [
+                    "1 AV/E 64 ST"
+                  ]
+                }
+              },
+              "RecordedAtTime": "2026-12-31T00:56:43.000-05:00"
+            },
+            {
+              "MonitoredVehicleJourney": {
+                "LineRef": "MTA NYCT_M15",
+                "DirectionRef": "0",
+                "FramedVehicleJourneyRef": {
+                  "DataFrameRef": "2026-12-30",
+                  "DatedVehicleJourneyRef": "MTA NYCT_OH_O6-Weekday-152300_M15_250"
+                },
+                "JourneyPatternRef": "MTA_M150066",
+                "PublishedLineName": [
+                  "M15"
+                ],
+                "OperatorRef": "MTA NYCT",
+                "OriginRef": "MTA_405083",
+                "DestinationRef": "MTA_803054",
+                "DestinationName": [
+                  "EAST HARLEM 125 ST via 1 AV"
+                ],
+                "OriginAimedDepartureTime": "2026-12-31T01:23:00.000-05:00",
+                "SituationRef": [
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:32844"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:31064"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:37264"
+                  },
+                  {
+                    "SituationSimpleRef": "MTA NYCT_lmm:planned_work:26106"
+                  }
+                ],
+                "Monitored": true,
+                "VehicleLocation": {
+                  "Longitude": -73.990765,
+                  "Latitude": 40.724333
+                },
+                "Bearing": 234.13017,
+                "ProgressRate": "normalProgress",
+                "ProgressStatus": [
+                  "prevTrip"
+                ],
+                "BlockRef": "MTA NYCT_OH_O6-Weekday_O_OH_25860_M15-222",
+                "VehicleRef": "MTA NYCT_5883",
+                "MonitoredCall": {
+                  "AimedArrivalTime": "2027-01-01T01:51:30.725-05:00",
+                  "ExpectedArrivalTime": "2026-12-31T01:51:42.187-05:00",
+                  "ArrivalProximityText": "7.7 miles away",
+                  "ExpectedDepartureTime": "2026-12-31T01:51:42.187-05:00",
+                  "DistanceFromStop": 12430,
+                  "NumberOfStopsAway": 37,
+                  "StopPointRef": "MTA_401706",
+                  "VisitNumber": 1,
+                  "StopPointName": [
+                    "1 AV/E 64 ST"
+                  ]
+                }
+              },
+              "RecordedAtTime": "2026-12-31T00:56:48.000-05:00"
+            }
+          ],
+          "ResponseTimestamp": "2026-12-31T00:57:07.685-05:00",
+          "ValidUntil": "2026-12-31T00:58:07.685-05:00"
+        }
+      ],
+      "SituationExchangeDelivery": [
+        {
+          "Situations": {
+            "PtSituationElement": [
+              {
+                "PublicationWindow": {
+                  "StartTime": "2026-04-08T00:00:00.000-04:00",
+                  "EndTime": "2027-06-29T01:53:16.000-04:00"
+                },
+                "Severity": "undefined",
+                "Summary": [
+                  "M15 will bypass stops at South St/Whitehall St; The first and last stops will be made on Whitehall St/Water St"
+                ],
+                "Description": [
+                  "M15 will bypass stops at South St/Whitehall St; The first and last stops will be made on Whitehall St/Water St\n<p><strong>What's happening?</strong></p><p>DOT Construction - Battery Park</p><p></p><p><strong>Note: </strong>Bus arrival information may not be available/accurate while buses are detoured</p>"
+                ],
+                "Affects": {
+                  "VehicleJourneys": {
+                    "AffectedVehicleJourney": [
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "0"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "1"
+                      }
+                    ]
+                  }
+                },
+                "CreationTime": "2026-04-08T15:23:36.000-04:00",
+                "SituationNumber": "MTA NYCT_lmm:planned_work:31064"
+              },
+              {
+                "PublicationWindow": {
+                  "StartTime": "2025-07-21T00:00:00.000-04:00",
+                  "EndTime": "2027-06-29T01:53:16.000-04:00"
+                },
+                "Severity": "undefined",
+                "Summary": [
+                  "Northbound M15 stop on 1st Ave at E 77th St is being bypassed"
+                ],
+                "Description": [
+                  "Northbound M15 stop on 1st Ave at E 77th St is being bypassed\n<p>Use the stops at 1st Ave/E 75th St or 1st Ave/E 79th St instead.</p><p></p><p><strong>What's happening?</strong></p><p>Construction</p>"
+                ],
+                "Affects": {
+                  "VehicleJourneys": {
+                    "AffectedVehicleJourney": [
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "0"
+                      }
+                    ]
+                  }
+                },
+                "CreationTime": "2025-07-21T13:56:50.000-04:00",
+                "SituationNumber": "MTA NYCT_lmm:planned_work:26106"
+              },
+              {
+                "PublicationWindow": {
+                  "StartTime": "2026-06-18T00:00:00.000-04:00",
+                  "EndTime": "2027-01-01T00:00:00.000-05:00"
+                },
+                "Severity": "undefined",
+                "Summary": [
+                  "Southbound M15 stop on E 106th St is closed; buses are making a temporary stop on 2nd Ave between E 107th St and E 106th St."
+                ],
+                "Description": [
+                  "Southbound M15 stop on E 106th St is closed; buses are making a temporary stop on 2nd Ave between E 107th St and E 106th St.\n<p><strong>What's happening?</strong></p><p><a title=\"\" href=\"https://www.mta.info/project/second-avenue-subway-phase-2\" rel=\"noopener noreferrer nofollow\" target=\"_blank\">Construction - Second Avenue Subway Extension</a></p><p></p><p><strong>Note:</strong> Bus arrival information may not be available/accurate while buses are detoured</p>"
+                ],
+                "Affects": {
+                  "VehicleJourneys": {
+                    "AffectedVehicleJourney": [
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M15",
+                        "DirectionRef": "0"
+                      }
+                    ]
+                  }
+                },
+                "CreationTime": "2026-06-18T13:09:53.000-04:00",
+                "SituationNumber": "MTA NYCT_lmm:planned_work:32844"
+              },
+              {
+                "PublicationWindow": {
+                  "StartTime": "2026-12-28T00:00:00.000-05:00",
+                  "EndTime": "2026-12-31T23:59:00.000-05:00"
+                },
+                "Severity": "undefined",
+                "Summary": [
+                  "Buses will run on a reduced weekday schedule"
+                ],
+                "Description": [
+                  "Buses will run on a reduced weekday schedule\n<p>Use the <a title=\"\" href=\"https://www.mta.info/guides/apps\" rel=\"noopener noreferrer nofollow\" target=\"_blank\">MTA app</a> or <a title=\"\" href=\"https://www.mta.info/\" rel=\"noopener noreferrer nofollow\" target=\"_blank\">website</a> to plan your trip.</p><p></p><p><strong>What's happening?</strong></p><p>Winter holidays</p>"
+                ],
+                "Affects": {
+                  "VehicleJourneys": {
+                    "AffectedVehicleJourney": [
+                      {
+                        "LineRef": "MTA NYCT_Q13"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M15"
+                      },
+                      {
+                        "LineRef": "M90"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M102"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M98"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M50"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q75"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q48"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX9"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M104"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B3"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M5"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX36"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B44"
+                      },
+                      {
+                        "LineRef": "B116"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX31"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M2"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q90"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M12"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q58"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX16"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX19"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q27"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B63"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B20"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q5"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX12"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B6"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q12"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B16"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX29"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B54"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B61"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q98"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX33"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX35"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B84"
+                      },
+                      {
+                        "LineRef": "B111"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M34+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q20"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX4"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M86+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M106"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX27"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M23+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M116"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q2"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B37"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M9"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B14"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX21"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX22"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q36"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B43"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B68"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B45"
+                      },
+                      {
+                        "LineRef": "B99"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M4"
+                      },
+                      {
+                        "LineRef": "B106"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B38"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M11"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B47"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B74"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B11"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q31"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q43"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q83"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX46"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B46"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX11"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q88"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q38"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q82"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX25"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B35"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B42"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX5"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B57"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B44+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M66"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q44+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B62"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX10"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M15+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M20"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B39"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX34"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B48"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B60"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q3"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M21"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M14A+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M42"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M55"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B82+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B46+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B7"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX13"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX18A"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q30"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B31"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX42"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX20"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX15"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B36"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q15"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q84"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M10"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX38"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B17"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B96"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M31"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M7"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B67"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q42"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX8"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q46"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M35"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B82"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX32"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX6"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B2"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B12"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q4"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B9"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M60+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B52"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M79+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX12+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B93"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q17"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q89"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B32"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX24"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX41+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q87"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX18B"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B4"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q76"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M100"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B41"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX17"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M101"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B13"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B65"
+                      },
+                      {
+                        "LineRef": "B102"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q86"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX7"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M125"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M14D+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX2"
+                      },
+                      {
+                        "LineRef": "B94"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M1"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M34A+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX4A"
+                      },
+                      {
+                        "LineRef": "B90"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX28"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q85"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX3"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B15"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX40"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B83"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX6+"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B49"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B25"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M57"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M72"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q61"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q16"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX30"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B8"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B70"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q45"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B24"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B26"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX26"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M22"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B64"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M103"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX41"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M96"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_Q77"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_BX39"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_B69"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M3"
+                      },
+                      {
+                        "LineRef": "MTA NYCT_M8"
+                      }
+                    ]
+                  }
+                },
+                "CreationTime": "2026-12-22T11:10:10.000-05:00",
+                "SituationNumber": "MTA NYCT_lmm:planned_work:37264"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

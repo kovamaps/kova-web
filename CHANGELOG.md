@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Live buses for the iPhone app, on top of the proxy that is live now** (#76): the `google` function in this repository is now the deployed one (version 11), so releasing it from here no longer drops the apps' search, routes, Gemini and photo-ticket routes, sign-in or spending limits. The only change to it is `POST /mta/bus-arrivals`. Not deployed yet.
+  - **Where each bus is:** besides its times, the reply has each bus's position, bearing, vehicle, direction, progress and report time, under Bus Time's own names. Stops away is there again (Bus Time had moved it), and Select Bus lines work as `M15-SBS`.
+  - **Fair shares:** one network gets only a part of the calls to Bus Time allowed a minute (a quarter, unless `GOOGLE_BUS_IP_PER_MINUTE` says otherwise). The daily allowances stay. No database change is needed.
+  - **When Bus Time fails,** the same stop and line isn't asked for again for 10 seconds, and the log says why (status code and kind only). A reply that quotes the server's MTA key, URL-encoded any number of times, is refused.
+  - The contract and a recorded M15 reply are in `docs/google-proxy.md`. A test checks that every live route still answers.
 - **Fixes from the review of the map stack** (#74):
   - **Transit comes back by itself:** if the list of cities can't be fetched, it is asked for again after half a minute, however much the map is moved meanwhile. Moving it used to cancel that until Transit was switched off and on.
   - **No gaps in transit:** a city whose lines haven't loaded keeps the map's own rails and stations, and one with no ferries of its own keeps the map's ferries.
