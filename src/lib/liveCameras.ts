@@ -15,8 +15,9 @@ export interface Box { south: number; west: number; north: number; east: number 
 export type LiveRow = [lat: number, lon: number, key: string, name: string, view?: string]
 export interface LiveIndex { feeds: Partial<Record<FileFeed, { count: number; box: [south: number, west: number, north: number, east: number]; asOf: string }>> }
 
-/** Counts while a region fills the screen; each camera, and pictures, once a neighbourhood does. */
-export const LIVE_ZOOM = { counts: 6, each: 12 }
+/** Counts while a region fills the screen, pictures once a city does, and a dot for each camera once its streets do:
+ *  midtown Manhattan alone has hundreds. */
+export const LIVE_ZOOM = { counts: 6, pictures: 12, each: 13 }
 /** Pictures in the strip, and so marks on the map that are more than a dot. */
 export const MAX_SHOWN = 12
 /** Along a drive they are listed in the order you meet them. */

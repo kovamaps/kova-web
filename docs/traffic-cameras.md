@@ -65,8 +65,9 @@ There is no new server route, no key and no secret. The `google` function is as 
 
 Pictures are the point, so a dense map of pins isn't. `LiveCamerasLayer.tsx` draws, `LiveCameraDock.tsx` has the strip and the picture, and `liveCameras.ts` decides what shows.
 
-- **Zoom 6 to 12:** counts that open up when tapped. Below 6, nothing.
-- **From 12:** a small dot for each camera, and a small pin only for the 12 in the strip.
+- **Zoom 6 to 13:** counts that open up when tapped, and a dot for a camera on its own. Below 6, nothing.
+- **From 12:** the strip, and a small pin for each of its 12.
+- **From 13:** a small dot for every other camera.
 - **The strip** at the foot of the map has those 12, the nearest to the middle of what can be seen, one for each pole ("3 views"). Pointing at one marks it on the map. It folds to a button, and starts folded on a phone.
 - **A picture** opens in a corner, or along a phone's foot, never over the whole screen. The map stays free to move and tap, and moves by itself only when the camera would be hidden. Previous and next go through the strip's cameras, and a pole's other views are a tap away.
 - **On a drive** the strip has the cameras within 80 m of the route, in the order you meet them, and no others are marked. The route's details list them with the layer off too.
