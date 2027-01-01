@@ -262,8 +262,15 @@ test('closing directions with a picture open brings back every camera\'s dot', a
   await expect.poll(() => page.evaluate(() => window.testMap!.queryRenderedFeatures({ layers: ['kova-live-camera-dots', 'kova-live-camera-counts'] }).length), { timeout: 20_000 }).toBeGreaterThan(5)
 })
 
-test('a drive whose camera list is late says it is looking, and one that fails says so', async ({ page }) => {
+/** A browser with WebGL off: no map, and the rest of the app still works. */
+const noWebGL = (page: Page) => page.addInitScript(() => {
+  const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) { return kind.includes('webgl') ? null : get.call(this, kind, ...rest) } as typeof HTMLCanvasElement.prototype.getContext
+})
+
+for (const map of [true, false]) test(`a drive whose camera list is late says it is looking, and one that fails says so${map ? '' : ', without a map too'}`, async ({ page }) => {
   roomForStrip(page)
+  if (!map) await noWebGL(page)
   await page.addInitScript(() => localStorage.setItem('kova.layer.live', '1'))
   let answer = () => {}
   const held = new Promise<void>((r) => { answer = r })
@@ -277,6 +284,14 @@ test('a drive whose camera list is late says it is looking, and one that fails s
   await expect(page.locator('.live-dock')).not.toContainText('None on this drive')
   answer()
   await expect(page.locator('.live-dock')).toContainText('Could not be loaded', { timeout: 30_000 })
+})
+
+test('without a map there is no strip looking for what is in view', async ({ page }) => {
+  await noWebGL(page)
+  await page.addInitScript(() => localStorage.setItem('kova.layer.live', '1'))
+  await page.goto('/')
+  await expect(page.getByText('The map can’t be shown')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.live-dock')).toHaveCount(0)
 })
 
 test('on a phone the strip starts folded', async ({ page }) => {

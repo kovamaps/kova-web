@@ -49,8 +49,10 @@ export function useLiveView(map: MapboxMap | null, enabled: boolean, along: Live
   const hold = useRef(held)
   hold.current = held
   useEffect(() => {
-    if (!map || !enabled) { setView(NOTHING); return }
+    if (!enabled) { setView(NOTHING); return }
+    // A drive's own cameras need no map, which a browser without WebGL never has.
     if (along) { setView({ shown: alongDrive(along), all: along, dots: along, count: along.length, far: false, drive: true, state: along.length && alongState === 'loading' ? 'ready' : alongState }); return }
+    if (!map) { setView(NOTHING); return }
     let live = true, turn = 0
     let retry: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {

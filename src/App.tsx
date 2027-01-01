@@ -646,7 +646,7 @@ export default function App() {
 
       {toast && <div className="toast" role="status">{toast}</div>}
       {webcam ? <LiveCameraPicture camera={webcam} view={liveView} strip={liveShows} left={isNarrow || tight ? edge : besideLayers} tight={isNarrow || tight} onOpen={openWebcam} onClose={closeWebcam} />
-        : liveShows && <LiveCameraStrip view={liveView} along={drive !== null} folded={liveFolded} left={!pill && (isNarrow || tight) ? edge : besideLayers} tight={tight} from={closedCamera.current} onFold={setLiveFolded} onOpen={openWebcam} onPoint={setPointed} onClose={() => { toggleLive(false); document.querySelector<HTMLElement>('.layers-tile')?.focus() /* where it is turned on again */ }} />}
+        : liveShows && (mapInstance || drive) && <LiveCameraStrip view={liveView} along={drive !== null} folded={liveFolded} left={!pill && (isNarrow || tight) ? edge : besideLayers} tight={tight} from={closedCamera.current} onFold={setLiveFolded} onOpen={openWebcam} onPoint={setPointed} onClose={() => { toggleLive(false); document.querySelector<HTMLElement>('.layers-tile')?.focus() /* where it is turned on again */ }} />}
 
       {/* Tower gates. Update-required wins over maintenance; messages never sit on top of either. */}
       {remote.updateRequired ? (
