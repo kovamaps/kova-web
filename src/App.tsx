@@ -125,7 +125,8 @@ export default function App() {
   /** The bottom of the right edge's column, where the compass and floor button go. */
   const [rail, setRail] = useState<HTMLElement | null>(null)
   const [is3D, setIs3D] = useState(prefers3D)
-  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 760)
+  const [width, setWidth] = useState(() => window.innerWidth)
+  const isNarrow = width < 760
   const dark = usePrefersDark()
   const remote = useRemoteControls(user?.id ?? null)
   const can = (f: Parameters<typeof allows>[1]) => allows(remote.config, f)
@@ -156,7 +157,7 @@ export default function App() {
   }, [user?.id, syncOn])
 
   useEffect(() => {
-    const on = () => setIsNarrow(window.innerWidth < 760)
+    const on = () => setWidth(window.innerWidth)
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
@@ -430,12 +431,20 @@ export default function App() {
   // Live cameras: along a drive's route in its order, and elsewhere those nearest the middle of the map.
   // A picture opened from a drive's list brings the drive's others with it.
   const drive = view.kind === 'directions' && routeCameras.active ? routeCameras.webcams : null
-  const liveShows = liveOn && liveMap && !remote.maintenance && !remote.updateRequired
-  const liveView = useLiveView(mapInstance, liveShows || (webcam !== null && drive !== null), drive, leftInset, !isNarrow && !liveFolded ? 190 : 0, webcam !== null)
-  const dockLeft = (isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)
-  const openWebcam = useCallback((c: LiveCamera) => { setPointed(null); setWebcam(c) }, [])
+  const liveReady = liveOn && !remote.maintenance && !remote.updateRequired
+  const liveShows = liveReady && liveMap
+  // Turned off in Tower: an open picture goes too.
+  useEffect(() => { if (!liveReady) setWebcam(null) }, [liveReady])
+  const liveView = useLiveView(mapInstance, liveShows || (webcam !== null && drive !== null), drive, routeCameras.webcamState, leftInset, !isNarrow && !liveFolded ? 190 : 0, webcam !== null)
+  const besideLayers = (isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)
+  // A picture needs 376 px, and a strip is little use under that.
+  const tight = !isNarrow && width - besideLayers < 400
+  const edge = isNarrow ? 8 : leftInset + 16
+  const pill = liveFolded || !liveView.shown.length
+  const closedCamera = useRef<string | null>(null)
+  const openWebcam = useCallback((c: LiveCamera) => { closedCamera.current = c.id; setPointed(null); setWebcam(c) }, [])
   const closeWebcam = useCallback(() => setWebcam(null), [])
-  const toggleLive = (v: boolean) => { setLiveMap(v); keepLayer('live', v); setWebcam(null); if (v) setLiveFolded(isNarrow) }
+  const toggleLive = (v: boolean) => { closedCamera.current = null; setLiveMap(v); keepLayer('live', v); setWebcam(null); if (v) setLiveFolded(isNarrow) }
   useEffect(() => { if (webcam && mapInstance) bringClear(mapInstance, webcam, leftInset) }, [webcam, mapInstance]) // eslint-disable-line react-hooks/exhaustive-deps
   const selected = view.kind === 'place' ? view.place : null
   const directionsError = routeError ?? (needsFix && !geo.fix && !geo.busy ? geo.error ?? 'Allow location access, or choose a starting point.' : null)
@@ -636,8 +645,8 @@ export default function App() {
       </div>
 
       {toast && <div className="toast" role="status">{toast}</div>}
-      {webcam ? <LiveCameraPicture camera={webcam} view={liveView} strip={liveShows} left={isNarrow ? 8 : dockLeft} onOpen={openWebcam} onClose={closeWebcam} />
-        : liveShows && <LiveCameraStrip view={liveView} along={drive !== null} folded={liveFolded} left={dockLeft} onFold={setLiveFolded} onOpen={openWebcam} onPoint={setPointed} onClose={() => toggleLive(false)} />}
+      {webcam ? <LiveCameraPicture camera={webcam} view={liveView} strip={liveShows} left={isNarrow || tight ? edge : besideLayers} tight={isNarrow || tight} onOpen={openWebcam} onClose={closeWebcam} />
+        : liveShows && <LiveCameraStrip view={liveView} along={drive !== null} folded={liveFolded} left={!pill && (isNarrow || tight) ? edge : besideLayers} tight={tight} from={closedCamera.current} onFold={setLiveFolded} onOpen={openWebcam} onPoint={setPointed} onClose={() => toggleLive(false)} />}
 
       {/* Tower gates. Update-required wins over maintenance; messages never sit on top of either. */}
       {remote.updateRequired ? (

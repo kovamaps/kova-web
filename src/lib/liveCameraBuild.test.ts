@@ -8,6 +8,8 @@ describe('each agency\'s list', () => {
   it('Caltrans', () => {
     expect(caltrans()).toEqual([[3405000, -11829000, '7/tvb44', 'I-10: Vermont']])
     expect(caltrans({ location: { locationName: 'I-110 : (91) S/O Rte 5', latitude: '34.05', longitude: '-118.29' } })[0][3]).toBe('I-110: south of Rte 5')
+    expect(caltrans({ location: { locationName: 'FRE-41-AT SHAW AVE', latitude: '36.8', longitude: '-119.8' } })[0][3]).toBe('Route 41: at Shaw Ave')
+    expect(caltrans({ location: { locationName: 'T263E -- SR-123 : N/O STANFORD AV', latitude: '37.8', longitude: '-122.3' } })[0][3]).toBe('SR-123: north of Stanford Av')
     expect(caltrans({ inService: 'false' })).toEqual([])
     expect(caltrans({}, 'https://evil.example/data/d7/cctv/image/a/a.jpg')).toEqual([])
     expect(caltrans({ location: { locationName: 'x', latitude: '0', longitude: '0' } })).toEqual([])
@@ -53,6 +55,8 @@ describe('each agency\'s list', () => {
 
 it('names in capitals are set as names, mixed case left alone', () => {
   expect(titled('BEN WHITE BLVD AT US 183')).toBe('Ben White Blvd at US 183')
+  expect(titled('DESSAU RD & BRAKER LN (Shropshire)')).toBe('Dessau Rd & Braker Ln (Shropshire)')
+  expect(titled('BURNET RD (IBM DRIVEWAY)')).toBe('Burnet Rd (Ibm Driveway)')
   expect(titled('de la Rue St')).toBe('de la Rue St')
 })
 

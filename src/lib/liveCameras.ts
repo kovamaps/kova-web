@@ -21,7 +21,7 @@ export const LIVE_ZOOM = { counts: 6, pictures: 12, each: 13 }
 /** Pictures in the strip, and so marks on the map that are more than a dot. */
 export const MAX_SHOWN = 12
 /** Along a drive they are listed in the order you meet them. */
-export const MAX_ALONG = 30
+export const MAX_ALONG = 100
 
 const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
@@ -174,8 +174,27 @@ export function frameURL(base: string, stamp: number): string {
 /** What `crossOrigin` its picture needs, the same wherever it is shown: the browser then loads it once. */
 export const crossOriginOf = (c: LiveCamera) => (feedOf(c.feed).readable ? ('anonymous' as const) : undefined)
 
+interface Frame { src: string | null; failed: boolean; at: number }
+/** What each camera last gave, and when. The image itself is kept too, so the browser needn't fetch it to show it again. */
+const frames = new Map<string, Frame & { img?: HTMLImageElement }>()
+const MAX_FRAMES = 60
+export const lastFrame = (id: string): Frame | undefined => frames.get(id)
+export function keepFrame(id: string, src: string | null, at: number, img?: HTMLImageElement) {
+  const had = frames.get(id)
+  frames.delete(id)
+  frames.set(id, src ? { src, failed: false, at, img } : { src: had?.src ?? null, img: had?.img, failed: true, at })
+  if (frames.size > MAX_FRAMES) frames.delete(frames.keys().next().value!)
+}
+
 /** Loads a camera's picture now and gives its address, or fails: no answer, or a card saying there is none. */
 export async function loadFrame(c: LiveCamera, stamp = Date.now()): Promise<string> {
+  try {
+    const { src, img } = await fetchFrame(c, stamp)
+    keepFrame(c.id, src, Date.now(), img)
+    return src
+  } catch (e) { keepFrame(c.id, null, Date.now()); throw e }
+}
+async function fetchFrame(c: LiveCamera, stamp: number): Promise<{ src: string; img: HTMLImageElement }> {
   const src = c.feed === 'singapore' ? await singaporePicture(c.key!, stamp) : frameURL(c.imageUrl!, stamp)
   const readable = crossOriginOf(c)
   const img = new Image()
@@ -187,7 +206,7 @@ export async function loadFrame(c: LiveCamera, stamp = Date.now()): Promise<stri
     img.src = src
   })
   if (readable && showsNotice(img)) throw new Error('no picture')
-  return src
+  return { src, img }
 }
 function showsNotice(img: HTMLImageElement): boolean {
   try {

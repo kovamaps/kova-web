@@ -609,12 +609,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 @keyframes live-dot { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .webcam-live::before { animation: none; } }
 /* ---- live traffic cameras: a strip of pictures, or one picture, docked at the map's foot beside Layers */
-.live-dock { position: absolute; z-index: 2; bottom: 24px; transition: left 0.2s; outline: none; color: var(--text); }
+.app { --live-bottom: 24px; }
+.app:has(.indoor-browse) { --live-bottom: 80px; }
+.live-dock { position: absolute; z-index: 2; left: var(--live-left); bottom: var(--live-bottom); max-width: calc(100vw - var(--live-left) - 16px); transition: left 0.2s; outline: none; color: var(--text); }
 .live-dock button { color: inherit; }
 .live-pill { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 10px 0 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 600; }
 .live-pill:hover { background: var(--surface-2); }
 .live-pill > .msym:first-child, .live-strip header > .msym { color: #0b8a8f; }
 .live-dock[data-state=strip] { right: 120px; max-width: 660px; }
+/* Little room beside the Layers button: the strip goes above it, and a picture over it. */
+.app:has(.live-dock.tight[data-state=strip]) { --live-bottom: 112px; }
+.live-dock.tight[data-state=strip] { right: 16px; }
 .live-strip { width: fit-content; max-width: 100%; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow), var(--shadow-lg); overflow: hidden; animation: panel-in 0.2s ease-out; }
 .live-strip header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px 0 14px; }
 .live-strip header strong { font: 700 14px/1.3 Manrope, Inter, sans-serif; white-space: nowrap; }
@@ -632,7 +637,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .live-name { display: block; padding: 4px 2px 0; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-dock footer { padding: 3px 14px 9px; color: var(--muted); font-size: 11px; line-height: 14px; }
 .live-dock footer a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.live-dock[data-state=picture] { width: 360px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow), var(--shadow-lg); overflow: hidden; animation: panel-in 0.2s ease-out; }
+.live-dock[data-state=picture] { z-index: 3; width: 360px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow), var(--shadow-lg); overflow: hidden; animation: panel-in 0.2s ease-out; }
 .live-dock[data-state=picture] > header { display: flex; align-items: center; gap: 8px; padding: 10px 8px 8px 14px; }
 .live-dock[data-state=picture] > header > div { flex: 1; min-width: 0; }
 .live-dock[data-state=picture] > header strong { display: block; font: 700 15px/1.3 Manrope, Inter, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -650,21 +655,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .live-ways button.on { background: var(--accent); color: var(--surface); }
 /* The camera open, or pointed at in the strip. */
 .live-marker { z-index: 1; width: 34px; height: 34px; background: center / contain no-repeat; pointer-events: none; }
-/* Mapbox's mark and credit step aside: they stay readable whatever the strip does. */
-.app.app:has(.live-dock[data-state=pill]) .mapboxgl-ctrl-bottom-left { bottom: 68px !important; }
-.app.app:has(.live-dock[data-state=strip]) .mapboxgl-ctrl-bottom-left { bottom: 190px !important; }
-.app.app:has(.live-dock[data-state=picture]) .mapboxgl-ctrl-bottom-left { left: 484px !important; }
-.app.app.panel-open:has(.live-dock[data-state=picture]) .mapboxgl-ctrl-bottom-left { left: 896px !important; }
-.app:has(.indoor-browse) .live-dock { bottom: 80px; }
+/* Mapbox's mark must stay readable, so it stands on top of the strip or picture, whose height LiveCameraDock gives. */
+.app.app:not(:has(.indoor-directory)):has(.live-dock) .mapboxgl-ctrl-bottom-left { left: var(--live-left) !important; bottom: calc(var(--live-bottom) + var(--live-height, 0px) + 4px) !important; }
+/* A picture as wide as the room there is would cover the credits' button. */
+.app.app:has(.live-dock.tight[data-state=picture]) .mapboxgl-ctrl-bottom-right { bottom: calc(var(--live-bottom) + var(--live-height, 0px) + 4px) !important; }
 .app:has(.indoor-directory) .live-dock { display: none; }
 @media (max-width: 759px) {
-  .live-dock[data-state=strip] { left: 8px !important; right: 8px; bottom: 108px; }
+  .app:has(.live-dock[data-state=strip]) { --live-bottom: 108px; }
+  .app:has(.live-dock[data-state=picture]) { --live-bottom: 8px; }
+  .live-dock[data-state=strip], .live-dock[data-state=picture] { right: 8px; max-width: none; }
   .live-strip { width: auto; }
-  .live-dock[data-state=picture] { left: 8px !important; right: 8px; bottom: 8px; width: auto; z-index: 20; }
+  .live-dock[data-state=picture] { width: auto; z-index: 20; }
   .live-dock header button { width: 40px; height: 40px; }
+  /* A phone's sheet covers the strip, and a picture covers the sheet: the mark stands on the taller. */
   .app.panel-open .live-dock:not([data-state=picture]) { display: none; }
-  .app.app:has(.live-dock[data-state=strip]):not(.panel-open) .mapboxgl-ctrl-bottom-left { left: 80px !important; bottom: 60px !important; }
-  .app.app:not(.panel-open):has(.live-dock[data-state=picture]) .mapboxgl-ctrl-bottom-left { left: 8px !important; bottom: calc(min(44vh, 300px) + 150px) !important; }
+  .app.app.panel-open:not(:has(.indoor-directory)):has(.live-dock) { --live-sheet: 58%; }
+  .app.app.panel-open.directions-mode:has(.live-dock) { --live-sheet: 70%; }
+  .app.app.panel-open:not(:has(.indoor-directory)):has(.live-dock) .mapboxgl-ctrl-bottom-left { left: 8px !important; bottom: calc(var(--live-sheet) + 2px) !important; }
+  .app.app.panel-open:not(:has(.indoor-directory)):has(.live-dock[data-state=picture]) .mapboxgl-ctrl-bottom-left { bottom: max(var(--live-sheet) + 2px, var(--live-bottom) + var(--live-height, 0px) + 4px) !important; }
 }
 @media (prefers-reduced-motion: reduce) { .live-dock, .live-strip, .live-wait { animation: none !important; transition: none; } .live-thumb img { transition: none; } }
 

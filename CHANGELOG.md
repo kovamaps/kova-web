@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Live traffic cameras far beyond New York** (#80):
-  - **8,623 more cameras:** California's highways, Austin, Iowa, Kentucky, Toronto, York Region, Calgary, British Columbia, London, Hong Kong, Singapore and Finland. Each picture comes straight from the agency, with its name and licence beside it. `docs/traffic-cameras.md` lists them, and why Chicago, Seattle, Sydney and others aren't in yet.
+  - **About 8,600 more cameras:** California's highways, Austin, Iowa, Kentucky, Toronto, York Region, Calgary, British Columbia, London, Hong Kong, Singapore and Finland. Each picture comes straight from the agency, with its name and licence beside it. `docs/traffic-cameras.md` lists them, and why Chicago, Seattle, Sydney and others aren't in yet.
   - **Pictures instead of pins:** turn on Live cams in Layers for a strip of the dozen nearest the middle of the map. The rest are small dots, and counts when you zoom out. The strip folds away.
   - **A picture no longer covers the map:** it opens in a corner, or along the foot of a phone, and the map still moves and answers. Go to the next camera, or another view from the same pole, without closing it.
   - **On a drive,** the live cameras along your route, in the order you meet them.

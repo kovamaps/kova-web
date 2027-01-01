@@ -11,9 +11,13 @@ const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' &
 
 const SMALL = new Set(['and', 'at', 'of', 'the', 'near'])
 const KEEP = /^(?:[NSEW]|[NSEW][EW]|[NSEW]B|US|SR|SH|IH|FM|RM|RR|HWY \d+|II|III|IV|HOV|JCT|UT)$/
-/** "BEN WHITE BLVD SVRD" → "Ben White Blvd Svrd"; a name already in mixed case stays. */
+/** "BEN WHITE BLVD SVRD" → "Ben White Blvd Svrd"; a name already in mixed case stays. A note in brackets is judged by itself. */
 export function titled(name: string): string {
-  if (/[a-z]/.test(name)) return name
+  const notes = /(\([^)]*\))/
+  if (/[a-z]/.test(name.replace(new RegExp(notes, 'g'), ''))) return name
+  return name.split(notes).map((part) => (/[a-z]/.test(part) ? part : capitals(part))).join('')
+}
+function capitals(name: string): string {
   return name.toLowerCase().replace(/[a-z0-9][a-z0-9'’]*/g, (w, at: number) => {
     const up = w.toUpperCase()
     return KEEP.test(up) ? up : at && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1)
@@ -36,14 +40,15 @@ export const parseCaltrans = (json: unknown): LiveRow[] => list(obj(json).data).
   const c = obj(d.cctv), at = obj(c.location), url = text(obj(obj(c.imageData).static).currentImageURL)
   const m = /^https:\/\/cwwp2\.dot\.ca\.gov\/data\/d(\d+)\/cctv\/image\/([\w-]+)\/\2\.jpg$/.exec(url)
   if (!m || text(c.inService) !== 'true') return []
-  const name = text(at.locationName).replace(/^[A-Z]*\d+\s*--\s*/, '').replace(/\(C\s?\d+\)\s*/, '').replace(/\(\d+\)\s*/, '').replace(/\s+:/, ':').replace(/\b([NSEW])\/O\b/g, (_, w: string) => `${WAYS[w]} of`)
-  return row('caltrans', num(at.latitude), num(at.longitude), `${m[1]}/${m[2]}`, name)
+  const name = text(at.locationName).replace(/^[A-Z]{3}-(\d+)-\s*/, 'Route $1: ').replace(/^[A-Z]*\d+[A-Z]?\s*--\s*/, '').replace(/\(C\s?\d+\)\s*/, '').replace(/\(\d+\)\s*/, '').replace(/\s+:/, ':')
+  const colon = name.indexOf(': ') + 1
+  return row('caltrans', num(at.latitude), num(at.longitude), `${m[1]}/${m[2]}`, name.slice(0, colon) + titled(name.slice(colon)).replace(/^ at\b/i, ' at').replace(/\b([NSEW])(?:\/O|of)\b/g, (_, w: string) => `${WAYS[w]} of`))
 })
 
 export const parseAustin = (json: unknown): LiveRow[] => list(json).flatMap((c) => {
   if (c.camera_status !== 'TURNED_ON' || !text(c.screenshot_address).startsWith('https://cctv.austinmobility.io/image/')) return []
   const [lon, lat] = (obj(c.location).coordinates as unknown[] | undefined) ?? []
-  return row('austin', num(lat), num(lon), last(text(c.screenshot_address)), titled(text(c.location_name).trim()).replace(' / ', ' & '))
+  return row('austin', num(lat), num(lon), last(text(c.screenshot_address)), titled(text(c.location_name).trim().replace(/^(\d+) BLK\b/, '$1 BLOCK OF')).replace(' / ', ' & '))
 })
 
 /** Roads only: not rest areas, where people stop, nor weather stations. */
@@ -82,7 +87,7 @@ export const parseBC = (csv: string): LiveRow[] => {
 
 export const parseLondon = (json: unknown): LiveRow[] => list(json).flatMap((c) => {
   const said = new Map(list(c.additionalProperties).map((p) => [text(p.key), text(p.value)]))
-  return said.get('available') === 'true' ? row('london', num(c.lat), num(c.lon), /\/jamcams\.tfl\.gov\.uk\/([\d.]+)\.jpg$/.exec(said.get('imageUrl') ?? '')?.[1] ?? '', text(c.commonName)) : []
+  return said.get('available') === 'true' ? row('london', num(c.lat), num(c.lon), /\/jamcams\.tfl\.gov\.uk\/([\d.]+)\.jpg$/.exec(said.get('imageUrl') ?? '')?.[1] ?? '', titled(text(c.commonName))) : []
 })
 
 export const parseHongKong = (xml: string): LiveRow[] => [...xml.matchAll(/<image>([\s\S]*?)<\/image>/g)].flatMap(([, one]) => {

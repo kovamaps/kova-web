@@ -1,6 +1,6 @@
 # Live traffic cameras
 
-The Live cams layer (off by default, in Layers) shows pictures from public traffic cameras: 8,623 in 12 agencies' lists, and New York's. Speed and red-light cameras are another layer, [CAMERAS.md](CAMERAS.md).
+The Live cams layer (off by default, in Layers) shows pictures from public traffic cameras: about 8,600 in 12 agencies' lists, and New York's. Speed and red-light cameras are another layer, [CAMERAS.md](CAMERAS.md).
 
 ## What is covered
 
@@ -8,9 +8,9 @@ Every feed here is public, needs no key and answers the browser directly. Their 
 
 | Feed | Coverage | Cameras | List | Pictures | Terms |
 | --- | --- | --- | --- | --- | --- |
-| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,672 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
-| [City of Austin](https://data.austintexas.gov/d/b4k4-adkb) | Austin | 515 | Socrata JSON | JPEG, every few min | Public domain |
-| [Iowa DOT](https://www.arcgis.com/home/item.html?id=c4063f200a7b4da5826e2ac86c677cf5) | Iowa: Des Moines, Cedar Rapids, Iowa City, Davenport and the interstates | 656 | ArcGIS layer | JPEG, about every min | CC0 |
+| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,659 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
+| [City of Austin](https://data.austintexas.gov/d/b4k4-adkb) | Austin | 516 | Socrata JSON | JPEG, every few min | Public domain |
+| [Iowa DOT](https://www.arcgis.com/home/item.html?id=c4063f200a7b4da5826e2ac86c677cf5) | Iowa: Des Moines, Cedar Rapids, Iowa City, Davenport and the interstates | 656 | ArcGIS layer | JPEG, about every min | CC0. Also [Iowa DOT's GIS data terms](https://iowadot.gov/policies-statements/terms-use): as is, and whoever uses the data covers the state for claims from that use |
 | [Kentucky (KYTC, TRIMARC)](https://www.arcgis.com/home/item.html?id=54ca2c585b1b4b4dab1e5024f9b9e532) | Louisville, Lexington, northern Kentucky | 236 | ArcGIS layer | JPEG, every 2 min | CC0 |
 | [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) | Toronto | 324 | GeoJSON | JPEG, every 1 to 3 min | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/), with its sentence |
 | [York Region](https://www.arcgis.com/home/item.html?id=a30c307c24524130845a7c6095e58997) | Markham, Vaughan, Richmond Hill, Newmarket | 385 | ArcGIS layer | JPEG, about every min | [York Region Open Data Licence](https://www.arcgis.com/sharing/rest/content/items/78cc02388af248c0b7a30eda6adfade0/data), commercial use allowed, with its sentence |
@@ -75,7 +75,7 @@ Pictures are the point, so a dense map of pins isn't. `LiveCamerasLayer.tsx` dra
 ## Loads
 
 - A picture goes straight from the agency to the visitor's browser, so the agency sees the visitor's address as any website would. Nothing is asked for until the layer is on or a camera is opened, and only for cards scrolled into the strip.
-- An open picture loads again every 60 or 120 s (New York's every 4 s), a card in the strip no more than every 90 s, and neither in a hidden tab.
+- An open picture loads again every 60 or 120 s (New York's every 4 s), a card in the strip no more than every 90 s, and neither in a hidden tab. A picture already had is shown again, not asked for again, when a card scrolls back or a picture is closed.
 - A camera that stops answering keeps its last picture, marked Paused. A "no picture" card says "No picture now" where the agency lets the page read the picture (`isNotice`).
 - Each picture's address is made in `liveFeeds.ts` from a short key that has to look right, so the data files can't send a browser anywhere else.
 
@@ -83,7 +83,7 @@ Pictures are the point, so a dense map of pins isn't. `LiveCamerasLayer.tsx` dra
 
 `npm run data:live-cameras` reads every agency's list into `public/live-cameras/`; add names (`-- toronto london`) for only those. It takes about three minutes. Cameras come and go, so run it every month or so: until then a new camera is missing and a dead one says "No picture now".
 
-Each picture is asked for once, and a camera is left out when nothing answers, when its picture is over a day old, or when three or more cameras show the same "unavailable" card. Finland's and Singapore's aren't asked for: their lists say which are taken. An agency whose list can't be had, or where fewer than a fifth have a picture, keeps its file, and the command ends with 2. `LIST_DROPPED=1` lists what was left out. `index.json` has each file's count, extent and day, and is always made from the files.
+Each picture is asked for once, and a camera is left out when nothing answers, when its picture is over a day old, or when three or more cameras show the same "unavailable" card. Finland's and Singapore's aren't asked for: their lists say which are taken. An agency whose list can't be had, or where fewer than a fifth have a picture, keeps its file, and the command ends with 2. So does one whose list shrinks by over 30 %, in case it is only partly down; `ACCEPT_FEWER=1` takes it anyway. `LIST_DROPPED=1` lists what was left out. `index.json` has each file's count, extent and day, and is always made from the files.
 
 To add an agency: its terms in the tables above, an entry in `LIVE_FEEDS`, a parser in `liveCameraBuild.ts` with a test, and its address in the script's `SOURCES`.
 
@@ -93,4 +93,5 @@ To add an agency: its terms in the tables above, an entry in `LIVE_FEEDS`, a par
 
 ## To do by a person
 
+- Iowa's and Transport for London's own terms pages turn away automated readers, so they were read through a search engine's account of them. Read them once in a browser.
 - Transport for London's terms mention registering as a developer. No key is needed for what Kova does, but [registering](https://api-portal.tfl.gov.uk/) Kova is the tidy thing to do.

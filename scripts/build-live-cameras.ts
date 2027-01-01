@@ -103,7 +103,10 @@ await Promise.all((asked.length ? (asked as FileFeed[]) : all).map(async (feed) 
     const rows = read.ordered(await SOURCES[feed]())
     const { live, dropped } = UNASKED.includes(feed) ? { live: rows, dropped: {} } : read.withPictures(rows, await probe(feed, rows))
     if (live.length < 5 || live.length < rows.length / 5) throw new Error(`only ${live.length} of ${rows.length} have a picture (${JSON.stringify(dropped)})`)
-    writeFileSync(join(out, `${feed}.json`), `{"asOf":"${new Date().toISOString().slice(0, 10)}","cameras":[\n${live.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`)
+    // An agency partly down looks like one that took cameras away: a person has to say which it is.
+    const file = join(out, `${feed}.json`), had = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { cameras: unknown[] }).cameras.length : 0
+    if (live.length < had * 0.7 && !process.env.ACCEPT_FEWER) throw new Error(`only ${live.length} where ${had} are published. If that is right, run it again with ACCEPT_FEWER=1`)
+    writeFileSync(file, `{"asOf":"${new Date().toISOString().slice(0, 10)}","cameras":[\n${live.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`)
     console.log(`${feed}: ${live.length} of ${rows.length}`, dropped)
     if (process.env.LIST_DROPPED) { const kept = new Set(live.map((r) => r[2])); console.log(rows.filter((r) => !kept.has(r[2])).map((r) => LIVE_FEEDS[feed].picture(r[2])).join('\n')) }
   } catch (e) { short = true; console.warn(`${feed}: kept as published. ${(e as Error).message}`) }

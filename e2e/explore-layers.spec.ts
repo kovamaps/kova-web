@@ -159,6 +159,75 @@ test('a New York camera opens its picture, named by its corner, and closes', asy
   await expect(card).toHaveCount(0)
 })
 
+// Mapbox's terms want its mark readable, and a picture is no use off the screen.
+for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800]] as const) for (const where of ['map', 'drive', 'indoor button'] as const) test(`${width} px, ${where}: strip, picture and Mapbox's mark are all on screen, none over another`, async ({ page }) => {
+  await torontoPictures(page)
+  await page.setViewportSize({ width, height })
+  await page.addInitScript(([w]) => { localStorage.setItem('kova.layer.live', '1'); localStorage.setItem('kova.camera.v1', JSON.stringify(w === 'indoor button' ? { latitude: 43.6544, longitude: -79.3807, zoom: 16 } : { latitude: 43.66, longitude: -79.42, zoom: 13 })) }, [where])
+  await page.goto(where === 'drive' ? '/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving' : '/')
+  const mark = page.locator('.mapboxgl-ctrl-logo'), dock = page.locator('.live-dock')
+  await expect(mark).toBeVisible({ timeout: 30_000 })
+  if (where === 'indoor button') await expect(page.locator('.indoor-browse')).toBeVisible({ timeout: 30_000 })
+  const clear = () => expect.poll(async () => {
+    const d = await dock.boundingBox(), m = await mark.boundingBox()
+    if (!m) return 'no mark yet'
+    const on = (b: { x: number; y: number; width: number; height: number }) => b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height
+    if (!on(m)) return `mark off screen: ${JSON.stringify(m)}`
+    if (!d) return null
+    if (!on(d)) return `dock off screen: ${JSON.stringify(d)}`
+    const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.live-dock, .side-panel, .mapboxgl-ctrl-logo, .indoor-browse')?.className ?? '', [m.x + m.width / 2, m.y + m.height / 2])
+    if (!/mapboxgl-ctrl-logo/.test(top)) return `mark under ${top}`
+    // A phone's sheet covers the credits' button with or without a picture.
+    const i = await page.locator('.mapboxgl-ctrl-attrib-button').boundingBox()
+    const over = i && await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.live-dock'), [i.x + i.width / 2, i.y + i.height / 2])
+    return over ? 'credits under the dock' : null
+  }, { timeout: 15_000 }).toBeNull()
+  await clear()
+  if (width < 760 && where === 'drive') {
+    await page.getByText('Details', { exact: true }).first().click()
+    await page.locator('.route-webcams summary').click({ timeout: 30_000 })
+    await page.locator('.route-webcams button').first().click()
+  } else {
+    if (width < 760) await page.getByRole('button', { name: /^Live cameras/ }).click()
+    await expect(page.locator('.live-card').first()).toBeVisible({ timeout: 30_000 })
+    await clear()
+    await page.locator('.live-card').first().click()
+  }
+  await expect(page.getByRole('dialog', { name: /^Traffic camera: / })).toBeVisible()
+  await clear()
+  await page.getByRole('dialog', { name: /^Traffic camera: / }).getByRole('button', { name: 'Close' }).click({ timeout: 5000 })
+  await expect(page.getByRole('dialog', { name: /^Traffic camera: / })).toHaveCount(0)
+})
+
+test('opening and closing a picture asks for nothing twice, and the keyboard comes back to its card', async ({ page }) => {
+  const asked = await torontoPictures(page)
+  await openAt(page, [-79.38, 43.653], 14, ['live'])
+  const card = strip(page).locator('.live-card').nth(1)
+  await expect(card.locator('img')).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(1500)
+  const id = (await card.getAttribute('data-camera'))!, before = asked.length
+  await card.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: /^Traffic camera: / }).getByRole('img')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator(`[data-camera="${id}"]`)).toBeFocused()
+  await page.waitForTimeout(1000)
+  expect(asked.length).toBe(before)
+})
+
+test('a drive whose camera list is late says it is looking, and one that fails says so', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('kova.layer.live', '1'))
+  let answer = () => {}
+  const held = new Promise<void>((r) => { answer = r })
+  await page.route('**/live-cameras/toronto.json', async (r) => { await held; await r.fulfill({ status: 503 }) })
+  await page.goto('/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving')
+  await expect(page.locator('.live-dock')).toContainText('Looking for cameras', { timeout: 30_000 })
+  await page.waitForTimeout(2000)
+  await expect(page.locator('.live-dock')).not.toContainText('None on this drive')
+  answer()
+  await expect(page.locator('.live-dock')).toContainText('Could not be loaded')
+})
+
 test('on a phone the strip starts folded', async ({ page }) => {
   await torontoPictures(page)
   await page.setViewportSize({ width: 390, height: 844 })

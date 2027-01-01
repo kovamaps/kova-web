@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { alongDrive, boxOf, decodeLive, feedsIn, frameURL, inBox, isNotice, liveOnSamples, nearest, parseSingaporePictures, viewsAt, type LiveCamera, type LiveIndex } from './liveCameras'
+import { alongDrive, boxOf, decodeLive, feedsIn, frameURL, inBox, isNotice, liveOnSamples, keepFrame, lastFrame, nearest, parseSingaporePictures, viewsAt, type LiveCamera, type LiveIndex } from './liveCameras'
 import { LIVE_FEEDS, feedOf, type FileFeed } from './liveFeeds'
 import { SampleIndex, sampleRoute } from './roadCameras'
 
@@ -89,5 +89,14 @@ it('takes Singapore\'s pictures only from its own server', () => {
   const urls = parseSingaporePictures({ items: [{ cameras: [{ camera_id: '1001', image: 'https://images.data.gov.sg/a.jpg' }, { camera_id: '1002', image: 'https://evil.example/a.jpg' }, {}] }] })
   expect([...urls]).toEqual([['1001', 'https://images.data.gov.sg/a.jpg']])
   expect(parseSingaporePictures(null).size).toBe(0)
+})
+it('keeps each camera\'s last picture through a dropped one, and not more than it may', () => {
+  expect(lastFrame('a')).toBeUndefined()
+  keepFrame('a', 'one', 1)
+  keepFrame('a', null, 2)
+  expect(lastFrame('a')).toMatchObject({ src: 'one', failed: true, at: 2 })
+  for (let i = 0; i < 60; i++) keepFrame(`n${i}`, 'x', 3)
+  expect(lastFrame('a')).toBeUndefined()
+  expect(lastFrame('n59')).toBeDefined()
 })
 it('asks for a fresh frame', () => expect(frameURL('https://x.example/a.jpg', 5)).toBe('https://x.example/a.jpg?t=5'))

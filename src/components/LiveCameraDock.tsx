@@ -1,14 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
-import { crossOriginOf, loadFrame, viewsAt, type LiveCamera } from '../lib/liveCameras'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { crossOriginOf, lastFrame, loadFrame, viewsAt, type LiveCamera } from '../lib/liveCameras'
 import { feedOf } from '../lib/liveFeeds'
 import { Icon } from './Icon'
 import type { LiveView } from './LiveCamerasLayer'
 
+/** Tells the app how tall the dock is and where it stands, for what has to keep clear of it (styles.css). */
+function useClearance(box: RefObject<HTMLElement | null>, left: number, state: string) {
+  useLayoutEffect(() => {
+    const el = box.current, app = el?.closest<HTMLElement>('.app')
+    if (!el || !app) return
+    app.style.setProperty('--live-left', `${left}px`)
+    const measure = () => app.style.setProperty('--live-height', `${el.offsetHeight}px`)
+    measure()
+    const sized = new ResizeObserver(measure)
+    sized.observe(el)
+    return () => sized.disconnect()
+  }, [box, left, state])
+}
+
 /** A camera's picture, loaded again every `seconds` while it is on screen. One at a time: the next load starts
  *  after the last one settles, so a slow picture never lands on a newer one. Paused while the tab is hidden.
- *  The last good picture stays through a dropped one. */
+ *  The last good picture stays through a dropped one, and one loaded less than `seconds` ago is shown again
+ *  rather than asked for again, wherever it was shown. */
 function usePicture(camera: LiveCamera, seconds: number, on = true): { src: string | null; failed: boolean } {
-  const [state, setState] = useState<{ id: string; src: string | null; failed: boolean }>({ id: camera.id, src: null, failed: false })
+  const [state, setState] = useState<{ id: string; src: string | null; failed: boolean }>(() => ({ id: camera.id, src: null, failed: false, ...lastFrame(camera.id) }))
   const wanted = useRef(camera)
   wanted.current = camera
   useEffect(() => {
@@ -18,6 +33,9 @@ function usePicture(camera: LiveCamera, seconds: number, on = true): { src: stri
     const load = async () => {
       clearTimeout(timer)
       if (!live || busy || document.visibilityState === 'hidden') return
+      const had = lastFrame(camera.id), left = had ? had.at + seconds * 1000 - Date.now() : 0
+      if (had) setState({ id: camera.id, src: had.src, failed: had.failed })
+      if (left > 0) { timer = setTimeout(() => void load(), left); return }
       busy = true
       const src = await loadFrame(wanted.current).catch(() => null)
       busy = false
@@ -46,7 +64,7 @@ function Card({ camera, views, onOpen, onPoint }: { camera: LiveCamera; views: n
   const name = camera.name ?? 'Traffic camera'
   return (
     <li>
-      <button ref={ref} className="live-card" onClick={onOpen} onMouseEnter={() => onPoint(true)} onMouseLeave={() => onPoint(false)} onFocus={() => onPoint(true)} onBlur={() => onPoint(false)} title={name} aria-label={`${name}${camera.view ? `, ${camera.view.toLowerCase()}` : ''}. Open its picture`}>
+      <button ref={ref} className="live-card" data-camera={camera.id} onClick={onOpen} onMouseEnter={() => onPoint(true)} onMouseLeave={() => onPoint(false)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) onPoint(true) }} onBlur={() => onPoint(false)} title={name} aria-label={`${name}${camera.view ? `, ${camera.view.toLowerCase()}` : ''}. Open its picture`}>
         <span className="live-thumb">
           {src ? <img src={src} crossOrigin={crossOriginOf(camera)} alt="" /> : <span className={'muted' + (failed ? '' : ' live-wait')}>{failed ? 'No picture now' : ''}</span>}
           {views > 1 && <span className="live-views">{views} views</span>}
@@ -58,27 +76,38 @@ function Card({ camera, views, onOpen, onPoint }: { camera: LiveCamera; views: n
 }
 
 /** The pictures nearest the middle of the map, or along a drive, in a strip at its foot. Folds to a small button. */
-export function LiveCameraStrip({ view, along, folded, left, onFold, onOpen, onPoint, onClose }: {
-  view: LiveView; along: boolean; folded: boolean; left: number
+export function LiveCameraStrip({ view, along, folded, left, tight, from, onFold, onOpen, onPoint, onClose }: {
+  view: LiveView; along: boolean; folded: boolean; left: number; tight: boolean
+  /** The camera whose picture just closed: focus comes back to its card. */
+  from: string | null
   onFold: (folded: boolean) => void; onOpen: (c: LiveCamera) => void; onPoint: (c: LiveCamera | null) => void; onClose: () => void
 }) {
   const { shown, count, far, state } = view
   const list = useRef<HTMLUListElement>(null)
+  const box = useRef<HTMLElement>(null)
+  useClearance(box, left, `${folded}${shown.length > 0}`)
   const first = shown[0]?.camera.id
   useEffect(() => { if (list.current) list.current.scrollLeft = 0 }, [first])
+  // The card that opened the picture is a new element now. Focus goes to it, unless something else has it.
+  useEffect(() => {
+    if (!from || (document.activeElement && document.activeElement !== document.body)) return
+    const card = box.current?.querySelector<HTMLElement>(`[data-camera="${CSS.escape(from)}"]`) ?? box.current?.querySelector<HTMLElement>('button')
+    card?.focus()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const where = along ? 'on this drive' : 'in view'
   const status = state === 'loading' ? 'Looking for cameras…'
     : far ? (count ? `${count.toLocaleString('en-US')} ${where}. Zoom in for pictures` : 'Zoom in to see them')
+    : count && along && shown.reduce((n, s) => n + s.views, 0) < count ? `First ${shown.length} of ${count.toLocaleString('en-US')} ${where}`
     : count ? (shown.length < count && !along ? `Nearest ${shown.length} of ${count.toLocaleString('en-US')}` : `${count} ${where}`)
     : state === 'missing' ? 'Could not be loaded. Trying again soon' : along ? 'None on this drive' : 'None here'
   if (folded) return (
-    <div className="live-dock" data-state="pill" style={{ left }}>
+    <div ref={box as RefObject<HTMLDivElement | null>} className="live-dock" data-state="pill">
       <button className="live-pill" onClick={() => onFold(false)} aria-expanded={false}><Icon name="videocam" size={18} /> Live cameras{count > 0 && <span className="muted">{count.toLocaleString('en-US')}</span>}<Icon name="expand_less" size={18} /></button>
     </div>
   )
   const by = [...new Set(shown.map((s) => feedOf(s.camera.feed).by))]
   return (
-    <section className="live-dock" data-state={shown.length ? 'strip' : 'pill'} style={{ left }} aria-label="Live traffic cameras">
+    <section ref={box} className={'live-dock' + (tight ? ' tight' : '')} data-state={shown.length ? 'strip' : 'pill'} aria-label="Live traffic cameras">
       <div className="live-strip">
         <header>
           <Icon name="videocam" size={18} />
@@ -99,8 +128,8 @@ export function LiveCameraStrip({ view, along, folded, left, onFold, onOpen, onP
 }
 
 /** One camera's picture, docked at the map's foot. The map beside it stays free to move and tap. */
-export function LiveCameraPicture({ camera, view, left, strip, onOpen, onClose }: {
-  camera: LiveCamera; view: LiveView; left: number
+export function LiveCameraPicture({ camera, view, left, tight, strip, onOpen, onClose }: {
+  camera: LiveCamera; view: LiveView; left: number; /** It takes all the width there is. */ tight: boolean
   /** Whether closing it leads back to the strip. */
   strip: boolean
   onOpen: (c: LiveCamera) => void; onClose: () => void
@@ -108,9 +137,10 @@ export function LiveCameraPicture({ camera, view, left, strip, onOpen, onClose }
   const feed = feedOf(camera.feed)
   const { src, failed } = usePicture(camera, feed.refresh)
   const box = useRef<HTMLElement>(null)
+  useClearance(box, left, 'picture')
   const close = useRef(onClose)
   close.current = onClose
-  // Focus goes to the picture's panel, and back where it was after; the map is not shut off behind it.
+  // Focus goes to the picture's panel, and back where it was after (to its card, LiveCameraStrip sees to); the map is not shut off behind it.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
     box.current?.focus({ preventScroll: true })
@@ -124,7 +154,7 @@ export function LiveCameraPicture({ camera, view, left, strip, onOpen, onClose }
   const name = camera.name ?? 'Traffic camera'
   const quick = feed.refresh < 10
   return (
-    <section ref={box} className="live-dock" data-state="picture" style={{ left }} role="dialog" aria-label={`Traffic camera: ${name}`} tabIndex={-1}>
+    <section ref={box} className={'live-dock' + (tight ? ' tight' : '')} data-state="picture" role="dialog" aria-label={`Traffic camera: ${name}`} tabIndex={-1}>
       <header>
         <div>
           <strong title={name}>{name}</strong>

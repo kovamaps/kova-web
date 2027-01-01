@@ -14,6 +14,8 @@ export interface RouteCameras {
   onRoute: OnRoute<RoadCamera>[]
   /** Live traffic cameras beside the route, in order: listed, and never warned about. */
   webcams: LiveCamera[]
+  /** `missing`: a list of live cameras could not be had yet, and is asked for again. */
+  webcamState: 'loading' | 'ready' | 'missing'
   /** Lights and stop signs on the route. */
   signals: TrafficSignal[]
   /** Whether a lookup is running or ran for the route shown (false: nothing was checked). */
@@ -26,7 +28,7 @@ export interface RouteCameras {
   checkedMeters?: number
 }
 
-const EMPTY: RouteCameras = { active: false, onRoute: [], webcams: [], signals: [], pending: 0, unchecked: 0 }
+const EMPTY: RouteCameras = { active: false, onRoute: [], webcams: [], webcamState: 'loading', signals: [], pending: 0, unchecked: 0 }
 /** Blocks the route itself enters (about 250 km); beyond that the list says how far it checked. */
 export const MAX_BLOCKS = 40
 
@@ -59,6 +61,8 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
     // A route longer than the block limit says how far it was checked instead of looking complete.
     const checkedMeters = truncated ? lastAlongIn(samples, own) : undefined
     let webcams: LiveCamera[] = EMPTY.webcams
+    let webcamState: RouteCameras['webcamState'] = 'loading'
+    let retry: ReturnType<typeof setTimeout> | undefined
     let onRoute: OnRoute<RoadCamera>[] = []
     let onSignals: TrafficSignal[] = []
     const seenCameras = new Set<string>()
@@ -68,10 +72,18 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
     let failedInARow = 0
     const publish = () => {
       if (controller.signal.aborted) return
-      setState({ active: true, onRoute, webcams, signals: onSignals, pending, unchecked, checkedMeters })
+      setState({ active: true, onRoute, webcams, webcamState, signals: onSignals, pending, unchecked, checkedMeters })
     }
     setState({ ...EMPTY, active: true, pending, checkedMeters })
-    if (live) void liveCamerasFor(boxOf(line)).then(({ cameras }) => { webcams = liveOnSamples(index, cameras); publish() })
+    const loadLive = async () => {
+      const { cameras, missing } = await liveCamerasFor(boxOf(line))
+      if (controller.signal.aborted) return
+      webcams = liveOnSamples(index, cameras)
+      webcamState = missing ? 'missing' : 'ready'
+      publish()
+      if (missing) retry = setTimeout(() => void loadLive(), 31_000)
+    }
+    if (live) void loadLive()
     // One block at a time, in route order: the public Overpass servers are shared and rate-limited,
     // and the start of the drive matters first. Only each new block's items are matched.
     void (async () => {
@@ -95,7 +107,7 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
         publish()
       }
     })()
-    return () => controller.abort()
+    return () => { controller.abort(); clearTimeout(retry) }
   }, [line, tolls, live])
   return state
 }

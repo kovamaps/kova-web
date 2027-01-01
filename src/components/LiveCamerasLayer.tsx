@@ -42,13 +42,13 @@ function seenOf(map: MapboxMap, left: number, below: number): { box: Box; centre
 
 /** The live cameras to show for where the map is, or for a drive (`along`, in its order). Still while
  *  a picture is open (`held`), so that the next and previous stay what they were. */
-export function useLiveView(map: MapboxMap | null, enabled: boolean, along: LiveCamera[] | null, left: number, below: number, held: boolean): LiveView {
+export function useLiveView(map: MapboxMap | null, enabled: boolean, along: LiveCamera[] | null, alongState: LiveView['state'], left: number, below: number, held: boolean): LiveView {
   const [view, setView] = useState(NOTHING)
   const hold = useRef(held)
   hold.current = held
   useEffect(() => {
     if (!map || !enabled) { setView(NOTHING); return }
-    if (along) { setView({ shown: alongDrive(along), all: along, count: along.length, far: false, drive: true, state: 'ready' }); return }
+    if (along) { setView({ shown: alongDrive(along), all: along, count: along.length, far: false, drive: true, state: along.length && alongState === 'loading' ? 'ready' : alongState }); return }
     let live = true, turn = 0
     let retry: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {
@@ -71,7 +71,7 @@ export function useLiveView(map: MapboxMap | null, enabled: boolean, along: Live
     sized.observe(map.getContainer())
     run()
     return () => { live = false; clearTimeout(retry); map.off('moveend', run); sized.disconnect() }
-  }, [map, enabled, along, left, below, held])
+  }, [map, enabled, along, alongState, left, below, held])
   return view
 }
 
