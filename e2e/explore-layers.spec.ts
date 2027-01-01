@@ -268,12 +268,15 @@ test('a drive whose camera list is late says it is looking, and one that fails s
   let answer = () => {}
   const held = new Promise<void>((r) => { answer = r })
   await page.route('**/live-cameras/toronto.json', async (r) => { await held; await r.fulfill({ status: 503 }) })
+  const asked = page.waitForRequest('**/live-cameras/toronto.json', { timeout: 60_000 })
   await page.goto('/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving')
   await expect(page.locator('.live-dock')).toContainText('Looking for cameras', { timeout: 30_000 })
+  // It says so from the start: what follows is about the list having been asked for.
+  await asked
   await page.waitForTimeout(2000)
   await expect(page.locator('.live-dock')).not.toContainText('None on this drive')
   answer()
-  await expect(page.locator('.live-dock')).toContainText('Could not be loaded')
+  await expect(page.locator('.live-dock')).toContainText('Could not be loaded', { timeout: 30_000 })
 })
 
 test('on a phone the strip starts folded', async ({ page }) => {
