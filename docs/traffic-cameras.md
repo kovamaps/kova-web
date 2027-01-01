@@ -8,7 +8,7 @@ Every feed here is public, needs no key and answers the browser directly. Their 
 
 | Feed | Coverage | Cameras | List | Pictures | Terms |
 | --- | --- | --- | --- | --- | --- |
-| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,665 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
+| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,668 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
 | [City of Austin](https://data.austintexas.gov/d/b4k4-adkb) | Austin | 516 | Socrata JSON | JPEG, every few min | Public domain |
 | [Iowa DOT](https://www.arcgis.com/home/item.html?id=c4063f200a7b4da5826e2ac86c677cf5) | Iowa: Des Moines, Cedar Rapids, Iowa City, Davenport and the interstates | 656 | ArcGIS layer | JPEG, about every min | CC0. Also [Iowa DOT's GIS data terms](https://iowadot.gov/policies-statements/terms-use): as is, and whoever uses the data covers the state for claims from that use |
 | [Kentucky (KYTC, TRIMARC)](https://www.arcgis.com/home/item.html?id=54ca2c585b1b4b4dab1e5024f9b9e532) | Louisville, Lexington, northern Kentucky | 236 | ArcGIS layer | JPEG, every 2 min | CC0 |

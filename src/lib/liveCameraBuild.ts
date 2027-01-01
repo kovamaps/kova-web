@@ -20,7 +20,7 @@ export function titled(name: string): string {
 function capitals(name: string): string {
   return name.toLowerCase().replace(/[a-z0-9][a-z0-9'’]*/g, (w, at: number) => {
     const up = w.toUpperCase()
-    return KEEP.test(up) ? up : at && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1)
+    return KEEP.test(up) || /^[A-Z]{1,2}\d/.test(up) ? up : at && SMALL.has(w) ? w : w[0].toUpperCase() + w.slice(1)
   })
 }
 const tidy = (name: string) => name.replace(/_/g, ' ').replace(/\s+/g, ' ').replace(/\s+([:,)])/g, '$1').replace(/\(\s+/g, '(').trim()
@@ -40,9 +40,9 @@ export const parseCaltrans = (json: unknown): LiveRow[] => list(obj(json).data).
   const c = obj(d.cctv), at = obj(c.location), url = text(obj(obj(c.imageData).static).currentImageURL)
   const m = /^https:\/\/cwwp2\.dot\.ca\.gov\/data\/d(\d+)\/cctv\/image\/([\w-]+)\/\2\.jpg$/.exec(url)
   if (!m || text(c.inService) !== 'true') return []
-  const name = text(at.locationName).replace(/^[A-Z]{3}-(\d+)-\s*/, 'Route $1: ').replace(/^[A-Z]*\d+[A-Z]?\s*--\s*/, '').replace(/^\s*\(C\s*\d+\s*\)\s*|^\s*:\s*/, '').replace(/^DN-/, 'US-').replace(/\(C\s*\d+\s*\)\s*/, '').replace(/\(\d+\)\s*/, '').replace(/\s+:/, ':')
+  const name = text(at.locationName).replace(/_/g, ' ').replace(/^[A-Z]{3}-(\d+)-\s*/, 'Route $1: ').replace(/^[A-Z]*\d+[A-Z]?\s*--\s*/, '').replace(/^\s*\(C\s*\d+\s*\)\s*|^\s*:\s*/, '').replace(/^DN-/, 'US-').replace(/\(C\s*\d+\s*\)\s*/, '').replace(/\(\d+\)\s*/, '').replace(/\s+:/, ':')
   const colon = name.indexOf(': ') + 1
-  return row('caltrans', num(at.latitude), num(at.longitude), `${m[1]}/${m[2]}`, name.slice(0, colon) + titled(name.slice(colon)).replace(/^ at\b/i, ' at').replace(/\b([NSEW])(?:\/O|of)\b/g, (_, w: string) => `${WAYS[w]} of`))
+  return row('caltrans', num(at.latitude), num(at.longitude), `${m[1]}/${m[2]}`, name.slice(0, colon) + titled(name.slice(colon)).replace(/^ at\b/i, ' at').replace(/\b([NSEW])(?:\/O|of)\b/g, (_, w: string) => `${WAYS[w]} of`).replace(/\bJ([NSEW])O\b/gi, (_, w: string) => `just ${WAYS[w.toUpperCase()]} of`))
 })
 
 export const parseAustin = (json: unknown): LiveRow[] => list(json).flatMap((c) => {

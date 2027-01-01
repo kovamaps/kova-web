@@ -232,6 +232,26 @@ test('opening and closing a picture asks for nothing twice, and the keyboard com
   await expect(page.getByRole('button', { name: /^Live cameras/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(strip(page).getByRole('button', { name: 'Fold the pictures away' })).toBeFocused()
+  await strip(page).getByRole('button', { name: 'Turn live cameras off' }).press('Enter')
+  await expect(page.getByRole('button', { name: /Layers: show/ })).toBeFocused()
+})
+
+test('closing directions with a picture open brings back every camera\'s dot', async ({ page }) => {
+  await torontoPictures(page)
+  await openAt(page, [-79.38, 43.653], 14, ['live'])
+  await page.goto('/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving')
+  await expect(strip(page)).toContainText('on this drive', { timeout: 30_000 })
+  await strip(page).locator('.live-card').first().click()
+  await page.getByRole('button', { name: 'Close directions' }).click()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.waitForFunction(() => {
+    const root = document.getElementById('root')!
+    type Fiber = { memoizedProps?: { map?: Hook }; child?: Fiber; sibling?: Fiber }
+    const find = (f?: Fiber): Hook | undefined => { for (; f; f = f.sibling) { const m = f.memoizedProps?.map; if (m?.jumpTo) return m; const x = find(f.child); if (x) return x } }
+    window.testMap = find((root as unknown as Record<string, Fiber>)[Object.keys(root).find((k) => k.startsWith('__reactContainer'))!])
+    return !!window.testMap
+  })
+  await expect.poll(() => page.evaluate(() => window.testMap!.queryRenderedFeatures({ layers: ['kova-live-camera-dots', 'kova-live-camera-counts'] }).length), { timeout: 20_000 }).toBeGreaterThan(5)
 })
 
 test('a drive whose camera list is late says it is looking, and one that fails says so', async ({ page }) => {

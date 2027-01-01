@@ -65,7 +65,7 @@ export function useLiveView(map: MapboxMap | null, enabled: boolean, along: Live
       const { box, centre } = seenOf(map, left, below)
       const { cameras, missing } = await liveCamerasFor(box)
       if (!live || mine !== turn) return
-      if (hold.current) { setView((v) => ({ ...v, dots: cameras })); return }
+      if (hold.current) { setView((v) => ({ ...v, dots: cameras, drive: false })); return }
       const far = zoom < LIVE_ZOOM.pictures
       setView({ shown: far ? [] : nearest(cameras, centre, box), all: cameras, dots: cameras, count: cameras.filter((c) => inBox(c, box)).length, far, drive: false, state: missing ? 'missing' : 'ready' })
       if (missing) retry = setTimeout(() => void refresh(), 31_000)
