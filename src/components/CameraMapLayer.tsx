@@ -1,29 +1,26 @@
 import mapboxgl, { type GeoJSONSource, type LayerSpecification, type Map as MapboxMap } from 'mapbox-gl'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { PIN_COLOR, PIN_GLYPH, PIN_PIXEL_RATIO, cameraPinId, drawCameraPin } from '../lib/cameraIcons'
 import { cameraDate, cameraIndex, camerasIn, facing, limitLabel, type CameraIndex, type MapCamera } from '../lib/cameraTiles'
 import { ensureStreetsProbe, isStandard, streetsSource } from '../lib/mapStyle'
 import { onOwnTap } from '../lib/ownTaps'
-import { TITLES, loadNYCCameras, nearNYC, type RoadCamera } from '../lib/roadCameras'
+import { TITLES } from '../lib/roadCameras'
 
 const SOURCE = 'kova-map-cameras'
 const DOTS = 'kova-map-camera-dots'
 export const PINS = 'kova-map-camera-pins'
-/** Dots across a city, pins across a neighbourhood and limits on a street. New York's live cameras
- *  come with the rest: where pins crowd, the ones without room stay dots. */
-export const CAMERA_ZOOM = { dots: 10.5, live: 11, pins: 12.3, limits: 14.5 }
-const KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcement', 'trafficCamera'] as const
+/** Dots across a city, pins across a neighbourhood and limits on a street. Where pins crowd, the ones
+ *  without room stay dots. */
+export const CAMERA_ZOOM = { dots: 10.5, pins: 12.3, limits: 14.5 }
+const KINDS = ['fixedRadar', 'redLight', 'averageSpeed', 'enforcement'] as const
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-type Shown = MapCamera | RoadCamera
-const sourceOf = (c: Shown) => ('source' in c ? c.source : null)
-
-function toFeatures(cameras: Shown[]): GeoJSON.FeatureCollection {
+function toFeatures(cameras: MapCamera[]): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: cameras.map((c) => ({
       type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
-      properties: { id: c.id, kind: c.kind, limit: c.maxSpeedKph === undefined ? '' : (limitLabel(c as MapCamera) ?? '').replace(/ .*/, '') },
+      properties: { id: c.id, kind: c.kind, limit: c.maxSpeedKph === undefined ? '' : (limitLabel(c) ?? '').replace(/ .*/, '') },
     })),
   }
 }
@@ -118,18 +115,14 @@ export function cameraCard(c: MapCamera, street: string | null, asOf: string | n
   return el
 }
 
-/** Speed, red-light, average-speed and other enforcement cameras wherever they are mapped, and New
- *  York's live traffic cameras (`webcams`), on the map while you look around. A drive has its own
- *  (RoadCamerasLayer). */
-export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebcam }: { map: MapboxMap; enabled: boolean; webcams: boolean; dark: boolean; onOpenWebcam: (camera: RoadCamera) => void }) {
-  const open = useRef(onOpenWebcam)
-  open.current = onOpenWebcam
-
+/** Speed, red-light, average-speed and other enforcement cameras wherever they are mapped, on the map
+ *  while you look around. A drive has its own (RoadCamerasLayer); live pictures are LiveCamerasLayer's. */
+export function CameraMapLayer({ map, enabled, dark }: { map: MapboxMap; enabled: boolean; dark: boolean }) {
   useEffect(() => {
     if (!enabled) return
     let generation = 0
     let live = true
-    let shown = new Map<string, Shown>()
+    let shown = new Map<string, MapCamera>()
     let index: CameraIndex | null = null
     let taps = 0
     let retry: ReturnType<typeof setTimeout> | undefined
@@ -154,8 +147,7 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
           id: PINS, type: 'symbol', source: SOURCE, minzoom: CAMERA_ZOOM.pins, ...slot,
           layout: {
             'icon-image': ['concat', 'kova-campin-', ['get', 'kind']], 'icon-size': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0.66, 14, 0.82, 16, 1], 'icon-padding': 1,
-            // Where pins crowd, a camera that fines comes before a live picture.
-            'symbol-sort-key': ['match', ['get', 'kind'], 'trafficCamera', 2, 'enforcement', 1, 0],
+            'symbol-sort-key': ['match', ['get', 'kind'], 'enforcement', 1, 0],
             'text-field': ['step', ['zoom'], '', CAMERA_ZOOM.limits, ['get', 'limit']], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1.05], 'text-optional': true, 'text-padding': 0,
           },
           paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.pins, 0, CAMERA_ZOOM.pins + 0.25, 1], 'text-opacity': ['interpolate', ['linear'], ['zoom'], CAMERA_ZOOM.limits, 0, CAMERA_ZOOM.limits + 0.25, 1], 'icon-emissive-strength': 1, 'text-emissive-strength': 1, 'text-color': dark ? '#ffffff' : '#1d1d1f', 'text-halo-color': dark ? '#151a26' : '#ffffff', 'text-halo-width': 1.6 },
@@ -163,7 +155,7 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
         return true
       } catch { return false /* style loading; style.load runs it again */ }
     }
-    const draw = (cameras: Shown[]) => {
+    const draw = (cameras: MapCamera[]) => {
       shown = new Map(cameras.map((c) => [c.id, c]))
       if (ensure()) (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(toFeatures(cameras))
     }
@@ -175,29 +167,25 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
       // A margin, so a small pan shows cameras already drawn.
       const dy = (b.getNorth() - b.getSouth()) / 4, dx = (b.getEast() - b.getWest()) / 4
       const box = { south: b.getSouth() - dy, west: b.getWest() - dx, north: b.getNorth() + dy, east: b.getEast() + dx }
-      const c = map.getCenter()
-      const [fixed, webcams] = await Promise.all([camerasIn(box), liveOn && zoom >= CAMERA_ZOOM.live && nearNYC(c.lat, c.lng) ? loadNYCCameras() : []])
+      const fixed = await camerasIn(box)
       if (!live || mine !== generation) return
       // A file that failed is asked for again; until then what is drawn stays.
       if (!fixed) { retry = setTimeout(() => void refresh(), 31_000); return }
-      const seen = (x: Shown) => x.lat >= box.south && x.lat <= box.north && x.lon >= box.west && x.lon <= box.east
-      draw([...fixed.filter(seen), ...webcams.filter(seen)])
+      const seen = (x: MapCamera) => x.lat >= box.south && x.lat <= box.north && x.lon >= box.west && x.lon <= box.east
+      draw(fixed.filter(seen))
     }
     const run = () => void refresh()
     const styled = () => { ensure(); (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(shown.size ? toFeatures([...shown.values()]) : EMPTY) }
     const off = onOwnTap(map, PINS, ([f]) => {
       const c = shown.get(String(f.properties?.id))
       if (!c) return false
-      if (c.kind === 'trafficCamera') { popup.remove(); open.current(c) }
-      else if (sourceOf(c)) {
-        const show = () => popup.setDOMContent(cameraCard(c as MapCamera, streetAt(map, c), cameraDate(index, (c as MapCamera).source)))
-        const tap = ++taps
-        popup.setLngLat([c.lon, c.lat])
-        show()
-        popup.addTo(map)
-        // The street's name is in tiles that may load only now.
-        if (!streetAt(map, c)) { ensureStreetsProbe(map); map.once('idle', () => { if (tap === taps && popup.isOpen() && streetAt(map, c)) show() }) }
-      }
+      const show = () => popup.setDOMContent(cameraCard(c, streetAt(map, c), cameraDate(index, c.source)))
+      const tap = ++taps
+      popup.setLngLat([c.lon, c.lat])
+      show()
+      popup.addTo(map)
+      // The street's name is in tiles that may load only now.
+      if (!streetAt(map, c)) { ensureStreetsProbe(map); map.once('idle', () => { if (tap === taps && popup.isOpen() && streetAt(map, c)) show() }) }
       return true
     })
     map.on('moveend', run)
@@ -213,6 +201,6 @@ export function CameraMapLayer({ map, enabled, webcams: liveOn, dark, onOpenWebc
       map.off('style.load', styled)
       try { for (const id of [PINS, DOTS]) if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(SOURCE)) map.removeSource(SOURCE) } catch { /* map gone */ }
     }
-  }, [map, enabled, liveOn, dark])
+  }, [map, enabled, dark])
   return null
 }

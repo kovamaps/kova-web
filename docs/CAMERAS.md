@@ -1,6 +1,6 @@
 # Cameras on the map
 
-The Cameras layer (on by default, in Layers) marks speed, red-light, average-speed and other enforcement cameras worldwide, and New York's live traffic cameras. Dots from zoom 10.5 (live cameras 11), pins from 12.3, limits from 14.5. Where pins crowd, the ones without room stay dots, enforcement cameras first. A tap opens a card with only what the data has: kind, street, limit, the way it faces, source and date. During directions the route's own cameras show instead (`RoadCamerasLayer`).
+The Speed cams layer (off by default, in Layers) marks speed, red-light, average-speed and other enforcement cameras worldwide. Dots from zoom 10.5, pins from 12.3, limits from 14.5. Where pins crowd, the ones without room stay dots. A tap opens a card with only what the data has: kind, street, limit, the way it faces, source and date. During directions the route's own cameras show instead (`RoadCamerasLayer`), layer on or off. Live pictures are another layer: [traffic-cameras.md](traffic-cameras.md).
 
 ## Data
 
@@ -16,7 +16,6 @@ The Cameras layer (on by default, in Layers) marks speed, red-light, average-spe
 | open.toronto.ca, Red Light Cameras (Open Government Licence – Toronto) | Red light. Ontario ended its speed cameras in November 2025. The file doesn't say which approach each one watches |
 | data.act.gov.au `426s-vdu4` (CC BY 4.0) | Canberra's fixed, average-speed and red-light cameras, the last of which check speed too. Not the places a van may stop at, nor ones taken down. Its attribution is below |
 | data.cityofnewyork.us `pvqr-7yc4`, `inkn-q76z` | New York's speed and red-light cameras, from their tickets (below) |
-| NYC DOT, through our `google` function's `/nyc/cameras` | Live pictures, not enforcement |
 
 On December 24, 2026: Chicago 509 sites, Washington DC 333, Toronto 295, Edmonton 68, Calgary 57 and Canberra 28. A site listed once per approach is one pin, and its card names every way it faces ("Faces east and west"). A city's own record replaces OpenStreetMap's copy within 60 m. OpenStreetMap tags every kind `speed_camera`, so a city's red-light camera replaces a speed camera there too (`sameKind`): 43 in Calgary, 13 in Edmonton, 13 in Washington DC, 3 in Canberra and 2 in Toronto. A red-light camera beside a city's speed camera stays. New York is the exception: there a camera somebody mapped wins over a corner within 80 m.
 
@@ -39,8 +38,8 @@ Where a road's parts at the corner post different limits, the card gives none. T
 
 ## Switches in Tower
 
-- `features.map_cameras`: this whole layer and its button. Read by the web only.
-- `features.toll_traffic_cameras`: New York's live cameras here, and those and toll points on a drive, as on iPhone and Android. Maintenance doesn't pause it.
+- `features.map_cameras`: this layer and the live cameras, and their buttons. Read by the web only.
+- `features.toll_traffic_cameras`: live cameras, and toll points on a drive, as on iPhone and Android. Maintenance doesn't pause it.
 
 Both are on unless Tower says `false`, for everyone or in `platform_overrides.web`. See [SUPABASE.md](SUPABASE.md).
 

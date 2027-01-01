@@ -44,7 +44,7 @@ for (const [city, latitude, longitude, card] of [
   ['Canberra', -35.27941, 149.12925, ['Red', 'Northbourne Avenue / London Circuit', 'ACT Government']],
 ] as const) test(`${city}'s own cameras are on the map`, async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 })
-  await page.addInitScript((c) => localStorage.setItem('kova.camera.v1', JSON.stringify(c)), { latitude, longitude, zoom: 16.5 })
+  await page.addInitScript((c) => { localStorage.setItem('kova.camera.v1', JSON.stringify(c)); localStorage.setItem('kova.layer.cameras', '1') }, { latitude, longitude, zoom: 16.5 })
   await page.goto('/')
   const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
   test.skip(!webgl, 'No WebGL in this browser, so the map cannot render')

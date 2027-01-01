@@ -9,8 +9,9 @@ import { Icon } from './components/Icon'
 import { SpeedLimitsLayer } from './components/SpeedLimitsLayer'
 import { RoadCamerasLayer, useRouteCameras } from './components/RoadCamerasLayer'
 import { CameraMapLayer } from './components/CameraMapLayer'
-import { TrafficCameraView } from './components/TrafficCameraView'
-import type { RoadCamera } from './lib/roadCameras'
+import { LiveCamerasLayer, bringClear, useLiveView } from './components/LiveCamerasLayer'
+import { LiveCameraPicture, LiveCameraStrip } from './components/LiveCameraDock'
+import type { LiveCamera } from './lib/liveCameras'
 import { TransitLayer } from './components/TransitLayer'
 import { TreeLayer } from './components/TreeLayer'
 import { LayersControl } from './components/LayersControl'
@@ -98,14 +99,18 @@ export default function App() {
   const [selectedRoute, setSelectedRoute] = useState(0)
   const [routeBusy, setRouteBusy] = useState(false)
   const [routeError, setRouteError] = useState<string | null>(null)
-  const [webcam, setWebcam] = useState<RoadCamera | null>(null)
+  /** The live camera whose picture is open, and the one pointed at in the strip. */
+  const [webcam, setWebcam] = useState<LiveCamera | null>(null)
+  const [pointed, setPointed] = useState<LiveCamera | null>(null)
   const [modeTimes, setModeTimes] = useState<Partial<Record<TravelMode, number>>>({})
   const [when, setWhen] = useState<When>({ kind: 'now' })
   const [base, setBase] = useState<BaseMap>('default')
   const [traffic, setTraffic] = useState(false)
   const [speedLimits, setSpeedLimits] = useState(false)
   const [transitMap, setTransitMap] = useState(() => layerOn('transit', false))
-  const [cameraMap, setCameraMap] = useState(() => layerOn('cameras', true))
+  const [cameraMap, setCameraMap] = useState(() => layerOn('cameras', false))
+  const [liveMap, setLiveMap] = useState(() => layerOn('live', false))
+  const [liveFolded, setLiveFolded] = useState(() => window.innerWidth < 760)
   const [showReports, setShowReports] = useState(true)
   const [reports, setReports] = useState<TrafficReport[]>([])
   const [camera, setCamera] = useState<{ bounds: Bounds; center: { latitude: number; longitude: number }; zoom: number } | null>(null)
@@ -120,7 +125,8 @@ export default function App() {
   /** The bottom of the right edge's column, where the compass and floor button go. */
   const [rail, setRail] = useState<HTMLElement | null>(null)
   const [is3D, setIs3D] = useState(prefers3D)
-  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 760)
+  const [width, setWidth] = useState(() => window.innerWidth)
+  const isNarrow = width < 760
   const dark = usePrefersDark()
   const remote = useRemoteControls(user?.id ?? null)
   const can = (f: Parameters<typeof allows>[1]) => allows(remote.config, f)
@@ -135,8 +141,9 @@ export default function App() {
   const ruralOn = can('ruralDetail')
   const treesOn = can('mapTrees')
   const camerasOn = can('mapCameras')
-  // Tower's switch for toll points and New York's live cameras. By its contract maintenance doesn't change it.
+  // Tower's switch for toll points and live cameras. By its contract maintenance doesn't change it.
   const tollsOn = remote.config.features.tollTrafficCameras
+  const liveOn = camerasOn && tollsOn
   useEffect(() => {
     if (!voiceOn) window.speechSynthesis?.cancel()
   }, [voiceOn])
@@ -150,7 +157,7 @@ export default function App() {
   }, [user?.id, syncOn])
 
   useEffect(() => {
-    const on = () => setIsNarrow(window.innerWidth < 760)
+    const on = () => setWidth(window.innerWidth)
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
@@ -323,8 +330,7 @@ export default function App() {
   // ---- directions
   const needsFix = view.kind === 'directions' && view.stops.some((s) => s.kind === 'me')
   // Cameras, tolls, lights and stop signs along the driving route shown, as on iPhone's drive.
-  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired, tollsOn)
-  const closeWebcam = useCallback(() => setWebcam(null), [])
+  const routeCameras = useRouteCameras(view.kind === 'directions' ? routes[selectedRoute] ?? null : null, !remote.maintenance && !remote.updateRequired, tollsOn, liveOn)
   useEffect(() => {
     if (needsFix && !geo.fix && !geo.busy && !geo.error) geo.locate()
   }, [needsFix, geo])
@@ -422,6 +428,24 @@ export default function App() {
   // Which place, search or route is open; a dropped pin getting its name is still the same one.
   const opened = view.kind === 'home' ? null : view.kind === 'place' ? `${view.place.latitude},${view.place.longitude}` : view.kind === 'results' ? view.query : view.kind
   const leftInset = isNarrow ? 0 : (panelOpen ? EDGE + PANEL_WIDTH : 0)
+  // Live cameras: along a drive's route in its order, and elsewhere those nearest the middle of the map.
+  // A picture opened from a drive's list brings the drive's others with it.
+  const drive = view.kind === 'directions' && routeCameras.active ? routeCameras.webcams : null
+  const liveReady = liveOn && !remote.maintenance && !remote.updateRequired
+  const liveShows = liveReady && liveMap
+  // Turned off in Tower: an open picture goes too.
+  useEffect(() => { if (!liveReady) setWebcam(null) }, [liveReady])
+  const liveView = useLiveView(mapInstance, liveShows || (webcam !== null && drive !== null), drive, routeCameras.webcamState, leftInset, !isNarrow && !liveFolded ? 190 : 0, webcam !== null)
+  const besideLayers = (isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)
+  // A picture needs 376 px, and a strip is little use under that.
+  const tight = !isNarrow && width - besideLayers < 400
+  const edge = isNarrow ? 8 : leftInset + 16
+  const pill = liveFolded || !liveView.shown.length
+  const closedCamera = useRef<string | null>(null)
+  const openWebcam = useCallback((c: LiveCamera) => { closedCamera.current = c.id; setPointed(null); setWebcam(c) }, [])
+  const closeWebcam = useCallback(() => setWebcam(null), [])
+  const toggleLive = (v: boolean) => { closedCamera.current = null; setLiveMap(v); keepLayer('live', v); setWebcam(null); if (v) setLiveFolded(isNarrow) }
+  useEffect(() => { if (webcam && mapInstance) bringClear(mapInstance, webcam, leftInset) }, [webcam, mapInstance]) // eslint-disable-line react-hooks/exhaustive-deps
   const selected = view.kind === 'place' ? view.place : null
   const directionsError = routeError ?? (needsFix && !geo.fix && !geo.busy ? geo.error ?? 'Allow location access, or choose a starting point.' : null)
   const activeChip = view.kind === 'results' ? CATEGORIES.find((c) => c.query === view.query)?.label ?? null : null
@@ -469,9 +493,10 @@ export default function App() {
       />
       {mapInstance && <TreeLayer map={mapInstance} enabled={treesOn && base !== 'satellite' && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <TransitLayer map={mapInstance} enabled={transitMap && transitOn && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenPlace={(p) => openPlace(p, { fly: false })} />}
-      {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} onOpenWebcam={setWebcam} />}
+      {mapInstance && <RoadCamerasLayer map={mapInstance} data={routeCameras} />}
+      {mapInstance && <LiveCamerasLayer map={mapInstance} view={liveView} chosen={webcam ?? (liveView.shown.some((x) => x.camera.id === pointed?.id) ? pointed : null)} dark={dark && base !== 'satellite'} onOpen={openWebcam} />}
       {/* A drive marks its own cameras, and only those. */}
-      {mapInstance && <CameraMapLayer map={mapInstance} webcams={tollsOn} enabled={cameraMap && camerasOn && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} onOpenWebcam={setWebcam} />}
+      {mapInstance && <CameraMapLayer map={mapInstance} enabled={cameraMap && camerasOn && view.kind !== 'directions' && !remote.maintenance && !remote.updateRequired} dark={dark && base !== 'satellite'} />}
       {mapInstance && <SpeedLimitsLayer map={mapInstance} enabled={speedLimits && speedOn && !remote.maintenance && !remote.updateRequired} />}
       {mapInstance && <IndoorLayer map={mapInstance} rail={rail} enabled={indoorOn} inset={leftInset} opened={opened} onOpenPlace={(p) => openPlace(p, { fly: false })} placeLabels={placeLabelsOn} satellite={base === 'satellite'} dark={dark && base !== 'satellite'} left={(isNarrow ? 8 : leftInset + 16) + (isNarrow ? 72 : 92)} />}
       </Suspense>
@@ -564,7 +589,7 @@ export default function App() {
               camerasUnchecked={routeCameras.unchecked}
               camerasCheckedMeters={routeCameras.checkedMeters}
               webcams={routeCameras.webcams}
-              onOpenWebcam={setWebcam}
+              onOpenWebcam={openWebcam}
             />
           )}
           {view.kind === 'saved' && (
@@ -611,7 +636,7 @@ export default function App() {
 
       {base !== 'satellite' && !isNarrow && camera && camera.zoom >= 14 && !!mapInstance?.getLayer('kova-unpaved-roads') && <div className="surface-key" title="Only roads explicitly tagged unpaved by the map provider are marked. Other surfaces may be unknown."><i />Mapped unpaved roads</div>}
       <div className="layers-wrap" style={{ left: (isNarrow ? 8 : leftInset + 16) }}>
-        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} camerasAvailable={camerasOn} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
+        <LayersControl version={VERSION_LABEL} transitAvailable={transitOn} transit={transitMap} onTransit={(v) => { setTransitMap(v); keepLayer('transit', v) }} camerasAvailable={camerasOn} cameras={cameraMap} onCameras={(v) => { setCameraMap(v); keepLayer('cameras', v) }} liveAvailable={liveOn} live={liveMap} onLive={toggleLive} speedLimitsAvailable={speedOn} trafficAvailable={trafficOn} speedLimits={speedLimits} onSpeedLimits={setSpeedLimits} base={base} traffic={traffic} reports={showReports && reportsOn} reportsAvailable={reportsOn} signedIn={!!user} onBase={setBase} onTraffic={setTraffic} onReports={setShowReports} />
       </div>
 
       <div className="banners" style={{ left: isNarrow ? 8 : leftInset + 16 }}>
@@ -620,7 +645,8 @@ export default function App() {
       </div>
 
       {toast && <div className="toast" role="status">{toast}</div>}
-      {webcam && <TrafficCameraView camera={webcam} onClose={closeWebcam} />}
+      {webcam ? <LiveCameraPicture camera={webcam} view={liveView} strip={liveShows} left={isNarrow || tight ? edge : besideLayers} tight={isNarrow || tight} onOpen={openWebcam} onClose={closeWebcam} />
+        : liveShows && (mapInstance || drive) && <LiveCameraStrip view={liveView} along={drive !== null} folded={liveFolded} left={!pill && (isNarrow || tight) ? edge : besideLayers} tight={tight} from={closedCamera.current} onFold={setLiveFolded} onOpen={openWebcam} onPoint={setPointed} onClose={() => { toggleLive(false); document.querySelector<HTMLElement>('.layers-tile')?.focus() /* where it is turned on again */ }} />}
 
       {/* Tower gates. Update-required wins over maintenance; messages never sit on top of either. */}
       {remote.updateRequired ? (

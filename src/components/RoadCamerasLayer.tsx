@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { GeoJSONSource, Map, MapMouseEvent } from 'mapbox-gl'
+import type { GeoJSONSource, Map } from 'mapbox-gl'
 import type { Route } from '../lib/types'
 import {
-  SampleIndex, blockOf, camerasOnRoute, loadBlock, loadNYCCameras, nearNYC, routeBlocks, sampleRoute, signalsOnRoute, webcamsNearRoute,
+  SampleIndex, blockOf, camerasOnRoute, loadBlock, routeBlocks, sampleRoute, signalsOnRoute,
   type OnRoute, type RoadCamera, type TrafficSignal,
 } from '../lib/roadCameras'
+import { boxOf, liveCamerasFor, liveOnSamples, type LiveCamera } from '../lib/liveCameras'
 import { ICON_PIXEL_RATIO, SIGNAL_ICON, cameraIconId, drawCamera, drawStopSign, drawTrafficLight } from '../lib/cameraIcons'
 import type { CameraKind } from '../lib/roadCameras'
 
 export interface RouteCameras {
   /** Cameras and tolls the route drives into, in order, with how far along the route. */
   onRoute: OnRoute<RoadCamera>[]
-  /** NYC DOT webcams beside the route (drawn, never warned about). */
-  webcams: RoadCamera[]
+  /** Live traffic cameras beside the route, in order: listed, and never warned about. */
+  webcams: LiveCamera[]
+  /** `missing`: a list of live cameras could not be had yet, and is asked for again. */
+  webcamState: 'loading' | 'ready' | 'missing'
   /** Lights and stop signs on the route. */
   signals: TrafficSignal[]
   /** Whether a lookup is running or ran for the route shown (false: nothing was checked). */
@@ -25,7 +28,7 @@ export interface RouteCameras {
   checkedMeters?: number
 }
 
-const EMPTY: RouteCameras = { active: false, onRoute: [], webcams: [], signals: [], pending: 0, unchecked: 0 }
+const EMPTY: RouteCameras = { active: false, onRoute: [], webcams: [], webcamState: 'loading', signals: [], pending: 0, unchecked: 0 }
 /** Blocks the route itself enters (about 250 km); beyond that the list says how far it checked. */
 export const MAX_BLOCKS = 40
 
@@ -42,8 +45,8 @@ function lastAlongIn(samples: { lat: number; lon: number; along: number }[], key
 const isToll = (c: RoadCamera) => c.kind === 'tollGantry' || c.kind === 'tollBooth'
 
 /** Cameras, tolls, webcams and signals along a driving route, filled in block by block. `tolls` is
- *  Tower's switch for toll points and New York's webcams. */
-export function useRouteCameras(route: Route | null, enabled: boolean, tolls = true): RouteCameras {
+ *  Tower's switch for toll points and live cameras; `live` whether live cameras show at all. */
+export function useRouteCameras(route: Route | null, enabled: boolean, tolls = true, live = tolls): RouteCameras {
   const [state, setState] = useState<RouteCameras>(EMPTY)
   const line = enabled && route?.mode === 'driving' ? route.geometry.coordinates : null
   useEffect(() => {
@@ -57,7 +60,9 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
     const { keys: blocks, own, truncated } = routeBlocks(line, MAX_BLOCKS)
     // A route longer than the block limit says how far it was checked instead of looking complete.
     const checkedMeters = truncated ? lastAlongIn(samples, own) : undefined
-    let webcams: RoadCamera[] = []
+    let webcams: LiveCamera[] = EMPTY.webcams
+    let webcamState: RouteCameras['webcamState'] = 'loading'
+    let retry: ReturnType<typeof setTimeout> | undefined
     let onRoute: OnRoute<RoadCamera>[] = []
     let onSignals: TrafficSignal[] = []
     const seenCameras = new Set<string>()
@@ -67,12 +72,18 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
     let failedInARow = 0
     const publish = () => {
       if (controller.signal.aborted) return
-      setState({ active: true, onRoute, webcams: webcamsNearRoute(index, webcams), signals: onSignals, pending, unchecked, checkedMeters })
+      setState({ active: true, onRoute, webcams, webcamState, signals: onSignals, pending, unchecked, checkedMeters })
     }
     setState({ ...EMPTY, active: true, pending, checkedMeters })
-    if (tolls && samples.some((s) => nearNYC(s.lat, s.lon))) {
-      void loadNYCCameras().then((list) => { webcams = list; publish() })
+    const loadLive = async () => {
+      const { cameras, missing } = await liveCamerasFor(boxOf(line))
+      if (controller.signal.aborted) return
+      webcams = liveOnSamples(index, cameras)
+      webcamState = missing ? 'missing' : 'ready'
+      publish()
+      if (missing) retry = setTimeout(() => void loadLive(), 31_000)
     }
+    if (live) void loadLive()
     // One block at a time, in route order: the public Overpass servers are shared and rate-limited,
     // and the start of the drive matters first. Only each new block's items are matched.
     void (async () => {
@@ -96,8 +107,8 @@ export function useRouteCameras(route: Route | null, enabled: boolean, tolls = t
         publish()
       }
     })()
-    return () => controller.abort()
-  }, [line, tolls])
+    return () => { controller.abort(); clearTimeout(retry) }
+  }, [line, tolls, live])
   return state
 }
 
@@ -110,18 +121,17 @@ function addIcons(map: Map) {
   if (!map.hasImage(SIGNAL_ICON.light)) map.addImage(SIGNAL_ICON.light, drawTrafficLight(), opts)
 }
 
-/** Draws the route's cameras as sign-style tiles, its lights and stop signs, and its webcams. */
-export function RoadCamerasLayer({ map, data, onOpenWebcam }: { map: Map; data: RouteCameras; onOpenWebcam: (camera: RoadCamera) => void }) {
+/** Draws the route's cameras as sign-style tiles, and its lights and stop signs. Live cameras are LiveCamerasLayer's. */
+export function RoadCamerasLayer({ map, data }: { map: Map; data: RouteCameras }) {
   const features = useMemo<GeoJSON.FeatureCollection>(() => {
     const out: GeoJSON.Feature[] = []
     for (const s of data.signals) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: { icon: SIGNAL_ICON[s.kind], z: 0 } })
-    for (const c of data.webcams) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { icon: cameraIconId('trafficCamera'), z: 1, webcam: c.id } })
     for (const { item: c } of data.onRoute) {
       const limit = c.maxSpeedKph === undefined ? undefined : Math.round(c.maxSpeedKph * 0.621371)
       out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { icon: cameraIconId(c.kind, limit), z: 2 } })
     }
     return { type: 'FeatureCollection', features: out }
-  }, [data])
+  }, [data.signals, data.onRoute])
 
   useEffect(() => {
     const ensure = () => {
@@ -146,28 +156,14 @@ export function RoadCamerasLayer({ map, data, onOpenWebcam }: { map: Map; data: 
       const m = /^kova-cam-([a-zA-Z]+)(?:-(\d+))?$/.exec(e.id)
       if (m && !map.hasImage(e.id)) map.addImage(e.id, drawCamera(m[1] as CameraKind, m[2] === undefined ? undefined : Number(m[2])), { pixelRatio: ICON_PIXEL_RATIO })
     }
-    const click = (e: MapMouseEvent) => {
-      const f = map.queryRenderedFeatures(e.point, { layers: [LAYER] }).find((x) => x.properties?.webcam)
-      const cam = f && data.webcams.find((c) => c.id === f.properties!.webcam)
-      if (cam) onOpenWebcam(cam)
-    }
-    // Only webcams do anything on click, so only they get the pointer.
-    const enter = (e: MapMouseEvent) => { map.getCanvas().style.cursor = e.features?.some((x) => x.properties?.webcam) ? 'pointer' : '' }
-    const leave = () => { map.getCanvas().style.cursor = '' }
     map.on('styleimagemissing', missing)
     map.on('style.load', ensure)
-    map.on('click', LAYER, click)
-    map.on('mousemove', LAYER, enter)
-    map.on('mouseleave', LAYER, leave)
     ensure()
     return () => {
       map.off('styleimagemissing', missing)
       map.off('style.load', ensure)
-      map.off('click', LAYER, click)
-      map.off('mousemove', LAYER, enter)
-      map.off('mouseleave', LAYER, leave)
     }
-  }, [map, features, data.webcams, onOpenWebcam])
+  }, [map, features])
 
   useEffect(() => () => {
     if (!map.getStyle()) return

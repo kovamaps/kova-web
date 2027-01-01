@@ -5,6 +5,7 @@ import type { Stop } from '../lib/url'
 import { Icon } from './Icon'
 import { StopField } from './StopField'
 import { isToll, warningDetail, warningTitle, type OnRoute, type RoadCamera } from '../lib/roadCameras'
+import type { LiveCamera } from '../lib/liveCameras'
 
 export type When = { kind: 'now' } | { kind: 'depart'; at: string } | { kind: 'arrive'; at: string }
 
@@ -16,9 +17,9 @@ interface Props {
   camerasUnchecked?: number
   /** Metres checked, when the route is longer than the camera lookup covers. */
   camerasCheckedMeters?: number
-  /** NYC traffic webcams beside the route, and how to open one. */
-  webcams?: RoadCamera[]
-  onOpenWebcam?: (camera: RoadCamera) => void
+  /** Live traffic cameras beside the route, in order, and how to open one. */
+  webcams?: LiveCamera[]
+  onOpenWebcam?: (camera: LiveCamera) => void
   transitAvailable: boolean
   speedLimitsAvailable: boolean
   trafficAvailable: boolean
@@ -233,7 +234,7 @@ export function DirectionsPanel(p: Props) {
                 )}
                 {(p.webcams?.length ?? 0) > 0 && p.onOpenWebcam && (
                   <details className="route-webcams">
-                    <summary><Icon name="videocam" size={18} /> {p.webcams!.length} live traffic {p.webcams!.length === 1 ? 'camera' : 'cameras'} along the way</summary>
+                    <summary><Icon name="videocam" size={18} /> {p.webcams!.length} live {p.webcams!.length === 1 ? 'camera' : 'cameras'} along the way</summary>
                     <ul>
                       {p.webcams!.map((c) => (
                         <li key={c.id}><button className="link-plain" onClick={() => p.onOpenWebcam!(c)}>{c.name ?? 'Traffic camera'}</button></li>

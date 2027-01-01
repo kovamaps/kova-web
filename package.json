@@ -11,6 +11,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "data:rebuild": "bash scripts/rebuild-map-data.sh",
+    "data:live-cameras": "vite-node scripts/build-live-cameras.ts",
     "audit:us": "node scripts/audit-us.mjs",
     "e2e:all": "E2E_ALL=1 playwright test",
     "e2e:live": "E2E_LIVE=1 playwright test --project=chrome"
