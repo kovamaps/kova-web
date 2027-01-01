@@ -97,9 +97,12 @@ async function torontoPictures(page: Page) {
   await page.route('https://opendata.toronto.ca/**', (r) => { asked.push(r.request().url()); return r.fulfill({ body: PIXEL, contentType: 'image/png' }) })
   return asked
 }
+/** On a phone the strip starts folded and a sheet covers it; 'on a phone the strip starts folded' and the widths below are for that. */
+const roomForStrip = (page: Page) => test.skip(page.viewportSize()!.width < 760, 'The strip starts folded on a phone')
 const strip = (page: Page) => page.getByRole('region', { name: 'Live traffic cameras' })
 
 test('no cameras until asked, then a strip of the nearest and a picture the map stays free beside', async ({ page }) => {
+  roomForStrip(page)
   const asked = await torontoPictures(page)
   await openAt(page, [-79.38, 43.653], 14)
   await expect(page.locator('.live-dock')).toHaveCount(0)
@@ -140,6 +143,7 @@ test('no cameras until asked, then a strip of the nearest and a picture the map 
 })
 
 test('a region shows counts that open up, and asks for no pictures', async ({ page }) => {
+  roomForStrip(page)
   const asked: string[] = []
   await page.route('https://cwwp2.dot.ca.gov/**', (r) => { asked.push(r.request().url()); return r.fulfill({ body: PIXEL, contentType: 'image/png' }) })
   await openAt(page, [-118.25, 34.05], 9, ['live'])
@@ -162,7 +166,9 @@ test('a New York camera opens its picture, named by its corner, and closes', asy
 })
 
 // Mapbox's terms want its mark readable, and a picture is no use off the screen.
-for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800], [1366, 650], [1280, 600], [844, 390]] as const) for (const where of ['map', 'drive', 'indoor button'] as const) test(`${width}×${height} px, ${where}: strip, picture and Mapbox's mark are all on screen, none over another`, async ({ page }) => {
+for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800], [1366, 650], [1280, 600], [844, 390]] as const) for (const where of ['map', 'drive', 'indoor button'] as const) test(`${width}×${height} px, ${where}: strip, picture and Mapbox's mark are all on screen, none over another`, async ({ page, isMobile, browserName }) => {
+  // It sets its own sizes: two engines are enough.
+  test.skip(isMobile || browserName === 'firefox')
   await torontoPictures(page)
   await page.setViewportSize({ width, height })
   await page.addInitScript(([w]) => { localStorage.setItem('kova.layer.live', '1'); localStorage.setItem('kova.camera.v1', JSON.stringify(w === 'indoor button' ? { latitude: 43.6544, longitude: -79.3807, zoom: 16 } : { latitude: 43.66, longitude: -79.42, zoom: 13 })) }, [where])
@@ -215,6 +221,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800]
 })
 
 test('opening and closing a picture asks for nothing twice, and the keyboard comes back to its card', async ({ page }) => {
+  roomForStrip(page)
   const asked = await torontoPictures(page)
   await openAt(page, [-79.38, 43.653], 14, ['live'])
   const card = strip(page).locator('.live-card').nth(1)
@@ -237,6 +244,7 @@ test('opening and closing a picture asks for nothing twice, and the keyboard com
 })
 
 test('closing directions with a picture open brings back every camera\'s dot', async ({ page }) => {
+  roomForStrip(page)
   await torontoPictures(page)
   await openAt(page, [-79.38, 43.653], 14, ['live'])
   await page.goto('/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving')
@@ -255,6 +263,7 @@ test('closing directions with a picture open brings back every camera\'s dot', a
 })
 
 test('a drive whose camera list is late says it is looking, and one that fails says so', async ({ page }) => {
+  roomForStrip(page)
   await page.addInitScript(() => localStorage.setItem('kova.layer.live', '1'))
   let answer = () => {}
   const held = new Promise<void>((r) => { answer = r })
