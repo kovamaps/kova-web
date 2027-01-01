@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   OVERPASS_ENDPOINTS, PER_SERVER_MS, SampleIndex, blockOf, blockQuery, cameraKind, camerasOnRoute, covers, mergeTollLanes, overpass, parseCameras,
   parseDirections, parseMaxspeed, parseNYCCameras, parseSignals, loadBlock, routeBlocks, sampleRoute, signalsOnRoute, warningDetail, warningTitle,
-  webcamsNearRoute, type RoadCamera,
+  type RoadCamera,
 } from './roadCameras'
 
 const node = (id: number, lat: number, lon: number, tags: Record<string, string> = {}) => ({ type: 'node', id, lat, lon, tags })
@@ -97,7 +97,6 @@ describe('coverage and the route', () => {
     const on = camerasOnRoute(new SampleIndex(samples), cams)
     expect(on.map((o) => o.item.id)).toEqual(['radar', 'toll'])
     expect(on[1].alongMeters).toBeGreaterThan(800)
-    expect(webcamsNearRoute(new SampleIndex(samples), cams).map((c) => c.id)).toEqual(['web'])
   })
   it('never lists a camera already behind you or facing the other way', () => {
     // The route drives north from 40.000 to 40.010. A camera at 40.005 facing south (180°) sees

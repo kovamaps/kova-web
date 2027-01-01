@@ -12,7 +12,8 @@ type Hook = { jumpTo(o: object): void; once(e: string, f: () => void): void; tri
 declare global { interface Window { testMap?: Hook } }
 
 /** The app's map, found through React, moved to a place. */
-async function openAt(page: Page, center: [number, number], zoom: number) {
+async function openAt(page: Page, center: [number, number], zoom: number, layers: ('cameras' | 'live')[] = []) {
+  await page.addInitScript((on) => { for (const l of on) if (localStorage.getItem(`kova.layer.${l}`) === null) localStorage.setItem(`kova.layer.${l}`, '1') }, layers)
   // The app starts there, rather than drawing somewhere else first.
   await page.addInitScript(([[longitude, latitude], z]) => localStorage.setItem('kova.camera.v1', JSON.stringify({ longitude, latitude, zoom: z })), [center, zoom] as const)
   await page.goto('/')
@@ -42,14 +43,14 @@ async function tap(page: Page, layer: string, text = '') {
 }
 
 test('a speed camera on the map says what it is, and the layer turns off', async ({ page }) => {
-  await openAt(page, [-73.8526, 40.7368], 15)
+  await openAt(page, [-73.8526, 40.7368], 15, ['cameras'])
   await tap(page, 'kova-map-camera-pins', '"limit":"35"')
   const card = page.getByRole('group', { name: /radar|speed/i })
   await expect(card).toContainText('Speed Camera')
   await expect(card).toContainText('35')
   await expect(card).toContainText('Faces east')
   await expect(card).toContainText('OpenStreetMap contributors')
-  await (await openLayers(page)).getByRole('button', { name: 'Cameras' }).click()
+  await (await openLayers(page)).getByRole('button', { name: 'Speed cams' }).click()
   await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
 })
 
@@ -90,18 +91,67 @@ const CORS = { 'Access-Control-Allow-Origin': '*' }
 const tower = (page: Page, features: object) => page.route('**/rest/v1/app_config*', (r) => r.fulfill({ json: [{ key: 'features', value: features }], headers: CORS }))
 const liveCamera = (page: Page) => page.route('**/functions/v1/google/nyc/cameras', (r) => r.fulfill({ json: [{ id: 'test-1', name: 'Broadway @ 23 St', latitude: 40.7415, longitude: -73.9893, area: 'Manhattan', isOnline: 'true', imageUrl: 'https://webcams.nyctmc.org/api/cameras/test-1/image' }], headers: CORS }))
 
-test('New York\'s live and speed cameras are there at city zoom', async ({ page }) => {
-  await liveCamera(page)
-  await openAt(page, [-73.985, 40.74], 12.6)
-  await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
-  await expect.poll(() => spot(page, 'kova-map-camera-dots', 'trafficCamera'), { timeout: 30_000 }).not.toBeNull()
+/** Toronto's pictures, answered here; what was asked for is counted. */
+async function torontoPictures(page: Page) {
+  const asked: string[] = []
+  await page.route('https://opendata.toronto.ca/**', (r) => { asked.push(r.request().url()); return r.fulfill({ body: PIXEL, contentType: 'image/png' }) })
+  return asked
+}
+const strip = (page: Page) => page.getByRole('region', { name: 'Live traffic cameras' })
+
+test('no cameras until asked, then a strip of the nearest and a picture the map stays free beside', async ({ page }) => {
+  const asked = await torontoPictures(page)
+  await openAt(page, [-79.38, 43.653], 14)
+  await expect(page.locator('.live-dock')).toHaveCount(0)
+  expect(await page.evaluate(() => ['kova-map-camera-pins', 'kova-map-camera-dots'].some((l) => !!window.testMap!.getLayer(l)))).toBe(false)
+  await (await openLayers(page)).getByRole('button', { name: 'Live cams' }).click()
+  await leaveLayers(page)
+  await expect(strip(page)).toContainText(/Nearest 12 of \d+/, { timeout: 30_000 })
+  await expect(strip(page)).toContainText('City of Toronto')
+  await expect(strip(page).getByRole('listitem')).toHaveCount(12)
+  // Only what is scrolled into the strip is asked for.
+  await expect.poll(() => asked.length).toBeGreaterThan(0)
+  expect(new Set(asked.map((u) => u.split('?')[0])).size).toBeLessThan(12)
+  // No carpet: a mark for each picture at most, and dots for the rest.
+  await expect.poll(() => spot(page, 'kova-live-camera-dots'), { timeout: 30_000 }).not.toBeNull()
+  expect(await page.evaluate(() => window.testMap!.queryRenderedFeatures({ layers: ['kova-live-camera-pins'] }).length)).toBeLessThanOrEqual(12)
+
+  await strip(page).getByRole('button').filter({ has: page.locator('.live-thumb') }).first().click()
+  const picture = page.getByRole('dialog', { name: /^Traffic camera: / })
+  await expect(picture.getByRole('img', { name: /^Latest picture from / })).toBeVisible()
+  await expect(picture.getByRole('link', { name: 'Open Government Licence – Toronto' })).toBeVisible()
+  // The picture takes a corner, and the map answers beside it.
+  const box = (await picture.boundingBox())!, { width, height } = page.viewportSize()!
+  expect(box.width * box.height).toBeLessThan(width * height * 0.25)
+  const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('kova.camera.v1')!).zoom as number)
+  const before = await zoom()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(zoom, { timeout: 15_000 }).toBeGreaterThan(before)
+  const first = await picture.getAttribute('aria-label')
+  await picture.getByRole('button', { name: 'Next camera' }).click()
+  await expect(picture).not.toHaveAttribute('aria-label', first!)
+  await page.keyboard.press('Escape')
+  await expect(picture).toHaveCount(0)
+  await strip(page).getByRole('button', { name: 'Turn live cameras off' }).click()
+  await expect(page.locator('.live-dock')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('kova.layer.live'))).toBe('0')
 })
 
-test('a live camera opens its picture, named by its corner, and closes', async ({ page }) => {
+test('a region shows counts that open up, and asks for no pictures', async ({ page }) => {
+  const asked: string[] = []
+  await page.route('https://cwwp2.dot.ca.gov/**', (r) => { asked.push(r.request().url()); return r.fulfill({ body: PIXEL, contentType: 'image/png' }) })
+  await openAt(page, [-118.25, 34.05], 9, ['live'])
+  await expect(strip(page)).toContainText('Zoom in for pictures', { timeout: 30_000 })
+  await tap(page, 'kova-live-camera-counts')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('kova.camera.v1')!).zoom as number), { timeout: 15_000 }).toBeGreaterThan(9.9)
+  expect(asked).toEqual([])
+})
+
+test('a New York camera opens its picture, named by its corner, and closes', async ({ page }) => {
   await liveCamera(page)
   await page.route('**/api/cameras/test-1/image*', (r) => r.fulfill({ body: PIXEL, contentType: 'image/png' }))
-  await openAt(page, [-73.9893, 40.7415], 17)
-  await tap(page, 'kova-map-camera-pins', 'trafficCamera')
+  await openAt(page, [-73.9893, 40.7415], 17, ['live'])
+  await tap(page, 'kova-live-camera-dots', 'test-1')
   const card = page.getByRole('dialog', { name: 'Traffic camera: Broadway @ 23 St' })
   await expect(card.getByRole('img', { name: /Live picture from Broadway/ })).toBeVisible()
   await expect(card.getByText('Live', { exact: true })).toBeVisible()
@@ -109,21 +159,37 @@ test('a live camera opens its picture, named by its corner, and closes', async (
   await expect(card).toHaveCount(0)
 })
 
-test('Tower turns the live cameras off and leaves the rest', async ({ page }) => {
-  await liveCamera(page)
-  await tower(page, { toll_traffic_cameras: false })
-  await openAt(page, [-73.985, 40.74], 12.6)
-  await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
-  expect(await spot(page, 'kova-map-camera-dots', 'trafficCamera')).toBeNull()
+test('on a phone the strip starts folded', async ({ page }) => {
+  await torontoPictures(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openAt(page, [-79.38, 43.653], 14, ['live'])
+  const pill = page.getByRole('button', { name: /^Live cameras/ })
+  await expect(pill).toBeVisible({ timeout: 30_000 })
+  await expect(strip(page)).toHaveCount(0)
+  await pill.click()
+  await expect(strip(page).getByRole('listitem').first()).toBeVisible({ timeout: 30_000 })
+  await strip(page).getByRole('button', { name: 'Fold the pictures away' }).click()
+  await expect(strip(page)).toHaveCount(0)
 })
 
-test('Tower turns the whole camera layer off, button and all', async ({ page }) => {
+test('Tower turns the live cameras off and leaves the rest', async ({ page }) => {
+  await tower(page, { toll_traffic_cameras: false })
+  await openAt(page, [-73.985, 40.74], 12.6, ['cameras', 'live'])
+  await expect.poll(() => spot(page, 'kova-map-camera-pins', 'fixedRadar'), { timeout: 30_000 }).not.toBeNull()
+  await expect(page.locator('.live-dock')).toHaveCount(0)
+  const menu = await openLayers(page)
+  await expect(menu.getByRole('button', { name: 'Speed cams' })).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Live cams' })).toHaveCount(0)
+})
+
+test('Tower turns both camera layers off, buttons and all', async ({ page }) => {
   await tower(page, { map_cameras: false })
-  await openAt(page, [-73.985, 40.74], 12.6)
+  await openAt(page, [-73.985, 40.74], 12.6, ['cameras', 'live'])
   const menu = await openLayers(page)
   await expect(menu.getByRole('button', { name: 'Transit', exact: true })).toBeVisible()
-  await expect(menu.getByRole('button', { name: 'Cameras' })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: /cams$/ })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => !!window.testMap!.getLayer('kova-map-camera-pins'))).toBe(false)
+  await expect(page.locator('.live-dock')).toHaveCount(0)
 })
 
 test('bus routes run under the rail lines, with their numbers', async ({ page }) => {

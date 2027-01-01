@@ -562,11 +562,6 @@ export function signalsOnRoute(index: SampleIndex, signals: TrafficSignal[]): Tr
   return signals.filter((s) => index.near(s, 18).length > 0)
 }
 
-/** Traffic webcams within `meters` of the drive. */
-export function webcamsNearRoute(index: SampleIndex, cameras: RoadCamera[], meters = 150): RoadCamera[] {
-  return cameras.filter((c) => c.kind === 'trafficCamera' && index.near(c, meters).length > 0)
-}
-
 /** What the route list says for a camera: "Toll Camera ahead". */
 export function warningTitle(c: RoadCamera): string {
   return `${TITLES[c.kind]} ahead`
