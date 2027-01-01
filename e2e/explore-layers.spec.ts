@@ -107,7 +107,7 @@ test('no cameras until asked, then a strip of the nearest and a picture the map 
   await (await openLayers(page)).getByRole('button', { name: 'Live cams' }).click()
   await leaveLayers(page)
   await expect(strip(page)).toContainText(/Nearest 12 of \d+/, { timeout: 30_000 })
-  await expect(strip(page)).toContainText('City of Toronto')
+  await expect(strip(page)).toContainText('Open Government Licence – Toronto')
   await expect(strip(page).getByRole('listitem')).toHaveCount(12)
   // Only what is scrolled into the strip is asked for.
   await expect.poll(() => asked.length).toBeGreaterThan(0)
@@ -132,6 +132,8 @@ test('no cameras until asked, then a strip of the nearest and a picture the map 
   await expect(picture).not.toHaveAttribute('aria-label', first!)
   await page.keyboard.press('Escape')
   await expect(picture).toHaveCount(0)
+  // The map was zoomed meanwhile: the strip takes in its new cameras, and with fewer of them its buttons move.
+  await page.waitForTimeout(1000)
   await strip(page).getByRole('button', { name: 'Turn live cameras off' }).click()
   await expect(page.locator('.live-dock')).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('kova.layer.live'))).toBe('0')
@@ -160,11 +162,13 @@ test('a New York camera opens its picture, named by its corner, and closes', asy
 })
 
 // Mapbox's terms want its mark readable, and a picture is no use off the screen.
-for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800]] as const) for (const where of ['map', 'drive', 'indoor button'] as const) test(`${width} px, ${where}: strip, picture and Mapbox's mark are all on screen, none over another`, async ({ page }) => {
+for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800], [1366, 650], [1280, 600], [844, 390]] as const) for (const where of ['map', 'drive', 'indoor button'] as const) test(`${width}×${height} px, ${where}: strip, picture and Mapbox's mark are all on screen, none over another`, async ({ page }) => {
   await torontoPictures(page)
   await page.setViewportSize({ width, height })
   await page.addInitScript(([w]) => { localStorage.setItem('kova.layer.live', '1'); localStorage.setItem('kova.camera.v1', JSON.stringify(w === 'indoor button' ? { latitude: 43.6544, longitude: -79.3807, zoom: 16 } : { latitude: 43.66, longitude: -79.42, zoom: 13 })) }, [where])
   await page.goto(where === 'drive' ? '/?from=43.6453,-79.3806&to=43.6677,-79.3948&mode=driving' : '/')
+  // A phone on its side sees no camera at that zoom, so no strip.
+  test.skip(height < 500 && where === 'indoor button')
   const mark = page.locator('.mapboxgl-ctrl-logo'), dock = page.locator('.live-dock')
   await expect(mark).toBeVisible({ timeout: 30_000 })
   if (where === 'indoor button') await expect(page.locator('.indoor-browse')).toBeVisible({ timeout: 30_000 })
@@ -175,12 +179,17 @@ for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800]
     if (!on(m)) return `mark off screen: ${JSON.stringify(m)}`
     if (!d) return null
     if (!on(d)) return `dock off screen: ${JSON.stringify(d)}`
-    const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.live-dock, .side-panel, .mapboxgl-ctrl-logo, .indoor-browse')?.className ?? '', [m.x + m.width / 2, m.y + m.height / 2])
+    // The strip's box is as wide as it may get: only what shows of it counts.
+    const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.live-dock, .side-panel, .search-wrap, .chips-wrap, .indoor-browse, .mapboxgl-ctrl-logo, .layers-wrap')?.className ?? 'something else', [m.x + m.width / 2, m.y + m.height / 2])
     if (!/mapboxgl-ctrl-logo/.test(top)) return `mark under ${top}`
     // A phone's sheet covers the credits' button with or without a picture.
     const i = await page.locator('.mapboxgl-ctrl-attrib-button').boundingBox()
     const over = i && await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.live-dock'), [i.x + i.width / 2, i.y + i.height / 2])
-    return over ? 'credits under the dock' : null
+    if (over) return 'credits under the dock'
+    // Its name is at the top, where a short window has the search box.
+    const name = await page.locator('.live-dock header strong').boundingBox({ timeout: 500 }).catch(() => null)
+    const reads = !name || await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.live-dock'), [name.x + 8, name.y + name.height / 2])
+    return reads ? null : 'the camera\'s name is covered'
   }, { timeout: 15_000 }).toBeNull()
   await clear()
   if (width < 760 && where === 'drive') {
@@ -195,6 +204,12 @@ for (const [width, height] of [[390, 844], [820, 1180], [1000, 800], [1280, 800]
   }
   await expect(page.getByRole('dialog', { name: /^Traffic camera: / })).toBeVisible()
   await clear()
+  // The Layers menu is there to use beside an open picture. A phone's sheet covers its button.
+  if (width >= 760 && height > 500) {
+    const menu = await openLayers(page)
+    for (const b of await menu.locator('button:enabled').all()) await b.click({ trial: true, timeout: 3000 })
+    await page.mouse.move(width - 100, 300)
+  }
   await page.getByRole('dialog', { name: /^Traffic camera: / }).getByRole('button', { name: 'Close' }).click({ timeout: 5000 })
   await expect(page.getByRole('dialog', { name: /^Traffic camera: / })).toHaveCount(0)
 })
@@ -213,6 +228,10 @@ test('opening and closing a picture asks for nothing twice, and the keyboard com
   await expect(page.locator(`[data-camera="${id}"]`)).toBeFocused()
   await page.waitForTimeout(1000)
   expect(asked.length).toBe(before)
+  await strip(page).getByRole('button', { name: 'Fold the pictures away' }).press('Enter')
+  await expect(page.getByRole('button', { name: /^Live cameras/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Fold the pictures away' })).toBeFocused()
 })
 
 test('a drive whose camera list is late says it is looking, and one that fails says so', async ({ page }) => {

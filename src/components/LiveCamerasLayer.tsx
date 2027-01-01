@@ -16,6 +16,8 @@ export interface LiveView {
   shown: Shown[]
   /** Every camera loaded, for the other ways a pole looks. */
   all: LiveCamera[]
+  /** Those on the map, which go on with it while a picture holds the rest still. */
+  dots: LiveCamera[]
   /** How many are in view, or on the drive. */
   count: number
   /** Too far out for pictures. */
@@ -25,7 +27,7 @@ export interface LiveView {
   /** `missing`: a list could not be had, so fewer may show than there are. */
   state: 'loading' | 'ready' | 'missing'
 }
-const NOTHING: LiveView = { shown: [], all: [], count: 0, far: false, drive: false, state: 'loading' }
+const NOTHING: LiveView = { shown: [], all: [], dots: [], count: 0, far: false, drive: false, state: 'loading' }
 
 const features = (cameras: LiveCamera[]): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection', features: cameras.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: c.id } })),
@@ -48,21 +50,24 @@ export function useLiveView(map: MapboxMap | null, enabled: boolean, along: Live
   hold.current = held
   useEffect(() => {
     if (!map || !enabled) { setView(NOTHING); return }
-    if (along) { setView({ shown: alongDrive(along), all: along, count: along.length, far: false, drive: true, state: along.length && alongState === 'loading' ? 'ready' : alongState }); return }
+    if (along) { setView({ shown: alongDrive(along), all: along, dots: along, count: along.length, far: false, drive: true, state: along.length && alongState === 'loading' ? 'ready' : alongState }); return }
     let live = true, turn = 0
     let retry: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {
       const mine = ++turn
       clearTimeout(retry)
       // The map has no size while the rest of the app loads; `sized` says when it has.
-      if (hold.current || !map.getContainer().clientWidth) return
+      if (!map.getContainer().clientWidth) return
       const zoom = map.getZoom()
-      if (zoom < LIVE_ZOOM.counts) { setView({ ...NOTHING, far: true, state: 'ready' }); return }
+      if (zoom < LIVE_ZOOM.counts) {
+        if (hold.current) return
+        setView({ ...NOTHING, far: true, state: 'ready' }); return }
       const { box, centre } = seenOf(map, left, below)
       const { cameras, missing } = await liveCamerasFor(box)
       if (!live || mine !== turn) return
+      if (hold.current) { setView((v) => ({ ...v, dots: cameras })); return }
       const far = zoom < LIVE_ZOOM.pictures
-      setView({ shown: far ? [] : nearest(cameras, centre, box), all: cameras, count: cameras.filter((c) => inBox(c, box)).length, far, drive: false, state: missing ? 'missing' : 'ready' })
+      setView({ shown: far ? [] : nearest(cameras, centre, box), all: cameras, dots: cameras, count: cameras.filter((c) => inBox(c, box)).length, far, drive: false, state: missing ? 'missing' : 'ready' })
       if (missing) retry = setTimeout(() => void refresh(), 31_000)
     }
     const run = () => void refresh()
@@ -111,7 +116,7 @@ export function LiveCamerasLayer({ map, view, chosen, dark, onOpen }: { map: Map
         add({ id: PICKS, type: 'symbol', source: PICKED, layout: { 'icon-image': pin, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.62, 16, 0.82], 'icon-padding': 1 }, paint: { 'icon-emissive-strength': 1 } })
       } catch { /* style loading; style.load runs it again */ }
     }
-    const find = (id: unknown) => [...now.current.view.all, ...(now.current.chosen ? [now.current.chosen] : [])].find((c) => c.id === id)
+    const find = (id: unknown) => [...now.current.view.all, ...now.current.view.dots, ...(now.current.chosen ? [now.current.chosen] : [])].find((c) => c.id === id)
     const openOne = ([f]: GeoJSON.Feature[]) => { const c = find(f.properties?.id); if (c) open.current(c); return !!c }
     const off = [
       onOwnTap(map, COUNTS, ([f]) => {
@@ -131,8 +136,8 @@ export function LiveCamerasLayer({ map, view, chosen, dark, onOpen }: { map: Map
   }, [map, dark])
 
   // Only what changed is handed to the map: a pan within one agency's cameras leaves the dots as they are.
-  const { all, shown, drive } = view
-  useEffect(() => { (sourceOf(map, ALL))?.setData(everyOne(view)) }, [map, drive, all.length, all[0]?.id, all[all.length - 1]?.id])
+  const { dots, shown, drive } = view
+  useEffect(() => { (sourceOf(map, ALL))?.setData(everyOne(view)) }, [map, drive, dots.length, dots[0]?.id, dots[dots.length - 1]?.id])
   useEffect(() => { (sourceOf(map, PICKED))?.setData(picks({ view, chosen })) }, [map, shown, chosen])
   // An element rather than a layer: nothing the map itself draws, a station's icon say, covers it.
   useEffect(() => {
@@ -147,7 +152,7 @@ export function LiveCamerasLayer({ map, view, chosen, dark, onOpen }: { map: Map
   return null
 }
 const sourceOf = (map: MapboxMap, id: string) => { try { return map.getSource(id) as GeoJSONSource | undefined } catch { return undefined } }
-const everyOne = (view: LiveView) => features(view.drive ? [] : view.all)
+const everyOne = (view: LiveView) => features(view.drive ? [] : view.dots)
 const picks = ({ view, chosen }: { view: LiveView; chosen: LiveCamera | null }) => features(view.shown.map((s) => s.camera).filter((c) => c.id !== chosen?.id))
 
 let pin: string | null = null

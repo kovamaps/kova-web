@@ -10,10 +10,11 @@ function useClearance(box: RefObject<HTMLElement | null>, left: number, state: s
     const el = box.current, app = el?.closest<HTMLElement>('.app')
     if (!el || !app) return
     app.style.setProperty('--live-left', `${left}px`)
-    const measure = () => app.style.setProperty('--live-height', `${el.offsetHeight}px`)
+    const measure = () => { app.style.setProperty('--live-height', `${el.offsetHeight}px`); app.style.setProperty('--live-width', `${(el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0}px`) }
     measure()
     const sized = new ResizeObserver(measure)
     sized.observe(el)
+    if (el.firstElementChild) sized.observe(el.firstElementChild)
     return () => sized.disconnect()
   }, [box, left, state])
 }
@@ -94,6 +95,10 @@ export function LiveCameraStrip({ view, along, folded, left, tight, from, onFold
     const card = box.current?.querySelector<HTMLElement>(`[data-camera="${CSS.escape(from)}"]`) ?? box.current?.querySelector<HTMLElement>('button')
     card?.focus()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Folding takes the button that was pressed away: focus goes to the one that undoes it.
+  const pressed = useRef(false)
+  const fold = (v: boolean) => { pressed.current = true; onFold(v) }
+  useEffect(() => { if (pressed.current) box.current?.querySelector<HTMLElement>(folded ? 'button' : 'header button')?.focus(); pressed.current = false }, [folded])
   const where = along ? 'on this drive' : 'in view'
   const status = state === 'loading' ? 'Looking for cameras…'
     : far ? (count ? `${count.toLocaleString('en-US')} ${where}. Zoom in for pictures` : 'Zoom in to see them')
@@ -102,10 +107,13 @@ export function LiveCameraStrip({ view, along, folded, left, tight, from, onFold
     : state === 'missing' ? 'Could not be loaded. Trying again soon' : along ? 'None on this drive' : 'None here'
   if (folded) return (
     <div ref={box as RefObject<HTMLDivElement | null>} className="live-dock" data-state="pill">
-      <button className="live-pill" onClick={() => onFold(false)} aria-expanded={false}><Icon name="videocam" size={18} /> Live cameras{count > 0 && <span className="muted">{count.toLocaleString('en-US')}</span>}<Icon name="expand_less" size={18} /></button>
+      <button className="live-pill" onClick={() => fold(false)} aria-expanded={false}><Icon name="videocam" size={18} /> Live cameras{count > 0 && <span className="muted">{count.toLocaleString('en-US')}</span>}<Icon name="expand_less" size={18} /></button>
     </div>
   )
-  const by = [...new Set(shown.map((s) => feedOf(s.camera.feed).by))]
+  // What a licence asks to be said is said wherever its pictures are.
+  const feeds = [...new Set(shown.map((s) => feedOf(s.camera.feed)))]
+  const plain = feeds.filter((f) => !f.credit).map((f) => f.by)
+  const credits = [...(plain.length ? [`Pictures: ${plain.join(', ')}`] : []), ...feeds.flatMap((f) => f.credit ?? [])].join(' ')
   return (
     <section ref={box} className={'live-dock' + (tight ? ' tight' : '')} data-state={shown.length ? 'strip' : 'pill'} aria-label="Live traffic cameras">
       <div className="live-strip">
@@ -113,13 +121,13 @@ export function LiveCameraStrip({ view, along, folded, left, tight, from, onFold
           <Icon name="videocam" size={18} />
           <strong>Live cameras</strong>
           <span className="muted small" aria-live="polite">{status}</span>
-          {shown.length > 0 && <button onClick={() => onFold(true)} aria-label="Fold the pictures away" title="Fold away"><Icon name="expand_more" size={20} /></button>}
+          {shown.length > 0 && <button onClick={() => fold(true)} aria-label="Fold the pictures away" title="Fold away"><Icon name="expand_more" size={20} /></button>}
           <button onClick={onClose} aria-label="Turn live cameras off" title="Turn off"><Icon name="close" size={18} /></button>
         </header>
         {shown.length > 0 && (
           <>
             <ul ref={list}>{shown.map(({ camera, views }) => <Card key={camera.id} camera={camera} views={views} onOpen={() => onOpen(camera)} onPoint={(on) => onPoint(on ? camera : null)} />)}</ul>
-            <footer>Pictures: {by.join(', ')}</footer>
+            <footer>{credits}</footer>
           </>
         )}
       </div>
@@ -148,7 +156,9 @@ export function LiveCameraPicture({ camera, view, left, tight, strip, onOpen, on
     window.addEventListener('keydown', key)
     return () => { window.removeEventListener('keydown', key); if (opener?.isConnected) opener.focus({ preventScroll: true }) }
   }, [])
-  const ways = viewsAt(camera, view.all.length ? view.all : [camera])
+  // The button for the next camera goes with the last one, and focus with it: back to the panel.
+  useEffect(() => { if (document.activeElement === document.body) box.current?.focus({ preventScroll: true }) }, [camera.id])
+  const ways = viewsAt(camera, [...new Map([camera, ...view.all, ...view.dots].map((c) => [c.id, c])).values()])
   const at = view.shown.findIndex((s) => ways.some((w) => w.id === s.camera.id))
   const step = (by: number) => view.shown[at + by]?.camera
   const name = camera.name ?? 'Traffic camera'

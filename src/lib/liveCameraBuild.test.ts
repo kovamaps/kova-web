@@ -10,6 +10,7 @@ describe('each agency\'s list', () => {
     expect(caltrans({ location: { locationName: 'I-110 : (91) S/O Rte 5', latitude: '34.05', longitude: '-118.29' } })[0][3]).toBe('I-110: south of Rte 5')
     expect(caltrans({ location: { locationName: 'FRE-41-AT SHAW AVE', latitude: '36.8', longitude: '-119.8' } })[0][3]).toBe('Route 41: at Shaw Ave')
     expect(caltrans({ location: { locationName: 'T263E -- SR-123 : N/O STANFORD AV', latitude: '37.8', longitude: '-122.3' } })[0][3]).toBe('SR-123: north of Stanford Av')
+    expect(['(C 086 )I-15 : A St', ': WB 8: Imperial T', 'DN-101 : 5th & L'].map((locationName) => caltrans({ location: { locationName, latitude: '34.05', longitude: '-118.29' } })[0][3])).toEqual(['I-15: A St', 'WB 8: Imperial T', 'US-101: 5th & L'])
     expect(caltrans({ inService: 'false' })).toEqual([])
     expect(caltrans({}, 'https://evil.example/data/d7/cctv/image/a/a.jpg')).toEqual([])
     expect(caltrans({ location: { locationName: 'x', latitude: '0', longitude: '0' } })).toEqual([])

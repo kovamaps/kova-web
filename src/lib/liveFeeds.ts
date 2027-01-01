@@ -47,7 +47,7 @@ export const LIVE_FEEDS = {
     refresh: 60, every: 'every 2 minutes', key: /^[\w-]+$/, picture: (k) => `https://www.trimarc.org/images/milestone/${k}.jpg`,
   },
   toronto: {
-    by: 'City of Toronto', title: 'Traffic Cameras', url: 'https://open.toronto.ca/dataset/traffic-cameras/', licence: 'Open Government Licence – Toronto', licenceUrl: 'https://open.toronto.ca/open-data-license/',
+    by: 'City of Toronto', title: 'Traffic Cameras', url: 'https://open.toronto.ca/dataset/traffic-cameras/', licence: 'Open Government Licence – Toronto', licenceUrl: 'https://open.toronto.ca/open-data-licence/',
     credit: 'Contains information licensed under the Open Government Licence – Toronto.',
     refresh: 60, every: 'every 1 to 3 minutes', key: /^\d+$/, picture: (k) => `https://opendata.toronto.ca/transportation/tmc/rescucameraimages/CameraImages/loc${k}.jpg`,
   },

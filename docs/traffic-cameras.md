@@ -4,15 +4,15 @@ The Live cams layer (off by default, in Layers) shows pictures from public traff
 
 ## What is covered
 
-Every feed here is public, needs no key and answers the browser directly. Their terms were read, and the pictures loaded on a page of ours, on January 1, 2027.
+Every feed here is public, needs no key and answers the browser directly. Their terms were read, and the pictures loaded on a page of ours, on January 1, 2027. Transport for London's page turns away automated readers, so its terms come from a search engine's account of it.
 
 | Feed | Coverage | Cameras | List | Pictures | Terms |
 | --- | --- | --- | --- | --- | --- |
-| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,659 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
+| [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | California's highways: Los Angeles, San Francisco Bay, San Diego, Sacramento, Fresno and the rest | 2,665 | JSON for each of 12 districts | JPEG, every 1 to 15 min | [Public domain](https://dot.ca.gov/conditions-of-use) unless marked otherwise; made "for integration into your application" |
 | [City of Austin](https://data.austintexas.gov/d/b4k4-adkb) | Austin | 516 | Socrata JSON | JPEG, every few min | Public domain |
 | [Iowa DOT](https://www.arcgis.com/home/item.html?id=c4063f200a7b4da5826e2ac86c677cf5) | Iowa: Des Moines, Cedar Rapids, Iowa City, Davenport and the interstates | 656 | ArcGIS layer | JPEG, about every min | CC0. Also [Iowa DOT's GIS data terms](https://iowadot.gov/policies-statements/terms-use): as is, and whoever uses the data covers the state for claims from that use |
 | [Kentucky (KYTC, TRIMARC)](https://www.arcgis.com/home/item.html?id=54ca2c585b1b4b4dab1e5024f9b9e532) | Louisville, Lexington, northern Kentucky | 236 | ArcGIS layer | JPEG, every 2 min | CC0 |
-| [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) | Toronto | 324 | GeoJSON | JPEG, every 1 to 3 min | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/), with its sentence |
+| [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) | Toronto | 324 | GeoJSON | JPEG, every 1 to 3 min | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/), with its sentence |
 | [York Region](https://www.arcgis.com/home/item.html?id=a30c307c24524130845a7c6095e58997) | Markham, Vaughan, Richmond Hill, Newmarket | 385 | ArcGIS layer | JPEG, about every min | [York Region Open Data Licence](https://www.arcgis.com/sharing/rest/content/items/78cc02388af248c0b7a30eda6adfade0/data), commercial use allowed, with its sentence |
 | [City of Calgary](https://data.calgary.ca/d/k7p9-kppz) | Calgary | 219 | Socrata JSON | JPEG, about every min | [Open Government Licence – City of Calgary](https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa), with its sentence |
 | [DriveBC](https://catalogue.data.gov.bc.ca/dataset/bc-highwaycams) | British Columbia: Vancouver, Victoria, Kelowna and the highways | 1,021 | CSV | JPEG, every 2 to 15 min | [Open Government Licence – British Columbia](https://www2.gov.bc.ca/gov/content/data/policy-standards/open-data/open-government-licence-bc), with its sentence. Cameras other parties provide are left out |
@@ -93,5 +93,4 @@ To add an agency: its terms in the tables above, an entry in `LIVE_FEEDS`, a par
 
 ## To do by a person
 
-- Iowa's and Transport for London's own terms pages turn away automated readers, so they were read through a search engine's account of them. Read them once in a browser.
-- Transport for London's terms mention registering as a developer. No key is needed for what Kova does, but [registering](https://api-portal.tfl.gov.uk/) Kova is the tidy thing to do.
+- Read [Transport for London's terms](https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service) once in a browser, above all the limit and the credit in the table. They mention registering as a developer. No key is needed for what Kova does, but [registering](https://api-portal.tfl.gov.uk/) Kova is the tidy thing to do.
